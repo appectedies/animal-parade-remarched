@@ -32,6 +32,8 @@ from apmod import item_dat, shop_dat, cook_dat, book_dat, ecp_dat, crp_dat, fora
 from apmod import house_themes, costume_dat
 
 PATCH_ID = "apmod"
+# packages only some mods need (models and images): module name -> package to install
+OPTIONAL_PACKAGES = {"numpy": "numpy", "PIL": "Pillow"}
 DEFAULT_DOLPHIN = Path.home() / ".local/share/dolphin-emu"
 
 
@@ -1465,7 +1467,15 @@ def main():
                    help="a file the port wrote while playing with NWII_TEXWRAP=<file> (can repeat)")
     p.set_defaults(func=cmd_pack_wrap)
     args = ap.parse_args()
-    sys.exit(args.func(args) or 0)
+    try:
+        sys.exit(args.func(args) or 0)
+    except ModuleNotFoundError as e:
+        if e.name not in OPTIONAL_PACKAGES:
+            raise
+        # (models and images need these; the rest of apmod doesn't, so a plain Python can build most mods)
+        sys.exit(f"apmod: a mod switched on needs the Python package {OPTIONAL_PACKAGES[e.name]}, which isn't "
+                 f"installed (it's used for models and images). Install it (e.g. python3 -m pip install --user "
+                 f"{OPTIONAL_PACKAGES[e.name]}), or switch off the mods that add models, clothes or textures.")
 
 
 if __name__ == "__main__":

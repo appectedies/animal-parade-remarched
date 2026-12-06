@@ -59,8 +59,6 @@ u8, u16 index. Material commands keep their byte positions. Textures and animati
 import re
 import struct
 
-from . import tpl
-
 
 def chunks(buf):
     if buf[:4] != b"pBin":
@@ -292,6 +290,7 @@ def parse_meshes(buf, F, materials):
 
 
 def parse_textures(buf, off):
+    from . import tpl   # (numpy: only for decoding textures, so building other mods doesn't need it)
     out = []
     for tag, so, size in fipa_sections(buf, off) or []:
         try:
