@@ -30,7 +30,7 @@ export APR_PLAY_HINT="${APPIMAGE:-$0}"
 say() {
   if [ -t 2 ]; then echo "$1" >&2
   elif command -v kdialog > /dev/null; then kdialog --title "$name" --msgbox "$1"
-  elif command -v zenity > /dev/null; then zenity --info --title="$name" --text="$1"
+  elif command -v zenity > /dev/null; then zenity --info --no-markup --title="$name" --text="$1"
   else echo "$1" >&2; fi
 }
 
@@ -111,4 +111,19 @@ if [ ! -x "$work/play.sh" ]; then
   first_setup
 fi
 fix_builder
-exec "$work/play.sh" "$@"
+[ -t 0 ] || [ -t 2 ] && exec "$work/play.sh" "$@"
+# started from the desktop or a launcher: the game's output goes to logs/last-run.log, and if it
+# stops with an error, a dialog shows the end of it (else a failed start would show nothing at all)
+mkdir -p "$work/logs"
+log=$work/logs/last-run.log
+"$work/play.sh" "$@" > "$log" 2>&1 &
+pid=$!
+trap 'kill -TERM $pid 2> /dev/null' TERM INT HUP
+code=0
+wait $pid || code=$?
+while kill -0 $pid 2> /dev/null; do code=0; wait $pid || code=$?; done   # (a signal interrupted the wait)
+[ $code = 0 ] && exit 0
+say "The game stopped with an error (exit code $code). The end of its log, $log:
+
+$(tail -n 12 "$log")"
+exit $code
