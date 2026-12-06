@@ -1,0 +1,53 @@
+{
+ "name": "Test: Furniture",
+ "description": "Test mod for new furniture, sold for 10G each on the carpenter's furniture tab: a Test Cabinet (slot 175, a copy of the small Normal cabinet) and a Blue Cabinet (slot 176) with its own model, the same cabinet painted blue. Run make_textures.py first (it makes the blue texture from your copy of the game).",
+ "enabled": false,
+ "furniture_models": {
+  "blue_cabinet": {
+   "copy_from": "PRP063",
+   "textures": {
+    "T_PRP063_CLSTS": "blue_cabinet.png"
+   }
+  }
+ },
+ "furniture": {
+  "175": {
+   "copy_from": 63,
+   "name": "Test Cabinet",
+   "description": "A cabinet made by a mod. If you\ncan read this, new furniture works."
+  },
+  "176": {
+   "copy_from": 63,
+   "name": "Blue Cabinet",
+   "description": "A small cabinet painted blue,\nwith its own model made by a mod.",
+   "model": "blue_cabinet",
+   "variant": 0
+  }
+ },
+ "shops": {
+  "13": {
+   "add": [
+    {
+     "copy_from": {
+      "id": 63,
+      "tab": 0
+     },
+     "id": 175,
+     "name": "Test Cabinet",
+     "description": "A cabinet made by a mod.",
+     "price": 10
+    },
+    {
+     "copy_from": {
+      "id": 63,
+      "tab": 0
+     },
+     "id": 176,
+     "name": "Blue Cabinet",
+     "description": "A small cabinet painted blue.",
+     "price": 10
+    }
+   ]
+  }
+ }
+}

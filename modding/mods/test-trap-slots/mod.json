@@ -1,0 +1,240 @@
+{
+ "name": "Test: Trap Slots",
+ "priority": 10,
+ "description": "Garmon Lower Mine (C): every rock is a trap of one slot per floor. 2F slot 0, 3F-9F slots 3-9, 11F slot 10, 12F slot 11. Slots 1 (white speed-up gas) and 2 (white slow-down gas) were confirmed earlier. Results (2026-10-14): see TRAPS_BY_SLOT in apmod/mine_dat.py.",
+ "mines": {
+  "C": {
+   "2": {
+    "rock_trap": 100,
+    "crystal_trap": 100,
+    "trap_weights": [
+     100,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "ore_rocks": 20
+   },
+   "3": {
+    "rock_trap": 100,
+    "crystal_trap": 100,
+    "trap_weights": [
+     0,
+     0,
+     0,
+     100,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "ore_rocks": 20
+   },
+   "4": {
+    "rock_trap": 100,
+    "crystal_trap": 100,
+    "trap_weights": [
+     0,
+     0,
+     0,
+     0,
+     100,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "ore_rocks": 20
+   },
+   "5": {
+    "rock_trap": 100,
+    "crystal_trap": 100,
+    "trap_weights": [
+     0,
+     0,
+     0,
+     0,
+     0,
+     100,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "ore_rocks": 20
+   },
+   "6": {
+    "rock_trap": 100,
+    "crystal_trap": 100,
+    "trap_weights": [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     100,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "ore_rocks": 20
+   },
+   "7": {
+    "rock_trap": 100,
+    "crystal_trap": 100,
+    "trap_weights": [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     100,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "ore_rocks": 20
+   },
+   "8": {
+    "rock_trap": 100,
+    "crystal_trap": 100,
+    "trap_weights": [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     100,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "ore_rocks": 20
+   },
+   "9": {
+    "rock_trap": 100,
+    "crystal_trap": 100,
+    "trap_weights": [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     100,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "ore_rocks": 20
+   },
+   "11": {
+    "rock_trap": 100,
+    "crystal_trap": 100,
+    "trap_weights": [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     100,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "ore_rocks": 20
+   },
+   "12": {
+    "rock_trap": 100,
+    "crystal_trap": 100,
+    "trap_weights": [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     100,
+     0,
+     0,
+     0,
+     0
+    ],
+    "ore_rocks": 20
+   }
+  }
+ },
+ "enabled": false
+}

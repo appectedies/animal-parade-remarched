@@ -1,0 +1,5 @@
+{
+ "name": "Test: script events",
+ "enabled": false,
+ "script": "events.lua"
+}

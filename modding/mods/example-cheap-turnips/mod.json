@@ -1,0 +1,81 @@
+{
+ "enabled": false,
+ "name": "Example: Cheap Turnips",
+ "description": "Example mod with a setting. Turnip Seeds cost what you choose (1G unless you change it in the Mods tab's Settings) at the seed shop and by phone, and their description says so. Shows a mod setting: declared in \"settings\", used as {\"$setting\": \"price\"} and as ${price} in text, and an optional part switched by \"$if\".",
+ "settings": [
+  {
+   "id": "price",
+   "label": "Turnip Seed price",
+   "type": "int",
+   "default": 1,
+   "min": 1,
+   "max": 999,
+   "description": "What a bag of Turnip Seeds costs at the seed shop and by phone (normally 120G)."
+  },
+  {
+   "id": "note",
+   "label": "Say so in the description",
+   "type": "bool",
+   "default": true,
+   "description": "Add a line to the seeds' description saying they're modded."
+  }
+ ],
+ "items": {
+  "76": {
+   "$if": "note",
+   "description": "Sow in Spring. Grows in 5 days.\nModded: only ${price}G!"
+  }
+ },
+ "shops": {
+  "4": {
+   "edit": [
+    {
+     "match": {
+      "id": 76,
+      "tab": 0
+     },
+     "set": {
+      "price": {
+       "$setting": "price"
+      }
+     }
+    },
+    {
+     "$if": "note",
+     "match": {
+      "id": 76,
+      "tab": 0
+     },
+     "set": {
+      "description": "Sow in Spring. Grows in 5 days.\nModded: only ${price}G!"
+     }
+    }
+   ]
+  },
+  "47": {
+   "edit": [
+    {
+     "match": {
+      "id": 76,
+      "tab": 0
+     },
+     "set": {
+      "price": {
+       "$setting": "price"
+      }
+     }
+    },
+    {
+     "$if": "note",
+     "match": {
+      "id": 76,
+      "tab": 0
+     },
+     "set": {
+      "description": "Sow in Spring. Grows in 5 days.\nModded: only ${price}G!"
+     }
+    }
+   ]
+  }
+ }
+}

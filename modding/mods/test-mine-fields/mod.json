@@ -1,0 +1,84 @@
+{
+ "name": "Test: Mine Fields",
+ "priority": 10,
+ "description": "Experiments in the Garmon Lower Mine (C): 2F field rocks, 3F mushrooms, 4F pitfalls and 5F water jets that always travel 3-5 floors, 6F/7F every rock a trap of slot 1/2, 8F very dark, 9F larger map. All confirmed in-game 2026-10-14.",
+ "mines": {
+  "C": {
+   "2": {
+    "stones": 12,
+    "small_rocks": 12,
+    "large_rocks": 8
+   },
+   "3": {
+    "common_mushrooms": 6,
+    "toadstools": 4,
+    "fugue_mushrooms": 3
+   },
+   "4": {
+    "pitfalls": 12,
+    "travel_distance": [
+     0,
+     100
+    ]
+   },
+   "5": {
+    "water_jets": 12,
+    "travel_distance": [
+     0,
+     100
+    ]
+   },
+   "6": {
+    "rock_trap": 100,
+    "crystal_trap": 100,
+    "trap_weights": [
+     0,
+     100,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ]
+   },
+   "7": {
+    "rock_trap": 100,
+    "crystal_trap": 100,
+    "trap_weights": [
+     0,
+     0,
+     100,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ]
+   },
+   "8": {
+    "darkness": 0.5
+   },
+   "9": {
+    "map_size": 14
+   }
+  }
+ },
+ "enabled": false
+}

@@ -1,0 +1,19 @@
+{
+ "name": "Test: romance boost (Renee to 5 hearts)",
+ "priority": 10,
+ "enabled": false,
+ "description": "TEST for same-sex-romance: talk to Hamilton once and Renee's affection is set to 500 (5 hearts), so her first love event (leave your house onto the farm at 6:00; needs you to have met her) and her romantic talk lines can be checked with a female player. Sub event 214. Disable after testing.",
+ "events": {
+  "214": {
+   "script": "boost.opal",
+   "trigger": {"type": "talk", "oneShot": 1, "charaId": 17},
+   "conditions": [{"chara": 1, "<": 500}]
+  }
+ },
+ "messages": {
+  "sub5.mpc": {
+   "5710": "Hohoho, %A%! A little bird\ntold me Renee has been asking\nabout you lately.\n%k%",
+   "5711": "Renee's affection is now 500 (5 hearts).\n%k%"
+  }
+ }
+}

@@ -1,0 +1,178 @@
+{
+ "name": "Test: Hamilton's schedule",
+ "priority": 10,
+ "enabled": false,
+ "description": "TEST: Hamilton's usual schedule (SchA0141) with a Church Grounds visit on normal days (Monday-Saturday, rain or shine): Town Hall until 9:00, inside the church at 9:00, out on the Church Grounds (reached through the church door) 10:00-12:00, back into the church at 12:00, Town Hall at 13:00. Sundays (his day off) are unchanged.",
+ "schedules": {
+  "SchA0141": {
+   "normal": [
+    {
+     "hour": 6,
+     "map": [
+      1,
+      15
+     ],
+     "point": "TG_HRBL_00"
+    },
+    {
+     "hour": 7,
+     "map": [
+      0,
+      1
+     ],
+     "point": "TG_HRBL_00"
+    },
+    {
+     "hour": 8,
+     "map": [
+      1,
+      14
+     ],
+     "point": "TG_HRBL_00",
+     "behaviour": [
+      -1,
+      -1,
+      -1
+     ]
+    },
+    {
+     "hour": 9,
+     "map": [
+      1,
+      10
+     ],
+     "point": "TG_HRBL_00"
+    },
+    {
+     "hour": 10,
+     "map": [
+      0,
+      2
+     ],
+     "point": "TG_HRBL_00"
+    },
+    {
+     "hour": 12,
+     "map": [
+      1,
+      10
+     ],
+     "point": "TG_HRBL_00"
+    },
+    {
+     "hour": 13,
+     "map": [
+      1,
+      14
+     ],
+     "point": "TG_HRBL_00",
+     "behaviour": [
+      -1,
+      -1,
+      -1
+     ]
+    },
+    {
+     "hour": 18,
+     "map": [
+      0,
+      1
+     ],
+     "point": "TG_HRBL_01"
+    },
+    {
+     "hour": 20,
+     "map": [
+      1,
+      15
+     ],
+     "point": "TG_HRBL_00"
+    }
+   ],
+   "normal_rain": [
+    {
+     "hour": 6,
+     "map": [
+      1,
+      15
+     ],
+     "point": "TG_HRBL_00"
+    },
+    {
+     "hour": 7,
+     "map": [
+      0,
+      1
+     ],
+     "point": "TG_HRBL_00"
+    },
+    {
+     "hour": 8,
+     "map": [
+      1,
+      14
+     ],
+     "point": "TG_HRBL_00",
+     "behaviour": [
+      -1,
+      -1,
+      -1
+     ]
+    },
+    {
+     "hour": 9,
+     "map": [
+      1,
+      10
+     ],
+     "point": "TG_HRBL_00"
+    },
+    {
+     "hour": 10,
+     "map": [
+      0,
+      2
+     ],
+     "point": "TG_HRBL_00"
+    },
+    {
+     "hour": 12,
+     "map": [
+      1,
+      10
+     ],
+     "point": "TG_HRBL_00"
+    },
+    {
+     "hour": 13,
+     "map": [
+      1,
+      14
+     ],
+     "point": "TG_HRBL_00",
+     "behaviour": [
+      -1,
+      -1,
+      -1
+     ]
+    },
+    {
+     "hour": 18,
+     "map": [
+      0,
+      1
+     ],
+     "point": "TG_HRBL_01"
+    },
+    {
+     "hour": 20,
+     "map": [
+      1,
+      15
+     ],
+     "point": "TG_HRBL_00"
+    }
+   ]
+  }
+ }
+}

@@ -1,0 +1,134 @@
+{
+ "enabled": false,
+ "name": "Template: Heart Event Chain (Hamilton's Garden)",
+ "priority": 10,
+ "description": "A template for a chain of heart events, using names instead of numbers (the build picks free event slots, flags and message ids; see README 'Named events, flags and messages'). Part 1 (2 hearts): talk to Hamilton between 6:00 and 18:00; he asks for help with his garden (yes / not now). Part 2 (4 hearts): step out of your house before noon; he walks up to your farm, and what he says depends on your answer (two versions of the event, each with its own conditions). Part 3 (6 hearts): talk to him after 17:00; he shares a memory and gives you an Apple Pie. Flag 'step' (1, 2, 3) is how far the chain has got; flag 'garden' (1 yes, 2 not now) is your answer in part 1. Copy the folder to make your own: see README.md in this folder.",
+ "flags": [
+  "step",
+  "garden"
+ ],
+ "events": {
+  "part1": {
+   "script": "part1.opal",
+   "trigger": {
+    "type": "talk",
+    "oneShot": 1,
+    "charaId": 17,
+    "timeS": 6,
+    "timeE": 18
+   },
+   "conditions": [
+    {
+     "chara": 17,
+     ">=": 200
+    },
+    {
+     "flag": "@step",
+     "is": 0
+    }
+   ]
+  },
+  "part2_yes": {
+   "script": "part2_yes.opal",
+   "trigger": {
+    "type": "map",
+    "oneShot": 1,
+    "nowMapCtg": 0,
+    "nowMapId": 0,
+    "preMapCtg": 1,
+    "preMapId": 0
+   },
+   "conditions": [
+    {
+     "chara": 17,
+     ">=": 400
+    },
+    {
+     "flag": "@step",
+     "is": 1
+    },
+    {
+     "flag": "@garden",
+     "is": 1
+    },
+    {
+     "world": "hour",
+     "<": 12
+    }
+   ]
+  },
+  "part2_no": {
+   "script": "part2_no.opal",
+   "trigger": {
+    "type": "map",
+    "oneShot": 1,
+    "nowMapCtg": 0,
+    "nowMapId": 0,
+    "preMapCtg": 1,
+    "preMapId": 0
+   },
+   "conditions": [
+    {
+     "chara": 17,
+     ">=": 400
+    },
+    {
+     "flag": "@step",
+     "is": 1
+    },
+    {
+     "flag": "@garden",
+     "is": 2
+    },
+    {
+     "world": "hour",
+     "<": 12
+    }
+   ]
+  },
+  "part3": {
+   "script": "part3.opal",
+   "trigger": {
+    "type": "talk",
+    "oneShot": 1,
+    "charaId": 17
+   },
+   "conditions": [
+    {
+     "chara": 17,
+     ">=": 600
+    },
+    {
+     "flag": "@step",
+     "is": 2
+    },
+    {
+     "world": "hour",
+     ">=": 17
+    }
+   ]
+  }
+ },
+ "messages": {
+  "sub5.mpc": {
+   "p1_hello": "Ah, %A%! Just the person\nI was hoping to see.\n%k%",
+   "p1_story": "The flower beds behind Town\nHall have gone wild. I'm not\nas spry as I used to be...\n%k%",
+   "p1_ask": "Would you help an old man\nbring his garden back?\n",
+   "p1_answers": "Of course I will!\nNot right now, sorry.\n",
+   "p1_yes": "Hohoho! Wonderful!\nI'll come find you once\nI've got things ready.\n%k%",
+   "p1_no": "I understand, you're busy\nwith your farm. Perhaps\nanother time.\n%k%",
+   "p2y_hello": "Good morning, %A%!\nI couldn't wait to show\nyou these.\n%k%",
+   "p2y_seeds": "Moondrop seeds, for the\ngarden. One for you, too...\nwell, three!\n%k%",
+   "p2y_got": "You got 3 %3c%%118It%%0c%!\n%k%",
+   "p2y_bye": "Plant them somewhere\nsunny. Thank you for\nall your help!\n%k%",
+   "p2n_hello": "Good morning, %A%.\nI tried the garden on my\nown yesterday...\n%k%",
+   "p2n_story": "My back is still complaining!\nHohoho. But the first sprouts\nare already coming up.\n%k%",
+   "p2n_bye": "Come and see them when\nyou have a moment.\n%k%",
+   "p3_hello": "Ah, %A%. Look at the\nsunset tonight. Evenings like\nthis take me back.\n%k%",
+   "p3_story": "That garden was planted by\nthe town's first settlers.\nSeeing it bloom again...\n%k%%g%...it feels like the whole\nvalley is coming back\nto life.\n%k%",
+   "p3_gift": "I baked this for you.\nAn old family recipe.\n%k%",
+   "p3_got": "You got an %3c%%825It%%0c%!\n%k%",
+   "p3_bye": "Thank you for listening\nto an old man's stories.\n%k%"
+  }
+ }
+}

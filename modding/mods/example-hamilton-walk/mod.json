@@ -1,0 +1,21 @@
+{
+ "enabled": false,
+ "name": "Example: Hamilton Drops By (movement)",
+ "priority": 10,
+ "description": "New sub event 212, once, the next time you step out of your house (set oneShot to 0 to see it on every exit): Hamilton walks up from the field while the camera glides in, says hello, then walks off as the camera pulls back. Shows actor_walk / actor_move_wait and cam_move_pos / cam_move_wait.",
+ "events": {
+  "212": {
+   "script": "walk.opal",
+   "trigger": {"type": "map", "oneShot": 1, "nowMapCtg": 0, "nowMapId": 0, "preMapCtg": 1, "preMapId": 0},
+   "conditions": []
+  }
+ },
+ "messages": {
+  "sub5.mpc": {
+   "5650": "Phew! I walked all the way\nfrom town to say hello!\n%k%",
+   "5651": "Well, I'd better hurry\nback. Lots to do today!\n%k%",
+   "5652": "First, a little stroll\nto stretch my legs...\n%k%",
+   "5653": "...and now all the way\nback to town!\n%k%"
+  }
+ }
+}

@@ -1,0 +1,88 @@
+{
+ "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
+ "format": 1,
+ "name": "Animal Parade Remarched",
+ "repo": "appectedies/animal-parade-remarched",
+ "inputs": [
+  {
+   "id": "game",
+   "label": "Harvest Moon: Animal Parade (USA) disc image",
+   "help": "Your own copy of the USA Wii disc (RBIEE9), as an ISO or WBFS file. The game is built from it on this computer; nothing of it is downloaded or shared.",
+   "role": "game",
+   "formats": [
+    {
+     "type": "file",
+     "extensions": [
+      "iso",
+      "wbfs"
+     ]
+    }
+   ],
+   "check": {
+    "ids": [
+     "RBIEE9"
+    ]
+   }
+  }
+ ],
+ "prepare": {
+  "program": [
+   "animal-parade-remarched"
+  ],
+  "args": [
+   "--work={data}",
+   "--setup",
+   "--launcher",
+   "--game={input:game}"
+  ],
+  "label": "Building the game from your copy",
+  "keeps_copy": true,
+  "done": [
+   "{data}/play.sh",
+   "{data}/out-nwii/build-kit/AnimalParade"
+  ]
+ },
+ "start": {
+  "program": [
+   "animal-parade-remarched"
+  ],
+  "args": [
+   "--work={data}"
+  ],
+  "env": {
+   "NWII_NAND_DIR": "{data}/nand"
+  }
+ },
+ "folders": {
+  "game": [
+   {
+    "path": "{data}/game"
+   }
+  ],
+  "mods": [
+   {
+    "path": "{data}/mods"
+   }
+  ],
+  "logs": [
+   {
+    "path": "{data}/logs"
+   }
+  ]
+ },
+ "saves": [
+  "{data}/nand/title/00010000/52424945/data/save/*"
+ ],
+ "actions": [
+  {
+   "id": "mods",
+   "label": "Open the mods folder",
+   "open": "mods"
+  }
+ ],
+ "system": {
+  "linux": {
+   "glibc": "2.31"
+  }
+ }
+}

@@ -1,0 +1,30 @@
+{
+ "name": "Test: Mayor Visits Every Morning",
+ "priority": 10,
+ "description": "Sub event 349 (S000525, one of the mayor's festival-morning visits) normally plays when you leave your house at 6:00-6:59 on its festival day. This removes the festival and time conditions and its precondition, so it plays every time you step out of your house onto the farm. Confirmed in-game 2026-10-16: Hamilton visits about Harmony Day (so fes 7 = Harmony Day).",
+ "event_triggers": {
+  "sub": {
+   "edit": [
+    {
+     "match": {
+      "evtNo": 349
+     },
+     "set": {
+      "timeS": -1
+     },
+     "remove": [
+      "fes",
+      "fesOfs",
+      "timeE"
+     ]
+    }
+   ]
+  }
+ },
+ "event_conditions": {
+  "sub": {
+   "349": []
+  }
+ },
+ "enabled": false
+}

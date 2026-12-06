@@ -1,0 +1,26 @@
+{
+ "enabled": false,
+ "name": "Template: Heart Event (Hamilton, 2 hearts)",
+ "priority": 10,
+ "description": "A template for villager heart events. New sub event 213: talk to Hamilton anywhere between 6:00 and 18:00 once his affection is at least 200 (2 hearts). He shares a memory and asks a question with three answers: kind (+1 heart and an Apple Pie), polite (no change), rude (-1 heart). The answer is stored in flag 1001 (1/2/3) for follow-up events. To make your own: copy this folder, pick a free event number (sub events 208-226; this one uses 213), change charaId and the actor numbers to your villager, the hearts in the condition (100 per heart), the message ids (unused ids in the .mpc you load) and the text.",
+ "events": {
+  "213": {
+   "script": "heart.opal",
+   "trigger": {"type": "talk", "charaId": 17, "oneShot": 1, "timeS": 6, "timeE": 18},
+   "conditions": [{"chara": 17, ">=": 200}]
+  }
+ },
+ "messages": {
+  "sub5.mpc": {
+   "5660": "Ah, %A%. Do you have\na moment for an old man?\n%k%",
+   "5661": "When I was young, this whole\nvalley was full of animals.\nThe town was so lively!\n%k%",
+   "5662": "Seeing you work so hard\nreminds me of those days.\n%k%",
+   "5663": "Do you think the town can\nbe that lively again?\n",
+   "5664": "Of course! We'll do it together.\nMaybe, with some luck.\nNot a chance.\n",
+   "5665": "Hohoho! That's the spirit!\nHere, I baked this myself.\n%k%",
+   "5666": "Luck, hmm? Well, I'll keep\nmy fingers crossed!\n%k%",
+   "5667": "Oh... I see. Well, I suppose\nI'd better get back to work.\n%k%",
+   "5668": "You got an %3c%%825It%%0c%!\n%k%"
+  }
+ }
+}

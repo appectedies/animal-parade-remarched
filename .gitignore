@@ -1,0 +1,26 @@
+# Build output and local files aren't kept.
+/NWiiRecomp/build/
+/mods-build/
+/DolRecomp/
+/out-nwii/
+/out-nwii.staging/
+/out-dolrecomp/
+/obj-dolrecomp/
+/perf-captures/
+/flicker-capture/
+/spike/
+*.log
+*.ppm
+*.wav
+__pycache__/
+# made by tools/setup.py
+/game/
+/game.partial/
+/game-config.toml
+/play.sh
+/logs/
+# made by tools/build-kit.sh
+/kit-build/
+/kit/
+# made by tools/make-release.sh
+/release/

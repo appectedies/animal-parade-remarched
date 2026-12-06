@@ -1,0 +1,31 @@
+{
+ "enabled": false,
+ "name": "Example: Hamilton's Errand (new events)",
+ "priority": 10,
+ "description": "Two brand-new sub events in empty event slots 208 and 209, chained by a story flag. 208 plays once, the first time you step out of your house: Hamilton gives you 3 Radish Seeds (needs example-radish) and sets flag 1000 to 1. 209 waits for flag 1000 = 1, so it plays on a later exit: Hamilton asks about the radishes and sets flag 1000 to 2, so neither plays again. Flags 319-1215 are unused by the game.",
+ "events": {
+  "208": {
+   "script": "errand_1.opal",
+   "trigger": {"type": "map", "oneShot": 1, "nowMapCtg": 0, "nowMapId": 0, "preMapCtg": 1, "preMapId": 0},
+   "conditions": []
+  },
+  "209": {
+   "script": "errand_2.opal",
+   "trigger": {"type": "map", "oneShot": 1, "nowMapCtg": 0, "nowMapId": 0, "preMapCtg": 1, "preMapId": 0},
+   "conditions": [[0, 1000, -1, 0, 0, 1]]
+  }
+ },
+ "messages": {
+  "sub5.mpc": {
+   "5610": "Ah, %A%! Good morning!\nI have a little favor\nto ask of you.\n%k%",
+   "5611": "My garden gave me more\nradish seeds than I can\nplant. Would you take some?\n%k%",
+   "5612": "You got 3 %3c%%125It%%0c%!\n%k%",
+   "5613": "Grow them well, and let me\nknow how they turn out!\n%k%",
+   "5620": "Hello again, %A%!\nHow are those radishes\ncoming along?\n%k%",
+   "5621": "Did you plant the\nradish seeds?\n",
+   "5622": "Yes, they're growing!\nNot yet...\n",
+   "5623": "Wonderful! I knew I could\ncount on you.\n%k%",
+   "5624": "No rush! Spring is the\nbest time to plant them.\n%k%"
+  }
+ }
+}

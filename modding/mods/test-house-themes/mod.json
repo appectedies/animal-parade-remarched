@@ -1,0 +1,63 @@
+{
+ "name": "Test: House Themes",
+ "description": "Test mod for restyling the house themes: every theme's roof is purple and its rooms are tinted green, at House Lv. 2-4 (the starting house is unchanged). Run make_textures.py first (it makes the textures from your copy of the game).",
+ "enabled": false,
+ "house_themes": {
+  "casual": {
+   "2": {
+    "outside": {"textures": {"T_PCLv2_b0": "roof_casual_2.png"}},
+    "inside": {"textures": {"INS001_BASE_1": "inside_casual_2.png"}}
+   },
+   "3": {
+    "outside": {"textures": {"T_PCLv3_b0": "roof_casual_3.png"}},
+    "inside": {"textures": {"INS005_BASE_1": "inside_casual_3.png"}}
+   },
+   "4": {
+    "outside": {"textures": {"T_PCLv4_b0": "roof_casual_4.png"}},
+    "inside": {"textures": {"INS009_BASE_1": "inside_casual_4.png"}}
+   }
+  },
+  "luxury": {
+   "2": {
+    "outside": {"textures": {"T_PCLv2_b0": "roof_luxury_2.png"}},
+    "inside": {"textures": {"INS001_BASE_1": "inside_luxury_2.png"}}
+   },
+   "3": {
+    "outside": {"textures": {"T_PCLv3_b0": "roof_luxury_3.png"}},
+    "inside": {"textures": {"INS005_BASE_1": "inside_luxury_3.png"}}
+   },
+   "4": {
+    "outside": {"textures": {"T_PCLv4_b0": "roof_luxury_4.png"}},
+    "inside": {"textures": {"INS009_BASE_1": "inside_luxury_4.png"}}
+   }
+  },
+  "country": {
+   "2": {
+    "outside": {"textures": {"T_PCLv2_b0": "roof_country_2.png"}},
+    "inside": {"textures": {"INS001_BASE_1": "inside_country_2.png"}}
+   },
+   "3": {
+    "outside": {"textures": {"T_PCLv3_b0": "roof_country_3.png"}},
+    "inside": {"textures": {"INS005_BASE_1": "inside_country_3.png"}}
+   },
+   "4": {
+    "outside": {"textures": {"T_PCLv4_b0": "roof_country_4.png"}},
+    "inside": {"textures": {"INS009_BASE_1": "inside_country_4.png"}}
+   }
+  },
+  "cute": {
+   "2": {
+    "outside": {"textures": {"T_PCLv2_b0": "roof_cute_2.png"}},
+    "inside": {"textures": {"INS001_BASE_1": "inside_cute_2.png"}}
+   },
+   "3": {
+    "outside": {"textures": {"T_PCLv3_b0": "roof_cute_3.png"}},
+    "inside": {"textures": {"INS005_BASE_1": "inside_cute_3.png"}}
+   },
+   "4": {
+    "outside": {"textures": {"T_PCLv4_b0": "roof_cute_4.png"}},
+    "inside": {"textures": {"INS009_BASE_1": "inside_cute_4.png"}}
+   }
+  }
+ }
+}

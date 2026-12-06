@@ -1,0 +1,17 @@
+// TEST: talking to Hamilton sets Renee's (villager 1) affection to 500.
+actor_load(0)
+actor_load(17)
+msg_bank_load(9, 0)
+wait_loaded(0)
+cam_talk(0, 17)
+fade_in(~1f, 0)
+actor_turn_to(17, 0, ~0.6f, 1)
+actor_turn_wait(17)
+actor_turn_wait(0)
+msg(5710, 17, 0, 0, 1, 0)
+set_chara_var(1, 1, #500)          // villager 1 (Renee), variable 1 (affection) = 500
+sys_msg(5711)
+fade_out(~1f, 0)
+actor_unload(0)
+actor_unload(17)
+msg_bank_unload(9, 0)

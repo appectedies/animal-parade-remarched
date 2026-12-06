@@ -1,0 +1,207 @@
+{
+ "name": "Test: world variable 7 (wind?)",
+ "priority": 10,
+ "enabled": false,
+ "description": "TEST (disable when done): talking to Hamilton makes him say today's value of world variable 7 (the second half of each day's forecast entry, 0-15), to see whether it is the wind strength. Events 214-226 (the slots of the disabled weather test). Replaces his normal dialogue while enabled.",
+ "events": {
+  "214": {
+   "script": "value_0.opal",
+   "trigger": {
+    "type": "talk",
+    "charaId": 17,
+    "oneShot": 0
+   },
+   "conditions": [
+    {
+     "world": 7,
+     "is": 0
+    }
+   ]
+  },
+  "215": {
+   "script": "value_1.opal",
+   "trigger": {
+    "type": "talk",
+    "charaId": 17,
+    "oneShot": 0
+   },
+   "conditions": [
+    {
+     "world": 7,
+     "is": 1
+    }
+   ]
+  },
+  "216": {
+   "script": "value_2.opal",
+   "trigger": {
+    "type": "talk",
+    "charaId": 17,
+    "oneShot": 0
+   },
+   "conditions": [
+    {
+     "world": 7,
+     "is": 2
+    }
+   ]
+  },
+  "217": {
+   "script": "value_3.opal",
+   "trigger": {
+    "type": "talk",
+    "charaId": 17,
+    "oneShot": 0
+   },
+   "conditions": [
+    {
+     "world": 7,
+     "is": 3
+    }
+   ]
+  },
+  "218": {
+   "script": "value_4.opal",
+   "trigger": {
+    "type": "talk",
+    "charaId": 17,
+    "oneShot": 0
+   },
+   "conditions": [
+    {
+     "world": 7,
+     "is": 4
+    }
+   ]
+  },
+  "219": {
+   "script": "value_5.opal",
+   "trigger": {
+    "type": "talk",
+    "charaId": 17,
+    "oneShot": 0
+   },
+   "conditions": [
+    {
+     "world": 7,
+     "is": 5
+    }
+   ]
+  },
+  "220": {
+   "script": "value_6.opal",
+   "trigger": {
+    "type": "talk",
+    "charaId": 17,
+    "oneShot": 0
+   },
+   "conditions": [
+    {
+     "world": 7,
+     "is": 6
+    }
+   ]
+  },
+  "221": {
+   "script": "value_7.opal",
+   "trigger": {
+    "type": "talk",
+    "charaId": 17,
+    "oneShot": 0
+   },
+   "conditions": [
+    {
+     "world": 7,
+     "is": 7
+    }
+   ]
+  },
+  "222": {
+   "script": "value_8.opal",
+   "trigger": {
+    "type": "talk",
+    "charaId": 17,
+    "oneShot": 0
+   },
+   "conditions": [
+    {
+     "world": 7,
+     "is": 8
+    }
+   ]
+  },
+  "223": {
+   "script": "value_9.opal",
+   "trigger": {
+    "type": "talk",
+    "charaId": 17,
+    "oneShot": 0
+   },
+   "conditions": [
+    {
+     "world": 7,
+     "is": 9
+    }
+   ]
+  },
+  "224": {
+   "script": "value_10.opal",
+   "trigger": {
+    "type": "talk",
+    "charaId": 17,
+    "oneShot": 0
+   },
+   "conditions": [
+    {
+     "world": 7,
+     "is": 10
+    }
+   ]
+  },
+  "225": {
+   "script": "value_11.opal",
+   "trigger": {
+    "type": "talk",
+    "charaId": 17,
+    "oneShot": 0
+   },
+   "conditions": [
+    {
+     "world": 7,
+     "is": 11
+    }
+   ]
+  },
+  "226": {
+   "script": "value_12.opal",
+   "trigger": {
+    "type": "talk",
+    "charaId": 17,
+    "oneShot": 0
+   },
+   "conditions": [
+    {
+     "world": 7,
+     ">=": 12
+    }
+   ]
+  }
+ },
+ "messages": {
+  "sub5.mpc": {
+   "5690": "Today's mystery number\n(world variable 7) is 0.\n%k%",
+   "5691": "Today's mystery number\n(world variable 7) is 1.\n%k%",
+   "5692": "Today's mystery number\n(world variable 7) is 2.\n%k%",
+   "5693": "Today's mystery number\n(world variable 7) is 3.\n%k%",
+   "5694": "Today's mystery number\n(world variable 7) is 4.\n%k%",
+   "5695": "Today's mystery number\n(world variable 7) is 5.\n%k%",
+   "5696": "Today's mystery number\n(world variable 7) is 6.\n%k%",
+   "5697": "Today's mystery number\n(world variable 7) is 7.\n%k%",
+   "5698": "Today's mystery number\n(world variable 7) is 8.\n%k%",
+   "5699": "Today's mystery number\n(world variable 7) is 9.\n%k%",
+   "5700": "Today's mystery number\n(world variable 7) is 10.\n%k%",
+   "5701": "Today's mystery number\n(world variable 7) is 11.\n%k%",
+   "5702": "Today's mystery number\n(world variable 7) is 12 or more.\n%k%"
+  }
+ }
+}

@@ -1,0 +1,11 @@
+{
+ "enabled": false,
+ "name": "Example: Noon Porch Lights",
+ "description": "The starting house's lamp and window lights come on at 12:00 instead of 18:00 (still off at midnight). Light hours are the _FD tag in a material name: _FD<last hour><first hour><on><condition>.",
+ "model_names": {
+  "cg/3d/bld/bld_p/BLD000.cmp": {
+   "M_FD231830": "M_FD231230",
+   "M_glare_FD231830": "M_glare_FD231230"
+  }
+ }
+}

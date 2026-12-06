@@ -1,0 +1,37 @@
+{
+ "enabled": false,
+ "name": "Example: Roasted Mushroom",
+ "description": "A complete new recipe that's learned by cooking it: Roasted Mushroom (recipe slot 266's reserved dish item 927, looks like Sauteed Mushroom), cooked on the Bonfire from one Common Mushroom, listed in the Bonfire recipe book as recipe 242. Confirmed working in-game.",
+ "items": {
+  "927": {
+   "copy_from": 803,
+   "name": "Roasted Mushroom",
+   "description": "A mushroom roasted over a fire.",
+   "ship_price": 120,
+   "stamina": 80
+  }
+ },
+ "recipes": {
+  "266": {
+   "dish": 927,
+   "utensil": "bonfire",
+   "min_ingredients": 1,
+   "quality_value": 0,
+   "ingredients": [
+    42
+   ]
+  }
+ },
+ "recipe_pages": [
+  {
+   "number": 242,
+   "book": "bonfire",
+   "dish": 927,
+   "title": "Roasted Mushroom",
+   "subtitle": "Roasted Mushroom Recipe",
+   "ingredients_text": [
+    "Mushroom"
+   ]
+  }
+ ]
+}

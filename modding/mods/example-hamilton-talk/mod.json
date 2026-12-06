@@ -1,0 +1,28 @@
+{
+ "enabled": false,
+ "name": "Example: Talking to Hamilton (talk events and conditions)",
+ "priority": 10,
+ "description": "Two new talk-triggered sub events continuing example-hamilton-errand (flag 1000). 210: talk to Hamilton while carrying Radish Seeds (needs example-radish) after the errand is done (flag 1000 = 2): +100 affection, flag 1000 = 3. 211: talk to Hamilton before noon after that: he pays you 500 G, flag 1000 = 4.",
+ "events": {
+  "210": {
+   "script": "talk_seeds.opal",
+   "trigger": {"type": "talk", "oneShot": 1, "charaId": 17},
+   "conditions": [{"flag": 1000, "is": 2}, {"item": 125, "count": 1, "where": "rucksack"}]
+  },
+  "211": {
+   "script": "talk_morning.opal",
+   "trigger": {"type": "talk", "oneShot": 1, "charaId": 17},
+   "conditions": [{"flag": 1000, "is": 3}, {"world": "hour", "<": 12}]
+  }
+ },
+ "messages": {
+  "sub5.mpc": {
+   "5630": "Oh! Are those my radish\nseeds in your rucksack?\n%k%",
+   "5631": "I'm glad they're in good\nhands. Thank you, %A%!\n%k%",
+   "5640": "Good morning, %A%!\nI've been looking for you.\n%k%",
+   "5641": "Here, for all your help\nwith those radishes.\n%k%",
+   "5642": "You received 500 G!\n%k%",
+   "5643": "Come by Town Hall\nany time!\n%k%"
+  }
+ }
+}

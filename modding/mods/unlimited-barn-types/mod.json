@@ -1,0 +1,14 @@
+{
+ "enabled": false,
+ "name": "Unlimited barn animal types",
+ "priority": 0,
+ "description": "Keep as many kinds of barn animals as you like (cattle, horses, sheep, goats and ostriches), instead of only 3 at a time. The barn's space is unchanged: a full barn is still full. Applies to buying from the animal shop and to hatching ostrich eggs.",
+ "code": [
+  {
+   "address": "80097B30",
+   "original": "9421FFA07C0802A6",
+   "value": "386000014E800020",
+   "comment": "barn kind count (0x80097B30): always 'fits' - li r3,1; blr. Callers: the shop check 0x800979D0 (reason 3 -> 'You can only have 3 types of animals') and the incubator check 0x80098888"
+  }
+ ]
+}

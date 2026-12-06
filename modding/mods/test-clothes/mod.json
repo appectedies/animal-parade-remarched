@@ -1,0 +1,13 @@
+{
+ "name": "Test: Clothes",
+ "description": "Test mod for recolouring clothes: the Normal outfit (male and female player) has its clothes in new colours, and the Blue Straw Hat (sold at the clothing shop) is recoloured. Skin, face and hair stay as they are. Run make_textures.py first (it makes the textures from your copy of the game).",
+ "enabled": false,
+ "textures": {
+  "cg/3d/chr/model/PCC/PCC000.cmp": {"T_Body": "normal_PCC000.png"},
+  "cg/3d/chr/model/PCC/PCC121.cmp": {"T_Body": "normal_PCC121.png"},
+  "cg/3d/chr/model/PCC/PCC027.cmp": {"T_Body": "normal_PCC027.png"},
+  "cg/3d/chr/model/PCC/PCC148.cmp": {"T_Body": "normal_PCC148.png"},
+  "cg/3d/atc/ATC070.cmp": {"0": "straw_hat_ATC070.png"},
+  "cg/3d/atc/ATC148.cmp": {"0": "straw_hat_ATC148.png"}
+ }
+}

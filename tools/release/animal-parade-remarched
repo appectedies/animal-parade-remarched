@@ -1,0 +1,114 @@
+#!/bin/sh
+# Animal Parade Remarched (unofficial native port of Harvest Moon: Animal Parade).
+#
+#   animal-parade-remarched --setup /path/to/your/disc.iso    builds the game from your copy
+#   animal-parade-remarched                                    plays it (the first time: asks for
+#                                                              your copy and builds it)
+#   animal-parade-remarched --mods                             the Mod Manager (needs PySide6)
+#
+# --work=DIR (first) chooses where the built game, its config, logs and mods go. Without it: this
+# folder, unless it can't be written to (an AppImage), then ~/.local/share/animal-parade-remarched.
+#
+# Setup needs Python 3. Everything else it uses comes with this folder: the prebuilt runtime (kit/),
+# the Zig compiler (zig/), the recompiler and wit (bin/). The same script is the AppImage's AppRun.
+here=$(cd "$(dirname "$0")" && pwd)
+name="Animal Parade Remarched"
+
+case "$1" in
+  --work=*) work=${1#--work=}; shift ;;
+  *)
+    if [ -z "$APPDIR" ] && [ -w "$here" ]; then
+      work=$here
+    else
+      work=${XDG_DATA_HOME:-$HOME/.local/share}/animal-parade-remarched
+    fi ;;
+esac
+mkdir -p "$work" || exit 1
+export APR_PLAY_HINT="${APPIMAGE:-$0}"
+
+# messages: a dialog when there's no terminal, else plain text
+say() {
+  if [ -t 2 ]; then echo "$1" >&2
+  elif command -v kdialog > /dev/null; then kdialog --title "$name" --msgbox "$1"
+  elif command -v zenity > /dev/null; then zenity --info --title="$name" --text="$1"
+  else echo "$1" >&2; fi
+}
+
+need_python() {
+  command -v python3 > /dev/null && return 0
+  say "Setting up needs Python 3. Install it (python3) and start this again."
+  exit 1
+}
+
+# the config's mod builder sits in this folder, which moves when an AppImage is mounted: keep it current
+fix_builder() {
+  cfg=$work/game-config.toml
+  [ "$work" != "$here" ] && [ -f "$cfg" ] || return 0
+  want="builder = \"$here/modding/apmod.py\""
+  grep -qxF "$want" "$cfg" && return 0
+  awk -v line="$want" '/^builder = /{print line; next} {print}' "$cfg" > "$cfg.tmp" && mv "$cfg.tmp" "$cfg"
+}
+
+# the first start with no terminal: ask for the disc and build, showing progress
+first_setup() {
+  need_python
+  text="Pick your copy of Harvest Moon: Animal Parade (USA): a disc image (ISO, WBFS, ...), or a folder extracted with Dolphin. The game is built from it on this computer; it takes a few minutes."
+  if command -v kdialog > /dev/null; then
+    kdialog --title "$name" --msgbox "$text" || exit 0
+    game=$(kdialog --title "$name: your game copy" --getopenfilename "$HOME" \
+      "Wii disc images (*.iso *.wbfs *.ciso *.wia *.wdf *.gcz *.wbi)") || exit 0
+  elif command -v zenity > /dev/null; then
+    zenity --info --title="$name" --text="$text" || exit 0
+    game=$(zenity --file-selection --title="$name: your game copy" \
+      --file-filter="Wii disc images | *.iso *.wbfs *.ciso *.wia *.wdf *.gcz *.wbi") || exit 0
+  else
+    exit 1
+  fi
+  log=$work/logs/setup.log
+  mkdir -p "$work/logs"
+  if command -v zenity > /dev/null; then
+    # "progress <0-1> <text>" lines become zenity's percentages and labels
+    # (held under 100 until the setup ends: zenity closes at 100, which would stop the setup)
+    { python3 "$here/tools/setup.py" --launcher --work="$work" --game="$game" 2> "$work/logs/setup.err"
+      echo $? > "$work/logs/setup.status"; } |
+      tee "$log" | awk '/^progress /{ p = int($2 * 100); if (p > 99) p = 99
+                                     t = $0; sub(/^progress [^ ]* /, "", t); printf "%d\n# %s\n", p, t; fflush() }
+                         END { print 100 }' |
+      zenity --progress --title="$name" --text="Setting up" --auto-close --no-cancel 2> /dev/null
+    status=$(cat "$work/logs/setup.status" 2> /dev/null || echo 1)
+  else
+    command -v kdialog > /dev/null && kdialog --title "$name" --passivepopup "Building the game: this takes a few minutes." 30 &
+    python3 "$here/tools/setup.py" --launcher --work="$work" --game="$game" > "$log" 2> "$work/logs/setup.err"
+    status=$?
+  fi
+  if [ "$status" != 0 ]; then
+    why=$(grep '^wrong-input ' "$log" | tail -1 | cut -d' ' -f3-)
+    [ -n "$why" ] || why=$(tail -3 "$work/logs/setup.err")
+    say "Setup didn't finish: $why
+
+The details are in $work/logs."
+    exit 1
+  fi
+}
+
+case "$1" in
+  --setup)
+    shift
+    need_python
+    exec python3 "$here/tools/setup.py" --work="$work" "$@" ;;
+  --mods)
+    shift
+    need_python
+    fix_builder
+    NWII_GAME_CONFIG=$work/game-config.toml exec python3 "$here/modding/apmod-gui.py" "$@" ;;
+esac
+
+if [ ! -x "$work/play.sh" ]; then
+  if [ -t 0 ] || [ -t 2 ]; then
+    echo "Not set up yet. Run: $0 --setup /path/to/your/disc.iso" >&2
+    exit 1
+  fi
+  first_setup
+fi
+fix_builder
+exec "$work/play.sh" "$@"

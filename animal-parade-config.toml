@@ -1,0 +1,151 @@
+project_name = "AnimalParade"
+input_game_dir = "/path/to/your/extracted/disc/DATA"   # the extracted disc (the folder holding files/ and sys/)
+output_dir = "out-nwii"
+runtime_source_dir = "NWiiRecomp/nWiiRuntime"
+sdk_sigdb = "NWiiRecomp/third_party/dolphin-sigdb/totaldb.dsy"
+split_output = true
+# Mods: the Riivolution patch apmod.py build writes (Animal Parade Modding/README.md). Code changes
+# in it are translated in here, so after a build that changes them, run nwiirecomp again and rebuild
+# (the game says so at startup when they differ); files and data changes need nothing.
+# (relative paths: from this file's folder; tools/setup.py leaves it out until the mods have been built)
+code_patches = "mods-build/Load/Riivolution/riivolution/apmod.xml"
+
+# Built-in GX handlers that skip the SDK's own register copies (GEN_MODE, CMODE,
+# matrix index, scissor...). The SDK later flushes those copies whole and
+# overwrites what the handler wrote (models lost their TEV stages), so this
+# game runs the real SDK functions.
+hle_disable = ["GXSetCullMode", "GXSetNumTevStages", "GXSetCurrentMtx", "GXSetBlendMode",
+               "GXSetDstAlpha", "GXSetZMode", "GXSetZCompLoc", "GXSetAlphaCompare", "GXSetScissor",
+               # the built-in VIWaitForRetrace raises a retrace at once instead of waiting, so
+               # the game's 30 fps limiter did nothing once code ran fast
+               "VIWaitForRetrace"]
+
+[hle_hooks]
+"802EC5A0" = "AP_KPADRead"   # KPADRead: keyboard/mouse/gamepad input (nWiiRuntime/src/hle/ap_kpad.cpp)
+"802AA900" = "AP_WPADProbe"  # WPADProbe: reports the same controllers as AP_KPADRead
+"802ED4A0" = "AP_KPADSetConnectCallback"  # tells the game when the virtual remotes connect
+"80389D60" = "AP_RemoteSpeakerSetup"     # Wii Remote speaker: report setup done (speaker silent)
+"80389E20" = "AP_RemoteSpeakerShutdown"
+"80252FF0" = "AP_DCFlushRange"           # cache flush: no-op on the host (logs bad lengths)
+"80253020" = "AP_DCStoreRange"           # cache flushes give the GPU a copy at this stream point (NWII_DCLOG logs them)
+"80253050" = "AP_DCFlushRangeNoSync"
+"8010C580" = "AP_ClothesOwned"           # clothes owned? (records past the save's 470 kept by the port: ap_clothes.cpp)
+"8010C564" = "AP_ClothesSetOwned"        # ...and set
+"80252FC0" = "AP_DCInvalidateRange"      # drops the GPU copy of a range (see GX_FlushSnapshot)
+"80320750" = "AP_THPVideoDecode"         # THP movie frames decoded natively (nWiiRuntime/src/hle/thp_video.cpp)
+"8025E4C0" = "AP_PSMTXIdentity"          # the SDK's matrix/vector library, done natively (nWiiRuntime/src/hle/ap_psmtx.cpp)
+"8025E4F0" = "AP_PSMTXCopy"
+"8025E530" = "AP_PSMTXConcat"
+"8025E600" = "AP_PSMTXTranspose"
+"8025E650" = "AP_PSMTXInverse"
+"8025EA80" = "AP_PSMTXTrans"
+"8025EAC0" = "AP_PSMTXTransApply"
+"8025EB10" = "AP_PSMTXScale"
+"8025EB40" = "AP_PSMTXScaleApply"
+"8025EDD0" = "AP_PSMTXMultVec"
+"8025EE30" = "AP_PSMTXMultVecSR"
+"8025F020" = "AP_PSVECAdd"
+"8025F050" = "AP_PSVECSubtract"
+"8025F0A0" = "AP_PSVECNormalize"
+"8025F110" = "AP_PSVECMag"
+"8025F180" = "AP_PSVECCrossProduct"
+"8025F1C0" = "AP_PSVECSquareDistance"
+
+[hle_prehooks]
+"80068954" = "AP_LytCamera"   # layout camera setup: tags each 2D layout for widescreen (nWiiRuntime/src/hle/ap_widescreen.cpp)
+"80371930" = "AP_LytPaneMtx"  # nw4r::lyt::Pane::CalculateMtx: moves the HUD widgets out to the sides in widescreen
+"80051F04" = "AP_Wide2D"      # the game's text: tagged by layer for widescreen
+"80302688" = "AP_Wide2D"      # the game's sprites: tagged by layer for widescreen
+"8027CFF0" = "AP_WideProj"    # GXSetProjection: any other 2D tagged by layer for widescreen
+"80055464" = "AP_FrameShow"   # game-side frame interpolation (NWII_GAMEINTERP=1, nWiiRuntime/src/hle/ap_gameinterp.cpp)
+"802FF83C" = "AP_FrameSwap"   # the frame swap: shows of the game's frames wait for one retrace since the last
+"80269570" = "AP_VIWait"      # VIWaitForRetrace: the swap's last wait skipped for those shows
+"8008F174" = "AP_PlatePos"    # places a pet's nameplate: its position kept for the in-between picture
+"8007896C" = "AP_EffectDraw"  # draws the nw4r effects: the in-between picture's camera correction for them
+"8027D0F0" = "AP_LoadPosMtx"  # GXLoadPosMtxImm: the matrix's halfway value for renderer-built in-between pictures
+"80051878" = "AP_TextEntry"   # draws one queued string: its in-between offset for renderer-built in-between pictures
+"8016C7D4" = "AP_CursorGet"   # a menu cursor's x: which cursors the game reads (the mouse in menus, ap_menumouse.cpp)
+"8016C7E4" = "AP_CursorGet"   # a menu cursor's y
+"8016C754" = "AP_CursorGet"   # a menu cursor's column within its view (the calendar reads these two)
+"8016C75C" = "AP_CursorGet"   # a menu cursor's row within its view
+"80190C30" = "AP_FileListUpdate"  # the save files' list: its object (the mouse in menus)
+"8017BA10" = "AP_MapUpdate"   # the map: its object (the mouse moves its cursor)
+"801AE524" = "AP_TitleUpdate" # the title screen's New Game / Load Game: its object (the mouse)
+"801ABB84" = "AP_NameEntryUpdate" # the name entry (new game, pets, animals): its object (the mouse)
+"8016F3B0" = "AP_TabBarSet"   # a page's tab bar set to a tab: its object (clicking the sub-tabs)
+"8017E5A4" = "AP_MailListUpdate"  # the mailbox list's input: its cursor (the mouse jumps to a letter)
+"80286620" = "AP_SRand"       # srand: the game seeds rand() from the clock; fixed during an input replay (repeatable tests)
+"8025BB50" = "AP_OSClock"     # OSGetTime: the game's calls see a clock locked to its ticks with NWII_FRAMECLOCK=1 (replays)
+"801259F4" = "AP_MapChange"   # a map change's step (with the screen's fade): the name card shorter or skipped (ap_transitions.cpp)
+"80126B84" = "AP_MapChange"   # a map change's step (without it: after events, sleep)
+"8021D6D4" = "AP_MusicStop"   # the music stopped with a fade: shorter from a map change (quick_fade)
+"8010FF10" = "AP_ClothesForget"   # the save memory cleared (new game): added clothes forgotten
+"801E7368" = "AP_ClothesSave"     # a save slot written: its added clothes go to s000N.sv.clothes
+"801E7480" = "AP_ClothesLoad"     # a save slot loaded: its added clothes read back
+"8025BB70" = "AP_OSClock"     # OSGetTick: the same
+"801696D4" = "AP_HeldIcon"    # an icon moved: a storage screen's held stack under the mouse pointer (ap_menumouse.cpp)
+
+[graphics]
+internal_resolution = 3   # draw at 3x the Wii's 640x480 (1920x1440); 1 = original, up to 8
+window_width = 1280       # starting window size (resizable; F11 = fullscreen)
+window_height = 960
+# fullscreen = true       # start in borderless fullscreen
+# 60 fps: an in-between frame for each of the game's 30. true = automatic: only while the CPU has
+# time for it (a slow one, e.g. a Steam Deck, gets the game's own 30 at full speed instead of a
+# slowed game); "always" = every frame; false = off
+frame_interpolation = true
+# who makes the in-between pictures: "game" = the game draws the scene a second time (exact; needs a
+# fast CPU); "renderer" = the renderer makes them from each of the game's draws with what the game
+# says moved (light on the CPU: for a Steam Deck)
+# smoothing_method = "renderer"
+# On a 120 Hz display (or 240), 120 pictures a second: the game draws three in-between pictures
+# for each of its 30 (with smoothing_method "game"). Falls back to 60 while a scene is too busy
+# for it (ticks running late, or the renderer behind) and tries again a little later.
+# false = 60 at most.
+# smooth_120 = false
+# Nameplates over pets move between the game's whole 640x480 pixels (they stepped 3 or more of
+# the window's pixels at a time). false = the game's own places.
+# smooth_nameplates = false
+# widescreen = true       # 16:9: a wider view of the world (the game has no 16:9 mode of its own)
+# the main camera's aspect ratio, 4/3 -> 16/9 (float in .sdata2, read at 0x8024B834)
+widescreen_patches = ["806B8FCC=3FE38E39"]
+
+[mods]
+# the mods' Riivolution patch (files, data and code changes); "" = no mods (NWII_MODS=<xml> or 0 overrides)
+riivolution = "mods-build/Load/Riivolution/riivolution/apmod.xml"   # built mods (relative paths: from this file's folder)
+# the mod builder and your mods folder: when a mod changed since the last build, the game runs
+# apmod.py build first (needs python3); leave them out to build by hand
+builder = "modding/apmod.py"
+folder = "modding/mods"
+# (mods' "models", "textures", "model_names", "model_scale" and "crop_models" are read straight from this folder
+# when the game starts: editing a .glb or .png needs no build)
+
+[textures]
+# replacement texture packs: folders of PNGs named like Dolphin's custom textures (tex1_...png),
+# subfolders included; later packs win. Packs are mods now ("texture_pack" in a mod's mod.json:
+# the HD pack is mods/hd-textures, on and off in the Mods tab); packs listed here load first.
+# NWII_TEXPACK=<folder>[:<folder>...] in place of all of them, 0 for none.
+# packs = ["~/.local/share/dolphin-emu/Load/Textures/RBIEE9"]
+# video memory the replacements may hold, in MB (least recently used ones are dropped beyond it)
+vram_mb = 2048
+# compressed (BC7) copies of PNG textures, made in the background the first time each is used:
+# 4x less video memory and faster loading. "default" = ~/.cache/nwii-animal-parade/textures,
+# "" = off. NWII_TEXCACHE_BUILD=1 compresses a whole pack at once and exits; the cache folder can
+# be copied to another machine (e.g. a Steam Deck) with the same pack.
+cache = "default"
+
+[hle]
+# the guest OS idle loop's back-edge: the time spent there tells the automatic smoothing how much
+# of each frame is spare
+idle_loop = "8025ACE8"
+# sleep in it instead of spinning a core (saves power, but overrunning sleeps cost audio blocks on
+# some machines: movie sound played slow and crackly) - off until that is solved
+idle_sleep = false
+
+[system]
+# Hitch capture: the last few seconds of timings are kept all the time, and when a picture stays
+# on screen too long they are saved into perf-captures/hitch-<date-time>/ next to where the game
+# was started (a summary: recomp-tools/tools/hitch_report.py). Loading screens count too. At most
+# one every 15 s, 30 a run; costs about 1% of the CPU. NWII_HITCHCAP=0/1 overrides.
+hitch_capture = true
+hitch_ms = 60    # a picture held at least this long (and 2.5 times the usual) is a hitch

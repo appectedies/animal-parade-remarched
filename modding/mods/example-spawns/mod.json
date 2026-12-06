@@ -1,0 +1,50 @@
+{
+ "enabled": false,
+ "name": "Example: Better Foraging and Mining",
+ "description": "Spawn edits. Spring forest mushroom spots (tables 8 and 9) sometimes give the rarer Mushroom; the first random floors of the Garmon Lower Mine (C, 2F-9F) give a little Rare Ore and set off fewer gas traps. Forage tables, ore weights and gas-trap chance are confirmed working in-game.",
+ "forage_tables": {
+  "8": {
+   "spring": [
+    556,
+    556,
+    556,
+    556,
+    557,
+    557
+   ]
+  },
+  "9": {
+   "spring": [
+    556,
+    556,
+    556,
+    557
+   ]
+  }
+ },
+ "mines": {
+  "C": {
+   "2-9": {
+    "rock_weights": [
+     5,
+     20,
+     30,
+     20,
+     15,
+     5,
+     5,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "rock_trap": 10
+   }
+  }
+ }
+}

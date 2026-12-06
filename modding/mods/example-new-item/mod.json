@@ -1,0 +1,72 @@
+{
+ "enabled": false,
+ "name": "Example: Peach Pie",
+ "description": "Adds Peach Pie: a new item in unused slot 1490 (Apple Pie's icon), sold year-round on Ocarina Inn's Cooking tab, cookable in the Oven from Pie Crust + any egg + any mushroom (unused recipe slot 265), listed in the Oven's recipe book as recipe 241 (learned by cooking it or buying it), and the recipe is sold on Ocarina Inn's Recipes tab.",
+ "items": {
+  "1490": {
+   "copy_from": 825,
+   "name": "Peach Pie",
+   "description": "A sweet pie full of peaches.",
+   "ship_price": 800
+  }
+ },
+ "shops": {
+  "7": {
+   "add": [
+    {
+     "copy_from": {
+      "id": 825,
+      "tab": 0
+     },
+     "id": 1490,
+     "name": "Peach Pie",
+     "description": "A sweet pie full of peaches.",
+     "price": 1600,
+     "seasons": [
+      "spring",
+      "summer",
+      "fall",
+      "winter"
+     ]
+    },
+    {
+     "copy_from": {
+      "id": 152,
+      "tab": 2
+     },
+     "id": 241,
+     "name": "Peach Pie",
+     "description": "Peach Pie Recipe"
+    }
+   ]
+  }
+ },
+ "recipes": {
+  "265": {
+   "dish": 1490,
+   "utensil": "oven",
+   "min_ingredients": 3,
+   "quality_value": 0,
+   "ingredients": [
+    324,
+    0,
+    42
+   ]
+  }
+ },
+ "recipe_pages": [
+  {
+   "number": 241,
+   "book": "oven",
+   "dish": 1490,
+   "title": "Peach Pie",
+   "subtitle": "Peach Pie Recipe",
+   "utensil_text": "Oven",
+   "ingredients_text": [
+    "Pie Crust",
+    "Egg",
+    "Mushroom"
+   ]
+  }
+ ]
+}

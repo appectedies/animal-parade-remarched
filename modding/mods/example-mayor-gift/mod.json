@@ -1,0 +1,44 @@
+{
+ "name": "Example: Mayor's Gift (new event scene)",
+ "priority": 10,
+ "enabled": false,
+ "description": "Replaces the script of sub event 349 (S000525, the mayor's Harmony Day visit) with a new scene written in mayor_gift.opal: Hamilton greets you and offers a gift; 'Yes, please!' gives 5 Radish Seeds (needs example-radish). The trigger is changed so it plays every time you step out of your house (testing).",
+ "event_triggers": {
+  "sub": {
+   "edit": [
+    {
+     "match": {
+      "evtNo": 349
+     },
+     "set": {
+      "timeS": -1
+     },
+     "remove": [
+      "fes",
+      "fesOfs",
+      "timeE"
+     ]
+    }
+   ]
+  }
+ },
+ "event_conditions": {
+  "sub": {
+   "349": []
+  }
+ },
+ "scripts": {
+  "S000525": "mayor_gift.opal"
+ },
+ "messages": {
+  "sub5.mpc": {
+   "5600": "Good morning, %A%!\nI was just passing by\nyour ranch.\n%k%",
+   "5601": "Would you like a\nlittle gift?\n",
+   "5602": "Yes, please!\nNo, thank you.\n",
+   "5603": "Here you go! Radish seeds\nfrom my own garden.\n%k%",
+   "5604": "Plant them in spring.\nThey grow in five days!\n%k%",
+   "5605": "Oh, that's all right.\nMaybe next time!\n%k%",
+   "5606": "You got 5 %3c%%125It%%0c%!\n%k%"
+  }
+ }
+}

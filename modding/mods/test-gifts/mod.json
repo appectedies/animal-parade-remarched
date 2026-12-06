@@ -1,0 +1,9 @@
+{
+ "name": "Test: gift values",
+ "priority": 10,
+ "enabled": false,
+ "description": "TEST: Hamilton (villager 17) gets a gift value of 100 for Apple Pie (item 825; normally 6, a 'like'). The value is added to his affection when you give it, so one pie should add a whole heart, and anything 9 or more gets his 'love' reaction (message 0: 'Wow! Thank you very much. I like this a lot...').",
+ "items": {
+  "825": {"gifts": {"17": 100}}
+ }
+}

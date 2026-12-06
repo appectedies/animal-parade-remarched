@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Animal Parade Remarched
+Comment=Unofficial native port of Harvest Moon: Animal Parade, built from your own disc
+Exec=animal-parade-remarched
+Icon=animal-parade-remarched
+Categories=Game;
+Terminal=false

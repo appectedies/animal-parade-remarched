@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <!-- Animal Parade Remarched's icon (original art, MIT like the rest of the release tools):
+       a sunny farm field with a red barn under a line of parade bunting -->
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#5fb6ee"/>
+      <stop offset="1" stop-color="#bfe6fb"/>
+    </linearGradient>
+    <clipPath id="tile"><rect x="8" y="8" width="240" height="240" rx="44"/></clipPath>
+  </defs>
+  <g clip-path="url(#tile)">
+    <rect x="0" y="0" width="256" height="256" fill="url(#sky)"/>
+    <circle cx="196" cy="74" r="26" fill="#ffd54a"/>
+    <path d="M0 170 Q70 128 140 160 T256 146 V256 H0 Z" fill="#7cc95a"/>
+    <path d="M0 200 Q90 168 170 196 T256 188 V256 H0 Z" fill="#4fa83d"/>
+    <!-- barn -->
+    <path d="M58 182 V146 L84 124 L110 146 V182 Z" fill="#d6463a"/>
+    <path d="M52 149 L84 120 L116 149" fill="none" stroke="#f4efe6" stroke-width="7" stroke-linejoin="round" stroke-linecap="round"/>
+    <rect x="74" y="158" width="20" height="24" fill="#f4efe6"/>
+    <path d="M74 158 L94 182 M94 158 L74 182" stroke="#d6463a" stroke-width="4"/>
+    <!-- bunting -->
+    <path d="M8 40 Q128 92 248 40" fill="none" stroke="#6b4a2b" stroke-width="3"/>
+    <path d="M26 47 L42 54 L30 74 Z" fill="#e8584f"/>
+    <path d="M58 60 L76 66 L63 86 Z" fill="#ffb53d"/>
+    <path d="M93 69 L112 72 L100 94 Z" fill="#9b6ad9"/>
+    <path d="M128 72 L147 71 L137 95 Z" fill="#3fa7e0"/>
+    <path d="M163 70 L182 66 L175 91 Z" fill="#e8584f"/>
+    <path d="M197 62 L214 55 L211 80 Z" fill="#ffb53d"/>
+  </g>
+</svg>

@@ -1,0 +1,14 @@
+project_name = "AnimalParade"
+input_game_dir = "/path/to/your/extracted/disc/DATA"   # the extracted disc (the folder holding files/ and sys/)
+output_dir = "out-nwii"
+runtime_source_dir = "NWiiRecomp/nWiiRuntime"
+sdk_sigdb = "NWiiRecomp/third_party/dolphin-sigdb/totaldb.dsy"
+split_output = true
+
+[hle_hooks]
+"802EC5A0" = "AP_KPADRead"   # KPADRead: keyboard/mouse/gamepad input (nWiiRuntime/src/hle/ap_kpad.cpp)
+"802AA900" = "AP_WPADProbe"  # WPADProbe: reports the same controllers as AP_KPADRead
+"802ED4A0" = "AP_KPADSetConnectCallback"  # tells the game when the virtual remotes connect
+"80389D60" = "AP_RemoteSpeakerSetup"     # Wii Remote speaker: report setup done (speaker silent)
+"80389E20" = "AP_RemoteSpeakerShutdown"
+"80252FF0" = "AP_DCFlushRange"           # cache flush: no-op on the host (logs bad lengths)

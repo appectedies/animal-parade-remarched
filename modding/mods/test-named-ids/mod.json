@@ -1,0 +1,25 @@
+{
+ "name": "Test: named events, flags and messages",
+ "priority": 10,
+ "enabled": false,
+ "description": "TEST for apmod/alloc.py. Talk to Hamilton: part 1 (event 847, a free love-category slot, so its conditions go in prm_love) says hello and sets the named flag 'greeted'. Talk to him again: part 2 (a named event; the build picks its number) needs that flag and says goodbye. Both use named messages, which get ids from 28000 up. Disable after testing.",
+ "flags": ["greeted"],
+ "events": {
+  "847": {
+   "script": "part1.opal",
+   "trigger": {"type": "talk", "oneShot": 1, "charaId": 17},
+   "conditions": [{"flag": "@greeted", "is": 0}]
+  },
+  "part2": {
+   "script": "part2.opal",
+   "trigger": {"type": "talk", "oneShot": 1, "charaId": 17},
+   "conditions": [{"flag": "@greeted", "is": 1}]
+  }
+ },
+ "messages": {
+  "sub5.mpc": {
+   "hello": "Part 1: hello from event 847,\na love-category slot!\n%k%",
+   "bye": "Part 2: this event and these\nlines got their numbers\nautomatically. Goodbye!\n%k%"
+  }
+ }
+}

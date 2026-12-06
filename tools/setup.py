@@ -1,0 +1,485 @@
+#!/usr/bin/env python3
+"""Set up Animal Parade Remarched from your own copy of the game:
+
+    python3 tools/setup.py GAME      (or --game=GAME)
+
+GAME is your disc image (.iso, .wbfs, .ciso, .wia, ...) or an already extracted copy (a folder
+holding files/ and sys/, or one holding DATA/ with those inside). The setup checks that it is the
+USA release (RBIEE9) with the exact main.dol the port was made from, extracts it if it is an image
+(with Wiimms ISO Tools, `wit`: bin/wit in a release, else an installed one), translates the game, builds it, and writes play.sh. Run it again
+after updating the port: it redoes only what changed (and then GAME may be left out: the copy
+extracted to game/ the first time is used).
+
+It builds in one of two ways:
+- with the prebuilt kit (kit/, made by tools/build-kit.sh) and the bundled Zig compiler (zig/):
+  nothing else needs installing. Used when both are there (or --kit / --zig name them).
+- otherwise from source with CMake and the system's C++ compiler (for developers).
+
+Nothing of the game is downloaded or shared: everything is made from your copy, on this computer.
+
+Options:
+  --work DIR        where everything the setup makes goes: the extracted game, the translated and
+                    built game, logs, the game's config, play.sh and (when it isn't this folder) the
+                    mods folder. Default: this folder. A read-only install (an AppImage) uses another.
+  --dest DIR        where an image is extracted (default: game/ in the work folder)
+  --jobs N          compile jobs (default: all cores)
+  --kit DIR         the prebuilt kit (default: kit/)
+  --zig PATH        the Zig compiler (default: zig/zig)
+  --recompiler PATH the recompiler (default: bin/nwiirecomp, else NWiiRecomp's own build)
+  --cmake           build from source with CMake even when a kit is there
+  --check           only check GAME and say what setup would do
+  --launcher        progress as "progress <0-1> <text>" lines and wrong copies as
+                    "wrong-input game <reason>" (for launchers such as RecompLauncher)
+
+Exit codes: 0 done, 2 wrong game copy, 1 anything else (the message says what).
+"""
+import sys
+
+# this folder holds helper scripts: keep them from shadowing standard modules
+sys.path = [p for p in sys.path if p and __import__("os").path.abspath(p) != __import__("os").path.dirname(__import__("os").path.abspath(__file__))]
+
+import argparse
+import filecmp
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import threading
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+GAME_ID = "RBIEE9"
+DOL_SIZE = 5078016
+DOL_SHA256 = "eb6a7be2cedc51a8ac8b0cd02bca71799d575fc2c84afd453f08da7f6f6dd38f"
+BASE_CONFIG = ROOT / "animal-parade-config.toml"
+# where the setup writes (set_work): everything it makes, apart from the program files in ROOT
+WORK = ROOT
+GAME_CONFIG = WORK / "game-config.toml"     # the base config with your game folder filled in
+OUT = WORK / "out-nwii"
+STAGING = WORK / "out-nwii.staging"
+LOGS = WORK / "logs"
+
+
+def set_work(folder):
+    global WORK, GAME_CONFIG, OUT, STAGING, LOGS
+    WORK = folder
+    GAME_CONFIG, OUT, STAGING, LOGS = (WORK / "game-config.toml", WORK / "out-nwii", WORK / "out-nwii.staging",
+                                       WORK / "logs")
+IMAGE_TYPES = {".iso", ".wbfs", ".ciso", ".wia", ".wdf", ".gcz", ".wbi"}
+KIT_TARGET = ["-target", "x86_64-linux-gnu.2.31"]   # what tools/build-kit.sh builds the kit for
+
+# share of the whole setup each step takes (roughly, on a desktop PC)
+STEPS = [("check", 0.01), ("extract", 0.07), ("recompiler", 0.12), ("translate", 0.05),
+         ("configure", 0.08), ("build", 0.67)]
+
+
+class WrongInput(Exception):
+    pass
+
+
+class Failed(Exception):
+    pass
+
+
+class Progress:
+    def __init__(self, launcher):
+        self.launcher = launcher
+        self.step = None
+        self.lock = threading.Lock()
+
+    def begin(self, step, text):
+        self.step = step
+        self.say(0.0, text)
+
+    def say(self, frac, text):
+        """frac: how far the current step is (0-1)."""
+        names = [s for s, _ in STEPS]
+        before = sum(w for _, w in STEPS[:names.index(self.step)])
+        total = min(1.0, before + dict(STEPS)[self.step] * max(0.0, min(1.0, frac)))
+        with self.lock:
+            if self.launcher:
+                print(f"progress {total:.3f} {text}", flush=True)
+            else:
+                print(f"[{total * 100:3.0f}%] {text}", flush=True)
+
+    def note(self, text):
+        if not self.launcher:
+            print(f"       {text}", flush=True)
+
+
+def need(program, why):
+    path = shutil.which(program)
+    if not path:
+        raise Failed(f"{program} is needed ({why}) but wasn't found. Install it and run the setup again.")
+    return path
+
+
+def find_wit():
+    """The release's own copy of wit (bin/wit, Wiimms ISO Tools, unmodified), else one installed."""
+    bundled = ROOT / "bin/wit"
+    if bundled.is_file() and os.access(bundled, os.X_OK):
+        return str(bundled)
+    if shutil.which("wit"):
+        return shutil.which("wit")
+    raise Failed("wit (Wiimms ISO Tools, https://wit.wiimm.de) is needed to read a disc image but wasn't "
+                 "found. Install it, or extract the disc with Dolphin instead (right-click the game, "
+                 "Properties, Filesystem, right-click the disc, Extract Entire Disc) and give the setup "
+                 "that folder.")
+
+
+def run(cmd, log, cwd=ROOT, on_line=None):
+    """Runs cmd, writing its output to log; on_line(line) sees each line. Raises Failed with the
+    log's last lines when it fails."""
+    log.parent.mkdir(parents=True, exist_ok=True)
+    with open(log, "w") as out:
+        p = subprocess.Popen([str(c) for c in cmd], cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                             text=True, errors="replace")
+        for line in p.stdout:
+            out.write(line)
+            if on_line:
+                on_line(line)
+        p.wait()
+    if p.returncode:
+        tail = "".join(open(log, errors="replace").readlines()[-15:])
+        raise Failed(f"{Path(str(cmd[0])).name} failed (exit {p.returncode}); the end of {log}:\n{tail}")
+
+
+# ---- the game copy
+
+def find_game_folder(path):
+    """The folder holding files/ and sys/ for an extracted copy, or None."""
+    for cand in (path, path / "DATA"):
+        if (cand / "sys/boot.bin").is_file() and (cand / "files").is_dir():
+            return cand
+    return None
+
+
+def check_folder(folder):
+    game_id = (folder / "sys/boot.bin").read_bytes()[:6].decode("ascii", "replace")
+    if game_id != GAME_ID:
+        raise WrongInput(f"this is another game or version ({game_id}): the port needs the USA disc of "
+                         f"Harvest Moon: Animal Parade ({GAME_ID})")
+    dol = folder / "sys/main.dol"
+    if not dol.is_file() or dol.stat().st_size != DOL_SIZE or \
+            hashlib.sha256(dol.read_bytes()).hexdigest() != DOL_SHA256:
+        raise WrongInput("this copy's main.dol isn't the one the port was made from (another revision, or "
+                         "a modified copy): the port needs an unmodified USA disc")
+
+
+def image_id(image, wit):
+    r = subprocess.run([wit, "id6", str(image)], capture_output=True, text=True)
+    ids = re.findall(r"\b[A-Z0-9]{6}\b", r.stdout)
+    return ids[0] if r.returncode == 0 and ids else None
+
+
+def extract(image, dest, wit, progress):
+    """wit extracts the game partition, so dest gets files/ and sys/ (plus wit's own small files)."""
+    tmp = dest.with_name(dest.name + ".partial")
+    if tmp.exists():
+        shutil.rmtree(tmp)
+
+    def line(text):
+        m = re.search(r"(\d+)%", text)
+        if m:
+            progress.say(int(m.group(1)) / 100, "Extracting the game")
+    run([wit, "extract", str(image), "--psel", "data", "-D", str(tmp), "-o", "-P"],
+        LOGS / "setup-extract.log", on_line=line)
+    if not find_game_folder(tmp):
+        raise Failed(f"wit didn't produce files/ and sys/ in {tmp}: see {LOGS / 'setup-extract.log'}")
+    if dest.exists():
+        shutil.rmtree(dest)
+    tmp.rename(dest)
+    return find_game_folder(dest)
+
+
+# ---- translating
+
+def write_config(game_folder):
+    text = BASE_CONFIG.read_text()
+    new, n = re.subn(r'(?m)^input_game_dir = .*$',
+                     f'input_game_dir = "{game_folder.resolve().as_posix()}"   # set by tools/setup.py', text)
+    if n != 1:
+        raise Failed(f"{BASE_CONFIG.name} has no input_game_dir line")
+    if WORK != ROOT:   # the config is in the work folder: point it at the mod builder here, and mods there
+        mods = WORK / "mods"
+        if not mods.exists():   # the example mods (all switched off) to start from
+            shutil.copytree(ROOT / "modding/mods", mods, ignore=shutil.ignore_patterns("__pycache__"))
+        for key, value in (("builder", ROOT / "modding/apmod.py"), ("folder", mods)):
+            new, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{value.as_posix()}"', new)
+            if n != 1:
+                raise Failed(f"{BASE_CONFIG.name} has no {key} line in [mods]")
+    if not GAME_CONFIG.exists() or GAME_CONFIG.read_text() != new:
+        GAME_CONFIG.write_text(new)
+
+
+def translate(recompiler, kit_mode):
+    """The recompiler writes into a staging folder; only files whose contents changed are copied over
+    to out-nwii/, so unchanged files keep their times and aren't compiled again (like tools/regen.sh,
+    without needing sh or rsync)."""
+    text = GAME_CONFIG.read_text()
+    text = re.sub(r'(?m)^output_dir = .*$', f'output_dir = "{STAGING.as_posix()}"', text)
+    if kit_mode:   # the kit already holds the runtime: it is copied from an empty folder instead
+        empty = LOGS / "empty-runtime"
+        empty.mkdir(parents=True, exist_ok=True)
+        text = re.sub(r'(?m)^runtime_source_dir = .*$', f'runtime_source_dir = "{empty.as_posix()}"', text)
+    # the mods' patch (code changes are translated in): from the config's folder; none until mods are built
+    m = re.search(r'(?m)^code_patches = "([^"]*)"', text)
+    if m and m.group(1):
+        xml = Path(m.group(1)).expanduser()
+        xml = xml if xml.is_absolute() else WORK / xml
+        text = text.replace(m.group(0), f'code_patches = "{xml.as_posix() if xml.is_file() else ""}"')
+    tmp = LOGS / "translate-config.toml"
+    tmp.parent.mkdir(parents=True, exist_ok=True)
+    tmp.write_text(text)
+    STAGING.mkdir(exist_ok=True)
+    run([recompiler, tmp], LOGS / "setup-translate.log")
+    changed = 0
+    for src in STAGING.rglob("*"):
+        rel = src.relative_to(STAGING)
+        if not src.is_file() or rel.parts[0].startswith("build"):
+            continue
+        dest = OUT / rel
+        if dest.is_file() and dest.stat().st_size == src.stat().st_size and filecmp.cmp(src, dest, shallow=False):
+            continue
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(src, dest)
+        changed += 1
+    return changed
+
+
+# ---- building with the kit
+
+built = [False]   # whether this run compiled or linked anything
+
+
+def kit_build(zig, kit, jobs, progress):
+    """Compiles the translated files with Zig against the kit, then links them with it."""
+    k = json.loads((kit / "kit.json").read_text())
+    if k.get("format") != 1:
+        raise Failed(f"{kit / 'kit.json'} is of another format: update the port")
+    includes = [x for kind, rel in k["includes"] for x in (kind, str(kit / rel))]
+    flags = [*KIT_TARGET, *k["cxx_flags"], *k["defines"], *includes]
+    if k.get("profile"):   # profile-guided optimisation: the counts of training runs (tools/kit/pgo-train.sh)
+        flags += [f"-fprofile-instr-use={kit / k['profile']}", "-Wno-profile-instr-unprofiled",
+                  "-Wno-profile-instr-out-of-date"]
+    build = OUT / "build-kit"
+    objs = build / "obj"
+    objs.mkdir(parents=True, exist_ok=True)
+    # a change of compiler flags or kit recompiles everything
+    stamp = build / "flags.json"
+    # (not their paths: a mounted AppImage is somewhere else each time it runs)
+    zstat = zig.stat()
+    signature = json.dumps({"zig": [zstat.st_size, zstat.st_mtime_ns],
+                            "flags": [f.replace(str(kit), "<kit>") for f in flags],
+                            "kit": (kit / "kit.json").stat().st_mtime_ns}, sort_keys=True)
+    if not stamp.is_file() or stamp.read_text() != signature:
+        for o in objs.glob("*.o"):
+            o.unlink()
+    sources = sorted(OUT.glob("output_*.cpp"), key=lambda p: int(p.stem.split("_")[1])) + [OUT / "main_output.cpp"]
+    missing = [s for s in sources if not s.is_file()]
+    if missing:
+        raise Failed(f"{missing[0]} is missing: the translation didn't finish")
+    todo = [s for s in sources
+            if not (objs / (s.stem + ".o")).is_file() or (objs / (s.stem + ".o")).stat().st_mtime < s.stat().st_mtime]
+    done, failures = [0], []
+
+    def compile_one(src):
+        obj = objs / (src.stem + ".o")
+        r = subprocess.run([str(zig), "c++", *flags, "-c", str(src), "-o", str(obj) + ".tmp"],
+                           capture_output=True, text=True, errors="replace")
+        if r.returncode:
+            failures.append((src.name, r.stderr))
+        else:
+            os.replace(str(obj) + ".tmp", obj)
+        with progress.lock:
+            done[0] += 1
+            n = done[0]
+        progress.say(n / max(1, len(todo)), f"Building the game ({n} of {len(todo)} files)")
+
+    if todo:
+        built[0] = True
+        with ThreadPoolExecutor(max(1, jobs)) as pool:
+            list(pool.map(compile_one, todo))
+    if failures:
+        log = LOGS / "setup-build.log"
+        log.parent.mkdir(parents=True, exist_ok=True)
+        log.write_text("".join(f"== {name}\n{err}\n" for name, err in failures))
+        raise Failed(f"{len(failures)} file(s) didn't compile, e.g. {failures[0][0]}; see {log}:\n"
+                     + failures[0][1][-1500:])
+    stamp.write_text(signature)
+    program = build / "AnimalParade"
+    inputs = [kit / "obj/main.o", *[objs / (s.stem + ".o") for s in sources]]
+    libs = [kit / lib for lib in k["libs"]]
+    if todo or not program.is_file() or any(p.stat().st_mtime > program.stat().st_mtime for p in inputs + libs):
+        built[0] = True
+        progress.say(1, "Linking the game")
+        run([zig, "c++", *KIT_TARGET, *inputs, *libs, *k["link_options"], "-o", str(program) + ".tmp"],
+            LOGS / "setup-link.log")
+        os.replace(str(program) + ".tmp", program)
+    return program
+
+
+# ---- building from source (CMake)
+
+def cmake_progress(progress, text):
+    def line(s):
+        m = re.match(r"\[\s*(\d+)%\]", s)
+        if m:
+            progress.say(int(m.group(1)) / 100, text)
+    return line
+
+
+def cmake_build(jobs, progress):
+    if not (OUT / "build/CMakeCache.txt").exists():
+        run(["cmake", "-S", OUT, "-B", OUT / "build", "-DCMAKE_BUILD_TYPE=Release"], LOGS / "setup-configure.log")
+    progress.begin("build", "Building the game")
+    run(["cmake", "--build", OUT / "build", "-j", str(jobs)], LOGS / "setup-build.log",
+        on_line=cmake_progress(progress, "Building the game"))
+    return OUT / "build/AnimalParade"
+
+
+def write_play_script(game_folder, program):
+    play = WORK / "play.sh"
+    rel = program.relative_to(WORK).as_posix()
+    play.write_text("#!/bin/sh\n# Starts Animal Parade Remarched (written by tools/setup.py)\n"
+                    f'cd "$(dirname "$0")" && exec ./{rel} "{game_folder.resolve().as_posix()}" '
+                    'game-config.toml "$@"\n')
+    play.chmod(0o755)
+    return play
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0], formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("game", type=Path, nargs="?")
+    ap.add_argument("--game", type=Path, dest="game_opt", help="the same as GAME (for launchers)")
+    ap.add_argument("--work", type=Path, default=ROOT)
+    ap.add_argument("--dest", type=Path)
+    ap.add_argument("--jobs", type=int, default=os.cpu_count() or 4)
+    ap.add_argument("--kit", type=Path, default=ROOT / "kit")
+    ap.add_argument("--zig", type=Path, default=ROOT / "zig/zig")
+    ap.add_argument("--recompiler", type=Path)
+    ap.add_argument("--cmake", action="store_true")
+    ap.add_argument("--check", action="store_true")
+    ap.add_argument("--launcher", action="store_true")
+    args = ap.parse_args()
+    set_work(args.work.expanduser().resolve())
+    WORK.mkdir(parents=True, exist_ok=True)
+    if args.dest is None:
+        args.dest = WORK / "game"
+    progress = Progress(args.launcher)
+    kit, zig = args.kit.expanduser().resolve(), args.zig.expanduser().resolve()
+    kit_mode = not args.cmake and (kit / "kit.json").is_file() and zig.is_file()
+    prebuilt = ROOT / "bin/nwiirecomp"
+    recompiler = (args.recompiler.expanduser().resolve() if args.recompiler
+                  else prebuilt if prebuilt.is_file() else ROOT / "NWiiRecomp/build/nWiiRecomp/nwiirecomp")
+    try:
+        # 1. the copy
+        progress.begin("check", "Checking your copy of the game")
+        given = args.game or args.game_opt
+        if given is None:   # a rerun (e.g. a launcher after an update): the copy extracted before
+            if not find_game_folder(args.dest):
+                raise WrongInput("no copy of the game given, and none was extracted before: give your disc "
+                                 "image or extracted folder")
+            given = args.dest
+        game = given.expanduser().resolve()
+        if not game.exists():
+            raise WrongInput(f"{game} doesn't exist")
+        folder = find_game_folder(game) if game.is_dir() else None
+        wit = None
+        if folder is None:
+            if game.is_dir():
+                raise WrongInput(f"{game} holds neither files/ and sys/ nor DATA/: pick the disc image or "
+                                 "the extracted folder")
+            if game.suffix.lower() not in IMAGE_TYPES:
+                raise WrongInput(f"{game.name} isn't a disc image this setup can read "
+                                 f"({', '.join(sorted(IMAGE_TYPES))}); RVZ images can be converted to ISO with Dolphin")
+            wit = find_wit()
+            gid = image_id(game, wit)
+            if gid != GAME_ID:
+                raise WrongInput(f"this is another game or version ({gid or 'unreadable'}): the port needs the "
+                                 f"USA disc of Harvest Moon: Animal Parade ({GAME_ID})")
+            progress.note(f"disc image {game.name}: {gid}")
+        else:
+            check_folder(folder)
+            progress.note(f"extracted copy in {folder}: {GAME_ID}, main.dol matches")
+        progress.note("building with the prebuilt kit and Zig" if kit_mode else "building from source with CMake")
+        if not kit_mode or not recompiler.is_file():
+            for prog, why in (("cmake", "to build"), ("git", "to fetch libraries the build uses")):
+                need(prog, why)
+            if not (shutil.which("c++") or shutil.which("g++") or shutil.which("clang++")):
+                raise Failed("a C++ compiler is needed to build (g++ or clang++). Install one and run the setup "
+                             "again.")
+        if args.check:
+            print("The copy is fine." + (" It would be extracted to " + str(args.dest) if folder is None else ""))
+            return 0
+
+        # 2. extract an image
+        progress.begin("extract", "Extracting the game" if folder is None else "Using the extracted copy")
+        if folder is None:
+            existing = find_game_folder(args.dest)
+            if existing:
+                try:
+                    check_folder(existing)
+                    folder = existing
+                    progress.note(f"already extracted in {existing}")
+                except WrongInput:
+                    pass
+            if folder is None:
+                folder = extract(game, args.dest.resolve(), wit, progress)
+                check_folder(folder)
+        progress.say(1, "Game files ready")
+
+        # 3. the recompiler
+        progress.begin("recompiler", "Preparing the recompiler")
+        if not recompiler.is_file():
+            run(["cmake", "-S", "NWiiRecomp", "-B", "NWiiRecomp/build", "-DCMAKE_BUILD_TYPE=Release"],
+                LOGS / "setup-recompiler-configure.log")
+            run(["cmake", "--build", "NWiiRecomp/build", "--target", "nwiirecomp", "-j", str(args.jobs)],
+                LOGS / "setup-recompiler-build.log", on_line=cmake_progress(progress, "Building the recompiler"))
+        progress.say(1, "Recompiler ready")
+
+        # 4. translate
+        progress.begin("translate", "Translating the game's code")
+        write_config(folder)
+        had_program = (OUT / "build-kit/AnimalParade").is_file() if kit_mode else (OUT / "build/AnimalParade").is_file()
+        changed = translate(recompiler, kit_mode)
+        progress.note(f"{changed} generated file(s) changed")
+        progress.say(1, "Translated")
+
+        # 5. build
+        if kit_mode:
+            progress.begin("build", "Building the game")
+            program = kit_build(zig, kit, args.jobs, progress)
+        else:
+            progress.begin("configure", "Preparing the build (the first time, libraries are downloaded)")
+            program = cmake_build(args.jobs, progress)
+        if not program.is_file():
+            raise Failed(f"the build finished but {program} is missing")
+        write_play_script(folder, program)
+        progress.say(1, "Already built" if had_program and not changed and not built[0] else "Done")
+        if not args.launcher:
+            print(f"\nAll set. To play, run {os.environ.get('APR_PLAY_HINT') or WORK / 'play.sh'}")
+        return 0
+    except WrongInput as e:
+        if args.launcher:
+            print(f"wrong-input game {e}", flush=True)
+        else:
+            print(f"\nThis copy can't be used: {e}.", file=sys.stderr)
+        return 2
+    except Failed as e:
+        if args.launcher:   # a launcher shows the last lines printed: the details, then the reason last
+            lines = str(e).splitlines()
+            print("\n".join(lines[1:] + [f"Setup stopped: {lines[0] if lines else 'unknown error'}"]), flush=True)
+        else:
+            print(f"\nSetup stopped: {e}", file=sys.stderr)
+        return 1
+    except KeyboardInterrupt:
+        print("\nSetup interrupted; run it again to continue.", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

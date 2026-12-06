@@ -1,0 +1,22 @@
+{
+ "enabled": false,
+ "name": "Example: Regrowing Shining Turnips",
+ "description": "Crop edit: Turnips (crop row 6) regrow after harvest and every harvest is a Shining Turnip. Confirmed working in-game.",
+ "priority": 1,
+ "items": {
+  "76": {
+   "description": "Sow in Spring. Grows in 5 days.\nModded: regrows, always Shining!"
+  }
+ },
+ "crops": {
+  "6": {
+   "regrows": true,
+   "harvest": [
+    387,
+    387,
+    387,
+    387
+   ]
+  }
+ }
+}

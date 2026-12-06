@@ -1,0 +1,9 @@
+{
+ "name": "Test: talk line chances",
+ "priority": 10,
+ "enabled": false,
+ "description": "TEST: Hamilton's five everyday gift reactions (talk lines 0-4: love, like, neutral, dislike, hate) get a 0% chance, so a gift should get no reaction line from him. Everything else stays: the 'I've received enough' line (15) for a second gift that day, birthday lines, and the affection the gift adds.",
+ "talk_chances": {
+  "NPC_17Hrbl.tak": {"0": 0, "1": 0, "2": 0, "3": 0, "4": 0}
+ }
+}

@@ -1,0 +1,150 @@
+{
+ "enabled": false,
+ "name": "Example: Radish (new crop)",
+ "description": "A brand-new spring crop in free crop row 55: Radish Seeds (item 125, the placeholder seed for row 55; a seed must be item 70 + its row) sold at Marimba's farm shop in spring, growing in 5 days into Decent/Good/Perfect/Shining Radish (items 1491-1494). Its field models are new crop models 300-304 in spring.cmp, copies of the turnip stages (37-41) with a red, narrower bulb. Its item model (also its icon) is the harvested turnip (FRM024) repainted red with a root tip, stored in a spare disc file. Its Crop List page (number 224, a new number, so saves aren't affected) unlocks when you get a radish. Run make_radish.py GAME_FILES first: it makes radish.png and radish_1-5.glb from your own copy of the game.",
+ "items": {
+  "125": {
+   "copy_from": 76,
+   "name": "Radish Seeds",
+   "description": "Sow in Spring. Grows in 5 days.\nDoes not regrow.",
+   "link": 55,
+   "ship_price": 20
+  },
+  "1491": {
+   "copy_from": 384,
+   "name": "Decent Radish",
+   "description": "A spring crop, radish.\nCrisp and a little peppery.",
+   "ship_price": 150,
+   "model": "radish"
+  },
+  "1492": {
+   "copy_from": 385,
+   "name": "Good Radish",
+   "description": "Well-grown radish.\nCrisp and a little peppery.",
+   "ship_price": 180,
+   "model": "radish"
+  },
+  "1493": {
+   "copy_from": 386,
+   "name": "Perfect Radish",
+   "description": "Perfectly grown radish.\nCrisp and a little peppery.",
+   "ship_price": 210,
+   "model": "radish"
+  },
+  "1494": {
+   "copy_from": 387,
+   "name": "Shining Radish",
+   "description": "Shining top-quality radish.\nCrisp and a little peppery.",
+   "ship_price": 310,
+   "model": "radish"
+  }
+ },
+ "shops": {
+  "4": {
+   "add": [
+    {
+     "copy_from": {
+      "id": 76,
+      "tab": 0
+     },
+     "id": 125,
+     "name": "Radish Seeds",
+     "description": "Sow in Spring. Grows in 5 days.\nDoes not regrow.",
+     "price": 30,
+     "seasons": [
+      "spring"
+     ]
+    }
+   ]
+  }
+ },
+ "crops": {
+  "55": {
+   "copy_from": 6,
+   "seed": 125,
+   "harvest": [
+    1491,
+    1492,
+    1493,
+    1494
+   ],
+   "models": [
+    0,
+    300,
+    301,
+    302,
+    303,
+    304
+   ]
+  }
+ },
+ "crop_models": {
+  "300": {
+   "archive": "spring",
+   "copy_from": 37,
+   "model": "radish_1.glb",
+   "textures": {
+    "T_CRP037_KABU": "radish.png"
+   }
+  },
+  "301": {
+   "archive": "spring",
+   "copy_from": 38,
+   "model": "radish_2.glb",
+   "textures": {
+    "T_CRP038_KABU": "radish.png"
+   }
+  },
+  "302": {
+   "archive": "spring",
+   "copy_from": 39,
+   "model": "radish_3.glb",
+   "textures": {
+    "T_CRP039_KABU": "radish.png"
+   }
+  },
+  "303": {
+   "archive": "spring",
+   "copy_from": 40,
+   "model": "radish_4.glb",
+   "textures": {
+    "T_CRP040_KABU": "radish.png"
+   }
+  },
+  "304": {
+   "archive": "spring",
+   "copy_from": 41,
+   "model": "radish_5.glb",
+   "textures": {
+    "T_CRP041_KABU": "radish.png"
+   }
+  }
+ },
+ "item_models": {
+  "radish": {
+   "copy_from": "FRM024",
+   "model": "radish_item.glb",
+   "textures": {
+    "T_FRM024_KABU": "radish_item.png",
+    "1": "radish_item_good.png"
+   }
+  }
+ },
+ "item_pages": [
+  {
+   "book": "crops",
+   "number": 224,
+   "item": 1492,
+   "title": "Radish",
+   "subtitle": "Radish",
+   "info": "Season: Spring\nDays: 5\nRegrow: N\nEat Raw: Y\nCost: 150G and up",
+   "description": "A small, round spring root.\nCrisp and a little peppery,\ngreat in salads.",
+   "unlocked_by": [
+    1491,
+    1492,
+    1493,
+    1494
+   ]
+  }
+ ]
+}
