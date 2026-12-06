@@ -157,6 +157,15 @@ def find_game_folder(path):
     return None
 
 
+def last_game_folder():
+    """The extracted copy the last setup used (the config's input_game_dir), if it is still there:
+    a copy extracted elsewhere (Dolphin's) isn't in the work folder's game/."""
+    if not GAME_CONFIG.is_file():
+        return None
+    m = re.search(r'(?m)^input_game_dir = "([^"]*)"', GAME_CONFIG.read_text())
+    return Path(m.group(1)) if m and find_game_folder(Path(m.group(1))) else None
+
+
 def check_folder(folder):
     game_id = (folder / "sys/boot.bin").read_bytes()[:6].decode("ascii", "replace")
     if game_id != GAME_ID:
@@ -379,11 +388,11 @@ def main():
         # 1. the copy
         progress.begin("check", "Checking your copy of the game")
         given = args.game or args.game_opt
-        if given is None:   # a rerun (e.g. a launcher after an update): the copy extracted before
-            if not find_game_folder(args.dest):
-                raise WrongInput("no copy of the game given, and none was extracted before: give your disc "
+        if given is None:   # a rerun (e.g. a launcher after an update): the copy used before
+            given = args.dest if find_game_folder(args.dest) else last_game_folder()
+            if given is None:
+                raise WrongInput("no copy of the game given, and none was used before: give your disc "
                                  "image or extracted folder")
-            given = args.dest
         game = given.expanduser().resolve()
         if not game.exists():
             raise WrongInput(f"{game} doesn't exist")

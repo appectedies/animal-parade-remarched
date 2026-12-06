@@ -49,9 +49,14 @@ fix_builder() {
   awk -v line="$want" '/^builder = /{print line; next} {print}' "$cfg" > "$cfg.tmp" && mv "$cfg.tmp" "$cfg"
 }
 
-# the first start with no terminal: ask for the disc and build, showing progress
-first_setup() {
-  need_python
+# which release the game was built with: a newer one (a replaced AppImage or folder) builds it again
+release_id() {
+  stat -c '%s %Y' "$here/kit/kit.json" "$here/bin/nwiirecomp" "$here/tools/setup.py" 2> /dev/null | tr '\n' ' '
+}
+mark_built() { release_id > "$work/built-from"; }
+
+# the first start with no terminal: ask for the disc
+pick_game() {
   text="Pick your copy of Harvest Moon: Animal Parade (USA): a disc image (ISO, WBFS, ...), or a folder extracted with Dolphin. The game is built from it on this computer; it takes a few minutes."
   if command -v kdialog > /dev/null; then
     kdialog --title "$name" --msgbox "$text" || exit 0
@@ -64,12 +69,17 @@ first_setup() {
   else
     exit 1
   fi
+}
+
+# the setup with no terminal, showing progress: setup_gui [--game=FILE] (none: the copy extracted before)
+setup_gui() {
+  need_python
   log=$work/logs/setup.log
   mkdir -p "$work/logs"
   if command -v zenity > /dev/null; then
     # "progress <0-1> <text>" lines become zenity's percentages and labels
     # (held under 100 until the setup ends: zenity closes at 100, which would stop the setup)
-    { python3 "$here/tools/setup.py" --launcher --work="$work" --game="$game" 2> "$work/logs/setup.err"
+    { python3 "$here/tools/setup.py" --launcher --work="$work" "$@" 2> "$work/logs/setup.err"
       echo $? > "$work/logs/setup.status"; } |
       tee "$log" | awk '/^progress /{ p = int($2 * 100); if (p > 99) p = 99
                                      t = $0; sub(/^progress [^ ]* /, "", t); printf "%d\n# %s\n", p, t; fflush() }
@@ -78,7 +88,7 @@ first_setup() {
     status=$(cat "$work/logs/setup.status" 2> /dev/null || echo 1)
   else
     command -v kdialog > /dev/null && kdialog --title "$name" --passivepopup "Building the game: this takes a few minutes." 30 &
-    python3 "$here/tools/setup.py" --launcher --work="$work" --game="$game" > "$log" 2> "$work/logs/setup.err"
+    python3 "$here/tools/setup.py" --launcher --work="$work" "$@" > "$log" 2> "$work/logs/setup.err"
     status=$?
   fi
   if [ "$status" != 0 ]; then
@@ -89,13 +99,16 @@ first_setup() {
 The details are in $work/logs."
     exit 1
   fi
+  mark_built
 }
 
 case "$1" in
   --setup)
     shift
     need_python
-    exec python3 "$here/tools/setup.py" --work="$work" "$@" ;;
+    python3 "$here/tools/setup.py" --work="$work" "$@" || exit
+    mark_built
+    exit 0 ;;
   --mods)
     shift
     need_python
@@ -108,7 +121,18 @@ if [ ! -x "$work/play.sh" ]; then
     echo "Not set up yet. Run: $0 --setup /path/to/your/disc.iso" >&2
     exit 1
   fi
-  first_setup
+  pick_game
+  setup_gui --game="$game"
+elif [ "$(cat "$work/built-from" 2> /dev/null)" != "$(release_id)" ]; then
+  # a new release: the game is built again from the copy extracted before
+  if [ -t 0 ] || [ -t 2 ]; then
+    echo "A new version: building the game again" >&2
+    need_python
+    python3 "$here/tools/setup.py" --work="$work" || exit
+    mark_built
+  else
+    setup_gui
+  fi
 fi
 fix_builder
 [ -t 0 ] || [ -t 2 ] && exec "$work/play.sh" "$@"
