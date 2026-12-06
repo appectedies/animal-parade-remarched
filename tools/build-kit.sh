@@ -32,7 +32,8 @@ clean=0
 # Zig builds for glibc 2.31 (the Steam Runtime's, and what tools/setup.py builds the game for on the
 # player's machine), with its own C library and C++ headers. The container's system headers (X11,
 # Wayland, PipeWire... for SDL) are searched last, only for what Zig doesn't have; on Debian some
-# live in the multiarch folder. $KIT_BUILD_FLAGS (the profile flags) is set only while building, not
+# live in the multiarch folder, where CMake (with Zig as the compiler, it can't tell) is told to look for
+# libraries too: else SDL leaves out X11 (Steam's Game Mode), ALSA and udev (controllers plugged in). $KIT_BUILD_FLAGS (the profile flags) is set only while building, not
 # while CMake configures: its test programs must link as usual.
 for t in cc c++; do
   printf '#!/bin/sh\nexec "%s/zig" %s -target x86_64-linux-gnu.2.31 -idirafter /usr/include -idirafter /usr/include/x86_64-linux-gnu $KIT_BUILD_FLAGS "$@"\n' "$zig" "$t" > "kit-build/zig-$t"
@@ -47,6 +48,7 @@ docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp -e ZIG_GLOBAL_CACHE_DIR="$he
   cmake --fresh -S tools/kit -B "$BUILD" -DCMAKE_BUILD_TYPE=Release -DNWII_RUNTIME="$PWD/NWiiRecomp/nWiiRuntime" \
         -DCMAKE_C_COMPILER="$PWD/kit-build/zig-cc" -DCMAKE_CXX_COMPILER="$PWD/kit-build/zig-c++" \
         -DCMAKE_AR="$PWD/kit-build/zig-ar" -DCMAKE_RANLIB="$PWD/kit-build/zig-ranlib" \
+        -DCMAKE_LIBRARY_ARCHITECTURE=x86_64-linux-gnu \
         -DCMAKE_C_FLAGS=-g0 -DCMAKE_CXX_FLAGS=-g0 > "$BUILD.configure.log" 2>&1 &&
   { [ "$CLEAN" = 0 ] || cmake --build "$BUILD" --target clean > /dev/null; } &&
   export KIT_BUILD_FLAGS="$FLAGS" &&
