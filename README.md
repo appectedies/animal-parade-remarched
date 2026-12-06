@@ -31,14 +31,16 @@ so please don't share those either.
 
 ## Playing a release (Linux, Steam Deck)
 
-Releases come as an **AppImage** and as a **tarball** (`.tar.xz`) of the same thing; both need only
-Python 3, which Steam Deck and most Linux systems have. [RecompLauncher](https://recomplauncher.com)
-can install and set them up for you as well.
+Releases come as an **AppImage** and as a **tarball** (`.tar.xz`) of the same thing. Both bring
+everything they need, Python included; only the Mod Manager needs PySide6 from your system.
+[RecompLauncher](https://recomplauncher.com) can install and set them up for you as well.
 
 - **AppImage:** make it executable and start it. The first time, it asks for your disc image (or a
   folder extracted with Dolphin) and builds the game, which takes a few minutes. It keeps everything
   it makes in `~/.local/share/animal-parade-remarched` (the built game, its config, logs and your
-  mods folder). Start it with `--mods` for the Mod Manager.
+  mods folder). Start it with `--mods` for the Mod Manager. A new version rebuilds the game the
+  first time it starts. If a start shows nothing, `~/.cache/animal-parade-remarched-launcher.log` says
+  what happened.
 - **Tarball:** unpack it anywhere, then run `./animal-parade-remarched --setup /path/to/your/disc.iso`
   once and `./animal-parade-remarched` to play (`--mods` for the Mod Manager). Everything stays in
   that folder.

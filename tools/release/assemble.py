@@ -1,16 +1,22 @@
 """Puts a release folder together (tools/make-release.sh runs it):
 
-    python3 tools/release/assemble.py OUT KIT RECOMPILER ZIG_DIR DEPS_DIR WIT_DIR WIT_SOURCE
+    python3 tools/release/assemble.py OUT KIT RECOMPILER ZIG_DIR DEPS_DIR WIT_DIR WIT_SOURCE PYTHON WHEELS
 
 OUT gets what a player needs and nothing else: the launcher program, the setup, the config, the
 mod tools, the prebuilt kit (no game code), the recompiler, a Zig trimmed to x86-64 Linux with
 glibc, and licenses/ with the licence of everything bundled. DEPS_DIR is the kit build's _deps
 folder (the fetched libraries' licences come from there). WIT_DIR is the unpacked official Linux
 download of Wiimms ISO Tools: its wit goes in unmodified as bin/wit, with its GPL licence and a note
-naming WIT_SOURCE, the source archive released beside the tarball. Run from the repository's top folder.
+naming WIT_SOURCE, the source archive released beside the tarball. PYTHON is a python-build-standalone
+"install_only_stripped" archive (x86-64 Linux): it goes in as python/, trimmed, with the wheels in the
+folder WHEELS (numpy and Pillow, for the mod tools' models and images) unpacked into it, so a player
+needs no Python of their own. Run from the repository's top folder.
 """
 import shutil
+import subprocess
 import sys
+import tarfile
+import zipfile
 from pathlib import Path
 
 REPO = Path.cwd()
@@ -20,6 +26,13 @@ SKIP_MODDING = {"__pycache__", ".git"}
 ZIG_DROP = ["doc", "lib/docs", "lib/libtsan", "lib/libc/mingw", "lib/libc/musl", "lib/libc/wasi",
             "lib/libc/darwin", "lib/libc/netbsd", "lib/libc/freebsd", "lib/libc/openbsd"]
 ZIG_LIBC_INCLUDE_KEEP = {"generic-glibc", "x86-linux-gnu", "x86-linux-any", "any-linux-any"}
+# Python: only what the setup and the mod tools use (no Tcl/Tk, IDLE, pip, headers, terminfo, tests;
+# bin/python3 is linked statically, so the shared library is a second copy)
+PYTHON_DROP = ["include", "share", "lib/pkgconfig", "lib/itcl*", "lib/tcl*", "lib/tk*", "lib/thread*",
+               "lib/libtcl*", "lib/libtk*", "lib/libpython*", "bin/idle*", "bin/pip*", "bin/pydoc*", "bin/*-config"]
+PYTHON_LIB_DROP = ["test", "idlelib", "tkinter", "turtledemo", "turtle.py", "ensurepip", "pydoc_data",
+                   "config-*", "site-packages/pip", "site-packages/pip-*", "lib-dynload/_tkinter*",
+                   "lib-dynload/_dbm*"]
 LICENSE_NAMES = ("LICENSE", "LICENSE.txt", "LICENSE.TXT", "LICENSE.md", "COPYING", "COPYING.txt",
                  "LICENSE.MIT", "COPYRIGHT")
 
@@ -99,9 +112,61 @@ def copy_wit(wit, source_name, out):
         "also at https://download.wiimm.de/source/wiimms-iso-tools/).\n")
 
 
+def copy_python(archive, wheels, out):
+    dest = out / "python"
+    with tarfile.open(archive) as t:
+        t.extractall(out, filter="data")   # (the archive holds python/)
+    if not (dest / "bin/python3").is_file():
+        sys.exit(f"{archive} isn't a python-build-standalone install_only archive")
+    lib = next(dest.glob("lib/python3.*"))
+    for pattern, root in [(x, dest) for x in PYTHON_DROP] + [(x, lib) for x in PYTHON_LIB_DROP]:
+        for f in root.glob(pattern):
+            shutil.rmtree(f) if f.is_dir() and not f.is_symlink() else f.unlink()
+    site = lib / "site-packages"
+    names = []
+    for whl in sorted(Path(wheels).glob("*.whl")):
+        with zipfile.ZipFile(whl) as z:
+            z.extractall(site)
+        names.append(whl.name.split("-")[0].lower())
+    for d in [*site.glob("*.data"), *site.glob("*/tests"), *site.glob("*/*/tests"), *site.glob("numpy/f2py")]:
+        shutil.rmtree(d)
+    for d in dest.rglob("__pycache__"):
+        shutil.rmtree(d)
+    r = subprocess.run([str(dest / "bin/python3"), "-I", "-c",
+                        "import sys, numpy, PIL.Image; print(sys.version.split()[0], numpy.__version__, PIL.__version__)"],
+                       capture_output=True, text=True)
+    if r.returncode:
+        sys.exit("the bundled Python doesn't work:\n" + r.stderr)
+    python_v, numpy_v, pillow_v = r.stdout.split()
+    lic = out / "licenses"
+    shutil.copy2(lib / "LICENSE.txt", lic / "python-PSF.txt")
+    shutil.copy2(REPO / "tools/release/Apache-2.0.txt", lic / "python-openssl-Apache-2.0.txt")
+    for name in names:
+        dist = next(site.glob(f"{name}-*.dist-info"), None)
+        for f in (dist / "licenses").rglob("*") if dist and (dist / "licenses").is_dir() else []:
+            if f.is_file():
+                shutil.copy2(f, lic / f"{name}-{'-'.join(f.relative_to(dist / 'licenses').parts)}")
+    (lic / "python-README.txt").write_text(
+        f"python/ is CPython {python_v} as built by the python-build-standalone project\n"
+        f"(https://github.com/astral-sh/python-build-standalone, {Path(archive).name}),\n"
+        "unmodified except that parts this release doesn't use were left out (Tcl/Tk, IDLE, pip, the test\n"
+        "suite, headers). CPython is under the Python Software Foundation License: python-PSF.txt, which also\n"
+        "lists the licences of code included in CPython itself.\n\n"
+        "Built into it are these libraries, all under permissive licences: OpenSSL (Apache License 2.0:\n"
+        "python-openssl-Apache-2.0.txt), SQLite (public domain), libffi (MIT), zlib (zlib), bzip2 (BSD-style),\n"
+        "xz/liblzma (0BSD), mpdecimal (BSD-2-Clause), Expat (MIT), libuuid (BSD-3-Clause), ncurses (MIT-style)\n"
+        "and libedit (BSD-3-Clause).\n\n"
+        f"Installed in it, unmodified apart from their test suites: numpy {numpy_v} (https://numpy.org, BSD-3-Clause\n"
+        f"and the licences of what its wheel bundles: numpy-*.txt) and Pillow {pillow_v}\n"
+        "(https://python-pillow.org, MIT-CMU, with the licences of the image libraries its wheel bundles:\n"
+        "pillow-*). The mod tools use them for models and images; the setup needs only Python itself.\n")
+    return python_v
+
+
 def main():
     out, kit, recompiler, zig, deps, wit = (Path(a).resolve() for a in sys.argv[1:7])
     wit_source = Path(sys.argv[7]).name
+    python_archive, wheels = Path(sys.argv[8]).resolve(), Path(sys.argv[9]).resolve()
     if out.exists():
         sys.exit(f"{out} exists: move it away first")
     out.mkdir(parents=True)
@@ -117,6 +182,7 @@ def main():
     copy_zig(zig, out / "zig")
     gather_licenses(out / "licenses", zig, deps)
     copy_wit(wit, wit_source, out)
+    print(f"bundled Python {copy_python(python_archive, wheels, out)} with numpy and Pillow")
     size = sum(f.stat().st_size for f in out.rglob("*") if f.is_file() and not f.is_symlink())
     print(f"assembled {out} ({size // 1000000} MB)")
 

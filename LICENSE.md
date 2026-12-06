@@ -17,8 +17,11 @@ xxHash, nlohmann/json, glad, bc7enc / bc7e).
 
 Release downloads also bundle programs that keep their own licences, each with its licence in the
 release's `licenses/` folder: the Zig compiler (MIT, with LLVM's libc++, libc++abi and libunwind
-under Apache 2.0 with LLVM exceptions) and Wiimms ISO Tools' `wit` (GNU GPL v2 or later; unmodified,
-run only as a separate program, with its source published beside each release).
+under Apache 2.0 with LLVM exceptions), Wiimms ISO Tools' `wit` (GNU GPL v2 or later; unmodified,
+run only as a separate program, with its source published beside each release), and CPython from
+python-build-standalone (Python Software Foundation License, with the permissive licences of the
+libraries built into it, such as OpenSSL under Apache 2.0) with numpy (BSD-3-Clause) and Pillow
+(MIT-CMU).
 
 No game code or data is part of this repository, under any licence. Harvest Moon: Animal Parade
 and its content belong to their owners.

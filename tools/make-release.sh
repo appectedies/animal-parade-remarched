@@ -11,6 +11,10 @@
 # The kit is built with profile-guided optimisation when there is a profile: kit-build/pgo.profdata
 # (tools/kit/pgo-train.sh makes it), or KIT_PROFILE=FILE; KIT_PROFILE= (empty) builds without one.
 # On the Steam Deck that is the difference between a steady 30 fps and dropped frames in town.
+#
+# The release brings its own Python (players need none): PYTHON=<python-build-standalone
+# cpython-3.*-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz> and WHEELS=<a folder with the
+# numpy and Pillow wheels for that Python (manylinux, x86_64)>, both required.
 set -e
 zig=$(cd "${1:?usage: tools/make-release.sh ZIG_DIR VERSION WIT_DIR WIT_SOURCE [APPIMAGE_RUNTIME]}" && pwd)
 usage="usage: tools/make-release.sh ZIG_DIR VERSION WIT_DIR WIT_SOURCE [APPIMAGE_RUNTIME]"
@@ -20,6 +24,9 @@ wit_source=${4:?$usage}
 [ -x "$wit/bin/wit" ] && [ -f "$wit/gpl-2.0.txt" ] || { echo "$wit isn't the unpacked wit download"; exit 1; }
 [ -f "$wit_source" ] || { echo "$wit_source doesn't exist"; exit 1; }
 runtime=$5
+[ -f "${PYTHON:-}" ] || { echo "PYTHON=<the python-build-standalone install_only_stripped archive> is needed"; exit 1; }
+[ -d "${WHEELS:-}" ] && ls "$WHEELS"/numpy-*.whl "$WHEELS"/pillow-*.whl > /dev/null 2>&1 ||
+  { echo "WHEELS=<a folder with the numpy and Pillow wheels> is needed"; exit 1; }
 if [ -n "$runtime" ]; then
   [ -f "$runtime" ] || { echo "$runtime doesn't exist"; exit 1; }
   for t in mksquashfs rsvg-convert; do command -v $t > /dev/null || { echo "the AppImage needs $t"; exit 1; }; done
@@ -59,7 +66,7 @@ docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp -e ZIG_GLOBAL_CACHE_DIR="$he
   { echo "the recompiler didn't build: see kit-build/recompiler-build.log"; exit 1; }
 
 echo "== assembling"
-python3 tools/release/assemble.py "$out" "release/kit-$ver" kit-build/cmake/nWiiRecomp/nwiirecomp "$zig" kit-build/cmake/_deps "$wit" "$wit_source"
+python3 tools/release/assemble.py "$out" "release/kit-$ver" kit-build/cmake/nWiiRecomp/nwiirecomp "$zig" kit-build/cmake/_deps "$wit" "$wit_source" "$PYTHON" "$WHEELS"
 cp "$wit_source" release/
 
 echo "== packing"

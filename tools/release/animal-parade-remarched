@@ -9,8 +9,9 @@
 # --work=DIR (first) chooses where the built game, its config, logs and mods go. Without it: this
 # folder, unless it can't be written to (an AppImage), then ~/.local/share/animal-parade-remarched.
 #
-# Setup needs Python 3. Everything else it uses comes with this folder: the prebuilt runtime (kit/),
-# the Zig compiler (zig/), the recompiler and wit (bin/). The same script is the AppImage's AppRun.
+# Everything it uses comes with this folder: Python with numpy and Pillow (python/), the prebuilt
+# runtime (kit/), the Zig compiler (zig/), the recompiler and wit (bin/). The Mod Manager also needs
+# PySide6, which isn't bundled. The same script is the AppImage's AppRun.
 here=$(cd "$(dirname "$0")" && pwd)
 name="Animal Parade Remarched"
 
@@ -43,8 +44,12 @@ say() {
   else echo "$1" >&2; fi
 }
 
+# Python: the release's own (python/: with numpy and Pillow for the mod tools), else the system's.
+# The game builds mods with the same one (NWII_PYTHON).
+if [ -x "$here/python/bin/python3" ]; then py=$here/python/bin/python3; else py=python3; fi
+export NWII_PYTHON="$py"
 need_python() {
-  command -v python3 > /dev/null && return 0
+  command -v "$py" > /dev/null && return 0
   say "Setting up needs Python 3. Install it (python3) and start this again."
   exit 1
 }
@@ -88,7 +93,7 @@ setup_gui() {
   if command -v zenity > /dev/null; then
     # "progress <0-1> <text>" lines become zenity's percentages and labels
     # (held under 100 until the setup ends: zenity closes at 100, which would stop the setup)
-    { python3 "$here/tools/setup.py" --launcher --work="$work" "$@" 2> "$work/logs/setup.err"
+    { "$py" "$here/tools/setup.py" --launcher --work="$work" "$@" 2> "$work/logs/setup.err"
       echo $? > "$work/logs/setup.status"; } |
       tee "$log" | awk '/^progress /{ p = int($2 * 100); if (p > 99) p = 99
                                      t = $0; sub(/^progress [^ ]* /, "", t); printf "%d\n# %s\n", p, t; fflush() }
@@ -97,7 +102,7 @@ setup_gui() {
     status=$(cat "$work/logs/setup.status" 2> /dev/null || echo 1)
   else
     command -v kdialog > /dev/null && kdialog --title "$name" --passivepopup "Building the game: this takes a few minutes." 30 &
-    python3 "$here/tools/setup.py" --launcher --work="$work" "$@" > "$log" 2> "$work/logs/setup.err"
+    "$py" "$here/tools/setup.py" --launcher --work="$work" "$@" > "$log" 2> "$work/logs/setup.err"
     status=$?
   fi
   note "setup ended: status $status"
@@ -116,14 +121,17 @@ case "$1" in
   --setup)
     shift
     need_python
-    python3 "$here/tools/setup.py" --work="$work" "$@" || exit
+    "$py" "$here/tools/setup.py" --work="$work" "$@" || exit
     mark_built
     exit 0 ;;
   --mods)
     shift
     need_python
     fix_builder
-    NWII_GAME_CONFIG=$work/game-config.toml exec python3 "$here/modding/apmod-gui.py" "$@" ;;
+    # (the Mod Manager needs PySide6, which isn't bundled: the system's Python if it has it)
+    gui=$py
+    command -v python3 > /dev/null && python3 -c "import PySide6" 2> /dev/null && gui=python3
+    NWII_GAME_CONFIG=$work/game-config.toml exec "$gui" "$here/modding/apmod-gui.py" "$@" ;;
 esac
 
 if [ ! -x "$work/play.sh" ]; then
@@ -141,7 +149,7 @@ elif [ "$(cat "$work/built-from" 2> /dev/null)" != "$(release_id)" ]; then
   if [ -t 0 ] || [ -t 2 ]; then
     echo "A new version: building the game again" >&2
     need_python
-    python3 "$here/tools/setup.py" --work="$work" || exit
+    "$py" "$here/tools/setup.py" --work="$work" || exit
     mark_built
   else
     setup_gui
