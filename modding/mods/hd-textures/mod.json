@@ -2,6 +2,6 @@
  "enabled": false,
  "name": "HD texture pack",
  "priority": -100,
- "description": "Your HD texture pack (Dolphin's custom-texture format). Not included: this mod only points at it. It uses the first of these places that exists: a textures folder inside this mod, the Steam Deck folder's compressed copy (textures/RBIEE9 next to the game), or Dolphin's Load/Textures/RBIEE9.",
+ "description": "Your HD texture pack (Dolphin's custom-texture format). Not included: this mod only points at it. It uses the first of these places that exists: a textures folder inside this mod, textures/RBIEE9 beside the mods folder (in a release: ~/.local/share/animal-parade-remarched/textures/RBIEE9; in the Steam Deck folder: its compressed copy), or Dolphin's Load/Textures/RBIEE9.",
  "texture_pack": ["textures", "../../textures/RBIEE9", "~/.local/share/dolphin-emu/Load/Textures/RBIEE9"]
 }
