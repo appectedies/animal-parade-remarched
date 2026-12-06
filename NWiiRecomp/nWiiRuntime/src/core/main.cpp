@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <deque>
 #include "input/input_manager.h"
 #include "input/sources/gamepad_source.h"
@@ -380,16 +381,33 @@ int main(int argc, char **argv) {
         window_flags |= SDL_WINDOW_METAL;
 #endif
     }
+    int win_w = nwii::runtime::Config::get().window_width;
+    int win_h = [] {  // widescreen: a 16:9 window of the configured width
+      // (as nwii_widescreen() will say, which can't be asked yet: the start screen may still change it)
+      const auto &c = nwii::runtime::Config::get();
+      const char *e = std::getenv("NWII_WIDESCREEN");
+      return (e ? std::atoi(e) != 0 : c.widescreen) ? c.window_width * 9 / 16 : c.window_height;
+    }();
+    {  // smaller screens (a Steam Deck's 1280x800 under a taskbar): the window fits the usable area,
+       // its title bar included, at the same shape
+      SDL_Rect usable;
+      // (not offscreen - tests: its made-up 1024x768 screen would shrink their pictures)
+      const char *driver = SDL_GetCurrentVideoDriver();
+      if (!nwii::runtime::Config::get().fullscreen && !(driver && std::string(driver) == "offscreen") &&
+          SDL_GetDisplayUsableBounds(0, &usable) == 0 &&
+          usable.w > 0 && usable.h > 0) {
+        const double fit = std::min({1.0, double(usable.w) / win_w, double(usable.h - 40) / win_h});
+        if (fit < 1.0) {
+          std::cout << "[GL] window " << win_w << "x" << win_h << " doesn't fit the screen's "
+                    << usable.w << "x" << usable.h << ": ";
+          win_w = int(win_w * fit);
+          win_h = int(win_h * fit);
+          std::cout << win_w << "x" << win_h << std::endl;
+        }
+      }
+    }
     window = SDL_CreateWindow("NWiiRecomp", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
-                              nwii::runtime::Config::get().window_width,
-                              [] {  // widescreen: a 16:9 window of the configured width
-                                // (as nwii_widescreen() will say, which can't be asked yet: the start
-                                // screen may still change it)
-                                const auto &c = nwii::runtime::Config::get();
-                                const char *e = std::getenv("NWII_WIDESCREEN");
-                                return (e ? std::atoi(e) != 0 : c.widescreen) ? c.window_width * 9 / 16 : c.window_height;
-                              }(),
-                              window_flags);
+                              win_w, win_h, window_flags);
     if (!window) {
       std::cerr << "SDL_CreateWindow failed: " << SDL_GetError() << "\n";
       return 1;
