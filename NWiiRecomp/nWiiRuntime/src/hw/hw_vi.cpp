@@ -6,6 +6,8 @@
 #include <cstring>
 #include <algorithm>
 
+void gx_wait_for_renderer();  // hle/gx.cpp
+
 namespace nwii::runtime::hw {
 
 static uint32_t vi_dcr = 0;
@@ -29,7 +31,7 @@ static void vi_update_interrupt() {
 }
 
 void vi_trigger_interrupt() {
-    if (std::getenv("NWII_VITRACE")) {
+    if (NWII_ENV_FLAG("NWII_VITRACE")) {
         static int n = 0;
         if (n++ < 40) std::cout << "[VItrig] #" << std::dec << n << "\n";
     }
@@ -77,6 +79,12 @@ void register_vi(MMIODispatcher& dispatcher) {{
                 vi_dcr = val;
             }
             else if (addr == 0xCC00201C) {
+                // A new frame buffer for display: the game has finished a
+                // frame. Let the renderer catch up before it writes the next
+                // frame's vertex data (hle/gx.cpp, gx_wait_for_renderer).
+                if (val != g_vi_top_field_base) {
+                    ::gx_wait_for_renderer();
+                }
                 g_vi_top_field_base = val;
             }
             else if (addr == 0xCC002024) {

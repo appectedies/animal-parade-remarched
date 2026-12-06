@@ -1,7 +1,10 @@
 #include "runtime/hw/hw.h"
 #include "runtime/cpu_context.h"
+#include <mutex>
 #include <iostream>
 #include <atomic>
+#include <vector>
+#include <cstdlib>
 
 namespace nwii::runtime {
 extern CPUContext *g_ctx_ptr;
@@ -50,7 +53,7 @@ void register_pe(MMIODispatcher &dispatcher) {
         },
         [](uint32_t addr, uint32_t val) {
             if (addr == 0xCC00100A) {
-                if (std::getenv("NWII_SAMPLE")) {
+                if (NWII_ENV_FLAG("NWII_SAMPLE")) {
                     static int n = 0;
                     if (n++ < 12)
                         std::cout << "[PE] ctrl write @" << std::hex << addr
@@ -67,8 +70,18 @@ void register_pe(MMIODispatcher &dispatcher) {
 
 
 
-void pe_signal_token(uint32_t token, bool raise_interrupt) {
-    static int n = 0;
+// Signals queued while deferred, in order: {token, kind} with kind 0 = token,
+// 1 = token with interrupt, 2 = finish. The parser thread defers and releases, and queues its
+// own signals; the GL thread signals too (a draw-time EFB copy, BP 0x52, signals finish) and
+// may do so while the parser has deferral on - so the queue is locked. (Unlocked, the two
+// threads' push_backs corrupted the heap about once in 25 starts: "double free or corruption".)
+struct DeferredSignal { uint32_t token; int kind; };
+static std::mutex s_defer_m;
+static bool s_defer = false;
+static std::vector<DeferredSignal> s_deferred;
+
+static void raise_token(uint32_t token, bool raise_interrupt) {
+    static std::atomic<int> n{0};
     if (n++ < 6)
         std::cout << "[PE] token 0x" << std::hex << token << (raise_interrupt ? " +int" : "") << std::dec << "\n";
     g_pe_token = token;
@@ -78,12 +91,43 @@ void pe_signal_token(uint32_t token, bool raise_interrupt) {
     }
 }
 
-void pe_signal_finish() {
-    static int n = 0;
+static void raise_finish() {
+    static std::atomic<int> n{0};
     if (n++ < 6)
         std::cout << "[PE] finish\n";
     g_pe_finish_pending = true;
     pe_update_interrupts();
+}
+
+void pe_defer_signals(bool on) {
+    static const bool no_defer = std::getenv("NWII_NODEFER") != nullptr;
+    std::vector<DeferredSignal> held;
+    {
+        std::lock_guard<std::mutex> lk(s_defer_m);
+        s_defer = on && !no_defer;
+        if (on) return;
+        held.swap(s_deferred);
+    }
+    for (const auto &d : held) {
+        if (d.kind == 2) raise_finish();
+        else raise_token(d.token, d.kind == 1);
+    }
+}
+
+void pe_signal_token(uint32_t token, bool raise_interrupt) {
+    {
+        std::lock_guard<std::mutex> lk(s_defer_m);
+        if (s_defer) { s_deferred.push_back({token, raise_interrupt ? 1 : 0}); return; }
+    }
+    raise_token(token, raise_interrupt);
+}
+
+void pe_signal_finish() {
+    {
+        std::lock_guard<std::mutex> lk(s_defer_m);
+        if (s_defer) { s_deferred.push_back({0, 2}); return; }
+    }
+    raise_finish();
 }
 
 } 

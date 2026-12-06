@@ -47,10 +47,10 @@ EventScheduler::EventId EventScheduler::schedule_after(uint64_t delay, Callback 
     return id;
 }
 
-EventScheduler::EventId EventScheduler::schedule_recurring(uint64_t period, Callback cb) {
+EventScheduler::EventId EventScheduler::schedule_recurring(uint64_t period, Callback cb, uint64_t catch_up) {
     EventId id = m_next_id++;
     uint64_t p = period ? period : 1;
-    push({m_now + p, id, p, std::move(cb)});
+    push({m_now + p, id, p, std::move(cb), m_now + p, catch_up});
     return id;
 }
 
@@ -83,7 +83,14 @@ void EventScheduler::advance(CPUContext& ctx, uint64_t now) {
         if (!m_heap.empty()) sift_down(0);
 
         uint64_t late = m_now - e.due;
-        if (e.period) {
+        if (e.period && e.catch_up) {
+            uint64_t ideal = e.ideal + e.period;
+            if (m_now > ideal + e.catch_up) ideal = m_now - e.catch_up;  // (owed beyond catch_up: written off)
+            const uint64_t next = std::max(ideal, m_now + e.period / 2);
+            Callback cb = e.cb;
+            push({next, e.id, e.period, cb, ideal, e.catch_up});
+            cb(ctx, late);
+        } else if (e.period) {
 
             uint64_t next = e.due + e.period;
             if (next <= m_now) next = m_now + e.period;

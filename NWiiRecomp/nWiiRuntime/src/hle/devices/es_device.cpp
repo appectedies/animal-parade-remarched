@@ -1,3 +1,4 @@
+#include <cstdio>
 #include "runtime/devices.h"
 #include "runtime/ios_kernel.h"
 #include "runtime/config.h"
@@ -36,7 +37,23 @@ public:
         std::cout << "[ES] Output vectors zeroed.\n";
 
         
-        if (req.ioctl_cmd == 0x20) { 
+        if (req.ioctl_cmd == 0x1D) {
+            // GetDataDir(u64 title) -> "/title/%08x/%08x/data" (local patch: it
+            // returned an empty string, so the game's save paths had no home)
+            if (req.arg_cnt_in >= 1 && req.arg_cnt_out >= 1) {
+                const uint32_t tid_addr = req.ioctlv_vecs[0].addr | 0x80000000u;
+                const uint32_t hi = ctx.mmu.read32(tid_addr), lo = ctx.mmu.read32(tid_addr + 4);
+                char path[64];
+                std::snprintf(path, sizeof path, "/title/%08x/%08x/data", hi, lo);
+                const uint32_t out = req.ioctlv_vecs[req.arg_cnt_in].addr | 0x80000000u;
+                const uint32_t out_len = req.ioctlv_vecs[req.arg_cnt_in].len;
+                for (uint32_t i = 0; i < out_len && i < sizeof path; i++) {
+                    ctx.mmu.write8(out + i, (uint8_t)path[i]);
+                    if (!path[i]) break;
+                }
+                std::cout << "[ES] GetDataDir -> " << path << "\n";
+            }
+        } else if (req.ioctl_cmd == 0x20) { 
             if (req.arg_cnt_out >= 1) {
                 uint32_t view_addr = req.ioctlv_vecs[req.arg_cnt_in].addr;
                 uint32_t view_len = req.ioctlv_vecs[req.arg_cnt_in].len;

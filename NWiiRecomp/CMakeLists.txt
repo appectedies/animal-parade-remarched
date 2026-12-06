@@ -44,6 +44,15 @@ FetchContent_Declare(
 )
 set(SDL2_DISABLE_INSTALL ON CACHE BOOL "" FORCE)
 FetchContent_MakeAvailable(SDL2)
+# SDL 2.28's PipeWire code passes a pw_proxy where newer PipeWire headers want a pw_node: GCC 14+
+# makes that an error by default. Only SDL's own C files get it back as a warning.
+if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+    foreach(_sdl_target SDL2 SDL2-static)
+        if(TARGET ${_sdl_target})
+            target_compile_options(${_sdl_target} PRIVATE $<$<COMPILE_LANGUAGE:C>:-Wno-error=incompatible-pointer-types>)
+        endif()
+    endforeach()
+endif()
 
 # SDL's Cocoa GL backend unconditionally asks for NSOpenGLPFAAllowOfflineRenderers
 # *and* pins NSOpenGLPFAScreenMask to one display. On dual-GPU Macs (e.g. Intel +
@@ -69,6 +78,9 @@ add_subdirectory(nWiiAnalyzer)
 add_subdirectory(nWiiRecomp)
 add_subdirectory(nWiiRuntime)
 
-# If nWiiStudio relies on external libs like raylib that aren't set up yet, 
-# it might fail. Let's include it cautiously or just add it.
-add_subdirectory(nWiiStudio)
+# nWiiStudio (the editor GUI) isn't needed to translate or run a game, and it follows newer Dear
+# ImGui releases than it was written for: build it only when asked (-DNWII_BUILD_STUDIO=ON).
+option(NWII_BUILD_STUDIO "Build nWiiStudio, the editor GUI (not needed to translate or play)" OFF)
+if(NWII_BUILD_STUDIO)
+    add_subdirectory(nWiiStudio)
+endif()

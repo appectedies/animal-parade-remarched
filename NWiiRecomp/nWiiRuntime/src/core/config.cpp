@@ -6,7 +6,18 @@
 namespace nwii {
 namespace runtime {
 
+// [hle] idle_loop (hle/ios.cpp; kept out of config.h, which the translated game code includes)
+extern "C" uint32_t g_nwii_idle_loop;
+uint32_t g_nwii_idle_loop = 0;
+extern "C" bool g_nwii_idle_sleep;  // [hle] idle_sleep (hle/ios.cpp)
+bool g_nwii_idle_sleep = false;
+
 void Config::load(const std::string& filepath) {
+    {
+        std::error_code ec;
+        const auto abs = std::filesystem::absolute(filepath, ec);
+        config_dir = ec ? std::string() : abs.parent_path().string();
+    }
     if (!std::filesystem::exists(filepath)) {
         std::cout << "[Config] Config file " << filepath << " not found, using defaults." << std::endl;
         return;
@@ -49,6 +60,43 @@ void Config::load(const std::string& filepath) {
         auto h = tbl["graphics"]["window_height"].value<int>();
         if (h) window_height = *h;
 
+        auto ir = tbl["graphics"]["internal_resolution"].value<int>();
+        if (ir) internal_resolution = *ir < 1 ? 1 : *ir > 8 ? 8 : *ir;
+
+        auto fs = tbl["graphics"]["fullscreen"].value<bool>();
+        if (fs) fullscreen = *fs;
+        auto fi = tbl["graphics"]["frame_interpolation"].value<bool>();
+        if (fi) frame_interpolation = *fi;
+        if (auto fs = tbl["graphics"]["frame_interpolation"].value<std::string>()) {  // "auto", "always", "off"
+            frame_interpolation = *fs != "off";
+            frame_interpolation_always = *fs == "always";
+        }
+        if (auto sm = tbl["graphics"]["smoothing_method"].value<std::string>()) smoothing_renderer = *sm == "renderer";
+        smooth_nameplates = tbl["graphics"]["smooth_nameplates"].value_or(smooth_nameplates);
+        smooth_120 = tbl["graphics"]["smooth_120"].value_or(smooth_120);
+        hitch_capture = tbl["system"]["hitch_capture"].value_or(hitch_capture);
+        hitch_ms = (int)tbl["system"]["hitch_ms"].value_or((int64_t)hitch_ms);
+        auto wsv = tbl["graphics"]["widescreen"].value<bool>();
+        if (wsv) widescreen = *wsv;
+        if (auto wp = tbl["graphics"]["widescreen_patches"].as_array()) {
+            wp->for_each([this](const toml::value<std::string>& v) {
+                const std::string& t = *v;
+                const size_t eq = t.find('=');
+                if (eq == std::string::npos) return;
+                widescreen_patches.push_back({(uint32_t)std::stoul(t.substr(0, eq), nullptr, 16),
+                                              (uint32_t)std::stoul(t.substr(eq + 1), nullptr, 16)});
+            });
+        }
+
+        if (auto il = tbl["hle"]["idle_loop"].value<std::string>()) g_nwii_idle_loop = (uint32_t)std::stoul(*il, nullptr, 16);
+        if (auto is = tbl["hle"]["idle_sleep"].value<bool>()) g_nwii_idle_sleep = *is;
+        if (auto mr = tbl["mods"]["riivolution"].value<std::string>()) mods_riivolution = *mr;
+        if (auto mb = tbl["mods"]["builder"].value<std::string>()) mods_builder = *mb;
+        if (auto mf = tbl["mods"]["folder"].value<std::string>()) mods_folder = *mf;
+        if (auto tp = tbl["textures"]["packs"].as_array())
+            tp->for_each([this](const toml::value<std::string>& v) { texture_packs.push_back(*v); });
+        if (auto tv = tbl["textures"]["vram_mb"].value<int64_t>()) texture_vram_mb = (int)*tv;
+        if (auto tc = tbl["textures"]["cache"].value<std::string>()) texture_cache = *tc;
         auto gid = tbl["game"]["id"].value<std::string>();
         if (gid) {
             game_id = *gid;

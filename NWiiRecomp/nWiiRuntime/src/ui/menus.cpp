@@ -1,0 +1,1610 @@
+// The game's menus (include/runtime/ui.h): the start screen and the in-game menu, Dear ImGui in the
+// game's window
+#include "runtime/ui.h"
+#include "runtime/config.h"
+#include "runtime/controls.h"
+#include "runtime/user_settings.h"
+#include "runtime/mod_settings.h"
+#include <SDL.h>
+#define XXH_INLINE_ALL
+#include <xxhash.h>
+#include <glad/glad.h>
+#include <imgui.h>
+#include <imgui_impl_opengl3.h>
+#include <imgui_impl_sdl2.h>
+#include <nlohmann/json.hpp>
+#include <algorithm>
+#include <cctype>
+#include <cerrno>
+#include <memory>
+#include <atomic>
+#include <chrono>
+#include <mutex>
+#include <thread>
+#include <unistd.h>
+#include <signal.h>
+#include <spawn.h>
+#include <sys/wait.h>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <functional>
+#include <iostream>
+#include <map>
+#include <sstream>
+#include <string>
+#include <vector>
+
+namespace fs = std::filesystem;
+extern char **environ;  // (the extractor passes it on to wit)
+
+void nwii_set_smooth_mode(int mode);  // hle/ap_gameinterp.cpp: 0 off, 1 auto, 2 always (live)
+
+namespace nwii::runtime::ui {
+
+namespace {
+
+// the main.dol the port was translated from (USA, RBIEE9): its size and XXH64 (seed 0)
+constexpr uint64_t kDolSize = 5078016, kDolHash = 0x91f3d6b3cf7196daULL;
+
+void Restart();  // (the in-game menu: the program again, as it was started)
+
+std::string Home(std::string p) {
+  if (!p.empty() && p[0] == '~')
+    if (const char *home = std::getenv("HOME")) p = home + p.substr(1);
+  return p;
+}
+
+std::string ReadFile(const fs::path &p) {
+  std::ifstream f(p, std::ios::binary);
+  std::stringstream ss;
+  ss << f.rdbuf();
+  return ss.str();
+}
+
+// ---- mods: each folder of the mods folder with a mod.json, as apmod.py lists them
+struct ModEntry {
+  fs::path file;
+  std::string name, folder, error;
+  bool enabled = true;
+  int priority = 0;
+  // settings (runtime/mod_settings.h): the declarations, the player's stored choices (settings.json)
+  std::vector<nlohmann::json> settings;
+  nlohmann::json stored = nlohmann::json::object();
+  bool show_settings = false, settings_dirty = false;
+};
+
+std::vector<ModEntry> ListMods() {
+  std::vector<ModEntry> out;
+  const std::string folder = Home(Config::get().mods_folder);
+  std::error_code ec;
+  if (folder.empty() || !fs::is_directory(folder, ec)) return out;
+  for (const auto &d : fs::directory_iterator(folder, ec)) {
+    const fs::path f = d.path() / "mod.json";
+    if (!fs::is_regular_file(f, ec)) continue;
+    ModEntry m{f, d.path().filename().string(), d.path().filename().string()};
+    try {
+      const auto j = nlohmann::json::parse(ReadFile(f));
+      m.name = j.value("name", m.folder);
+      m.enabled = j.value("enabled", true);
+      m.priority = j.value("priority", 0);
+      m.settings = mod_settings::Declared(j);
+      if (!m.settings.empty()) m.stored = mod_settings::LoadStored(d.path());
+      // NWII_UISETTINGS=1: every mod's settings shown open (tests: NWII_UISHOT pictures)
+      static const bool open_all = std::getenv("NWII_UISETTINGS") != nullptr;
+      m.show_settings = open_all;
+    } catch (const std::exception &e) {
+      m.error = e.what();
+    }
+    out.push_back(std::move(m));
+  }
+  std::sort(out.begin(), out.end(), [](const ModEntry &a, const ModEntry &b) { return a.folder < b.folder; });
+  std::stable_sort(out.begin(), out.end(), [](const ModEntry &a, const ModEntry &b) { return a.priority < b.priority; });
+  return out;
+}
+
+// Sets a top-level key of a mod.json in place (the rest of the file as written): replaces its
+// value, or adds it after the opening brace
+bool SetModKey(const fs::path &file, const std::string &key, const std::string &value) {
+  std::string s = ReadFile(file);
+  const std::string quoted = "\"" + key + "\"";
+  int depth = 0;
+  bool in_str = false;
+  size_t first_brace = std::string::npos;
+  for (size_t i = 0; i < s.size(); ++i) {
+    const char c = s[i];
+    if (in_str) {
+      if (c == '\\') ++i;
+      else if (c == '"') in_str = false;
+      continue;
+    }
+    if (c == '{' || c == '[') {
+      if (depth++ == 0 && c == '{') first_brace = i;
+    } else if (c == '}' || c == ']') {
+      --depth;
+    } else if (c == '"') {
+      if (depth == 1 && s.compare(i, quoted.size(), quoted) == 0) {
+        size_t v = s.find(':', i + quoted.size());
+        if (v == std::string::npos) return false;
+        ++v;
+        while (v < s.size() && std::isspace((unsigned char)s[v])) ++v;
+        size_t e = v;
+        while (e < s.size() && s[e] != ',' && s[e] != '}' && s[e] != '\n' && s[e] != '\r') ++e;
+        while (e > v && std::isspace((unsigned char)s[e - 1])) --e;
+        s.replace(v, e - v, value);
+        goto write;
+      }
+      in_str = true;
+    }
+  }
+  if (first_brace == std::string::npos) return false;
+  {
+    size_t n = first_brace + 1;
+    while (n < s.size() && std::isspace((unsigned char)s[n])) ++n;
+    const bool empty = n < s.size() && s[n] == '}';
+    s.insert(first_brace + 1, "\n " + quoted + ": " + value + (empty ? "\n" : ","));
+  }
+write:
+  // (beside the file, then renamed over it: a failed write leaves the mod.json as it was)
+  fs::path tmp = file;
+  tmp += ".tmp";
+  std::error_code ec;
+  {
+    std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
+    f << s;
+    f.flush();
+    if (!f) {
+      f.close();
+      fs::remove(tmp, ec);
+      return false;
+    }
+  }
+  fs::rename(tmp, file, ec);
+  if (ec) fs::remove(tmp, ec);
+  return !ec;
+}
+
+// ---- extracting the game from a disc image, with Wiimms ISO Tools (wit: a separate program, run
+// as one - wit.wiimm.de): wit extract --psel data --pmode none gives sys/ and files/ as Dolphin's
+// "Extract Entire Disc" does (checked file for file)
+std::string Lower(std::string s) {
+  for (char &c : s) c = (char)std::tolower((unsigned char)c);
+  return s;
+}
+bool EndsWith(const std::string &s, const char *e) {
+  const size_t n = std::strlen(e);
+  return s.size() >= n && s.compare(s.size() - n, n, e) == 0;
+}
+// what wit reads; .rvz (Dolphin's own format) is listed too, to say what to do with it
+bool IsDiscImage(const std::string &name) {
+  const std::string n = Lower(name);
+  for (const char *e : {".iso", ".wbfs", ".wia", ".ciso", ".wdf", ".rvz"})
+    if (EndsWith(n, e)) return true;
+  return false;
+}
+
+// wit: NWII_WIT, next to the program (wit, tools/wit, or an unpacked wit-*/bin/wit), else on PATH
+std::string FindWit() {
+  std::error_code ec;
+  auto runnable = [](const fs::path &p) { return access(p.c_str(), X_OK) == 0 && !fs::is_directory(p); };
+  if (const char *e = std::getenv("NWII_WIT"); e && runnable(e)) return e;
+  if (char *b = SDL_GetBasePath()) {
+    const fs::path base = b;
+    SDL_free(b);
+    for (const fs::path &p : {base / "wit", base / "tools" / "wit"})
+      if (runnable(p)) return p.string();
+    for (const auto &d : fs::directory_iterator(base, ec))
+      if (d.path().filename().string().rfind("wit-", 0) == 0 && runnable(d.path() / "bin" / "wit"))
+        return (d.path() / "bin" / "wit").string();
+  }
+  if (const char *path = std::getenv("PATH")) {
+    std::stringstream ss(path);
+    std::string dir;
+    while (std::getline(ss, dir, ':'))
+      if (!dir.empty() && runnable(fs::path(dir) / "wit")) return (fs::path(dir) / "wit").string();
+  }
+  return "";
+}
+
+// Runs a program, its output (stdout and stderr) to on_output as it comes; returns its exit status
+// (-1: it couldn't start). pid: set while it runs (for stopping it)
+int Run(const std::vector<std::string> &args, std::atomic<pid_t> &pid, const std::function<void(const std::string &)> &on_output) {
+  int fd[2];
+  if (pipe(fd) != 0) return -1;
+  posix_spawn_file_actions_t fa;
+  posix_spawn_file_actions_init(&fa);
+  posix_spawn_file_actions_adddup2(&fa, fd[1], 1);
+  posix_spawn_file_actions_adddup2(&fa, fd[1], 2);
+  posix_spawn_file_actions_addclose(&fa, fd[0]);
+  std::vector<char *> av;
+  for (const std::string &a : args) av.push_back(const_cast<char *>(a.c_str()));
+  av.push_back(nullptr);
+  pid_t p = 0;
+  const int rc = posix_spawn(&p, args[0].c_str(), &fa, nullptr, av.data(), environ);
+  posix_spawn_file_actions_destroy(&fa);
+  close(fd[1]);
+  if (rc != 0) {
+    close(fd[0]);
+    return -1;
+  }
+  pid = p;
+  char buf[4096];
+  ssize_t n;
+  while ((n = read(fd[0], buf, sizeof buf)) > 0) on_output(std::string(buf, (size_t)n));
+  close(fd[0]);
+  int status = 0;
+  waitpid(p, &status, 0);
+  pid = 0;
+  return WIFEXITED(status) ? WEXITSTATUS(status) : 128;
+}
+
+// The folder extracted games go to: ~/.local/share/nwii-animal-parade/game ($XDG_DATA_HOME), or
+// game-2, game-3... when that holds something else
+std::string ExtractFolder() {
+  const char *xdg = std::getenv("XDG_DATA_HOME"), *home = std::getenv("HOME");
+  const fs::path base = (xdg && *xdg ? fs::path(xdg) : fs::path(home ? home : ".") / ".local" / "share") / "nwii-animal-parade";
+  std::error_code ec;
+  for (int i = 1;; ++i) {
+    const fs::path p = base / (i == 1 ? std::string("game") : "game-" + std::to_string(i));
+    if (!fs::exists(p, ec) || CheckGameDir(p.string()).empty()) return p.string();
+  }
+}
+
+struct Extractor {
+  enum State { Idle, Running, Done, Failed, Cancelled };
+  std::atomic<int> state{Idle}, percent{0};
+  std::atomic<pid_t> pid{0};
+  std::atomic<bool> cancel{false};
+  std::mutex mu;
+  std::string dest, message;  // (under mu while it runs)
+  std::thread th;
+
+  ~Extractor() {
+    Stop();
+    if (th.joinable()) th.join();
+  }
+  void Stop() {
+    cancel = true;
+    if (const pid_t p = pid) kill(p, SIGTERM);
+  }
+  std::string Message() {
+    std::lock_guard<std::mutex> l(mu);
+    return message;
+  }
+  void Start(const std::string &wit, const std::string &image) {
+    if (th.joinable()) th.join();
+    state = Running, percent = 0, cancel = false;
+    {
+      std::lock_guard<std::mutex> l(mu);
+      dest = ExtractFolder(), message.clear();
+    }
+    th = std::thread([this, wit, image] { Work(wit, image); });
+  }
+  void Fail(const std::string &m) {
+    std::lock_guard<std::mutex> l(mu);
+    message = m;
+    state = cancel ? Cancelled : Failed;
+  }
+  void Work(const std::string &wit, std::string image) {
+    std::error_code ec;
+    std::string to;
+    {
+      std::lock_guard<std::mutex> l(mu);
+      to = dest;
+    }
+    if (CheckGameDir(to).empty()) {  // (extracted before: use it)
+      percent = 100, state = Done;
+      return;
+    }
+    // the disc: Animal Parade, USA?
+    std::string id;
+    Run({wit, "ID6", image}, pid, [&](const std::string &o) { id += o; });
+    while (!id.empty() && std::isspace((unsigned char)id.back())) id.pop_back();
+    if (id.find("RBIEE9") == std::string::npos)
+      return Fail(id.empty() ? "wit couldn't read that file."
+                             : "That disc is " + id.substr(0, 40) + ", not the USA disc of Animal Parade (RBIEE9).");
+    const fs::space_info sp = fs::space(fs::path(to).parent_path().parent_path(), ec);
+    if (!ec && sp.available < (uintmax_t)2300 << 20) return Fail("Not enough free space: the game needs about 2 GB.");
+    const std::string part = to + ".part";  // (renamed once complete: never a half-extracted game)
+    fs::create_directories(fs::path(to).parent_path(), ec);
+    fs::remove_all(part, ec);
+    std::string tail;
+    const int rc = Run({wit, "extract", "--psel", "data", "--pmode", "none", "--progress", image, part}, pid,
+                       [&](const std::string &o) {
+                         tail += o;
+                         // "  52% copied in 0:04 (255.3 MiB/sec) -> ETA 0:03"
+                         for (size_t at = tail.rfind("% copied"); at != std::string::npos && at > 0;) {
+                           size_t b = at;
+                           while (b > 0 && std::isdigit((unsigned char)tail[b - 1])) --b;
+                           if (b < at) percent = std::atoi(tail.c_str() + b);
+                           break;
+                         }
+                         if (tail.size() > 4096) tail.erase(0, tail.size() - 2048);
+                       });
+    if (rc != 0 || cancel) {
+      fs::remove_all(part, ec);
+      std::string last = tail.substr(tail.size() > 300 ? tail.size() - 300 : 0);
+      std::replace(last.begin(), last.end(), '\r', '\n');
+      return Fail(rc < 0 ? "wit couldn't be started." : "wit stopped: " + last);
+    }
+    fs::rename(part, to, ec);
+    if (ec || !CheckGameDir(to).empty()) {
+      fs::remove_all(part, ec);
+      return Fail("The extracted files aren't complete.");
+    }
+    percent = 100, state = Done;
+  }
+};
+
+// ---- the folder browser
+struct Browser {
+  bool open = false;
+  std::string dir;
+  char typed[1024] = {};
+  std::vector<std::string> subdirs;
+  bool want_files = false;         // (the disc image picker: files too)
+  std::vector<std::string> files;  // (disc images, by their extension)
+  void Go(const std::string &d) {
+    std::error_code ec;
+    fs::path p = fs::weakly_canonical(fs::path(Home(d)), ec);
+    if (ec || !fs::is_directory(p, ec)) return;
+    dir = p.string();
+    std::snprintf(typed, sizeof typed, "%s", dir.c_str());
+    subdirs.clear(), files.clear();
+    for (const auto &e : fs::directory_iterator(p, fs::directory_options::skip_permission_denied, ec)) {
+      const std::string n = e.path().filename().string();
+      if (!n.empty() && n[0] != '.' && e.is_directory(ec)) subdirs.push_back(n);
+      else if (want_files && !n.empty() && n[0] != '.' && e.is_regular_file(ec) && IsDiscImage(n)) files.push_back(n);
+    }
+    auto by_name = [](const std::string &a, const std::string &b) { return strcasecmp(a.c_str(), b.c_str()) < 0; };
+    std::sort(subdirs.begin(), subdirs.end(), by_name);
+    std::sort(files.begin(), files.end(), by_name);
+  }
+};
+
+ImFont *g_title_font = nullptr;
+float g_scale = 1.f;
+
+void SetUpStyle(SDL_Window *window) {
+  int dw = 0, dh = 0;
+  SDL_GL_GetDrawableSize(window, &dw, &dh);
+  g_scale = std::clamp(std::min(dw / 1280.f, dh / 800.f), 0.8f, 3.f);
+  ImGuiIO &io = ImGui::GetIO();
+  io.Fonts->Clear();
+  ImGui::GetStyle() = ImGuiStyle();
+  // a system font when there is one (the built-in one is a small pixel font)
+  static const char *const fonts[] = {"/usr/share/fonts/noto/NotoSans-Regular.ttf", "/usr/share/fonts/TTF/NotoSans-Regular.ttf",
+                                      "/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf", "/usr/share/fonts/TTF/DejaVuSans.ttf",
+                                      "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", "/usr/share/fonts/dejavu/DejaVuSans.ttf"};
+  const char *font = nullptr;
+  std::error_code ec;
+  for (const char *f : fonts)
+    if (fs::exists(f, ec)) { font = f; break; }
+  if (font) {
+    io.Fonts->AddFontFromFileTTF(font, 20.f * g_scale);
+    g_title_font = io.Fonts->AddFontFromFileTTF(font, 40.f * g_scale);
+  } else {
+    ImFontConfig cfg;
+    cfg.SizePixels = 13.f * std::max(1.f, std::round(g_scale * 1.5f));
+    io.Fonts->AddFontDefault(&cfg);
+    g_title_font = nullptr;
+  }
+  ImGuiStyle &st = ImGui::GetStyle();
+  st.WindowRounding = 10.f, st.FrameRounding = 6.f, st.GrabRounding = 6.f, st.ChildRounding = 8.f, st.PopupRounding = 8.f;
+  st.FramePadding = ImVec2(10.f, 6.f), st.ItemSpacing = ImVec2(10.f, 9.f), st.WindowPadding = ImVec2(22.f, 18.f);
+  st.ScaleAllSizes(g_scale);
+  // the farm's colours: cream panels, leaf green, warm brown text
+  ImVec4 *c = st.Colors;
+  const ImVec4 text(0.27f, 0.20f, 0.13f, 1.f), panel(0.99f, 0.96f, 0.88f, 0.97f), green(0.42f, 0.66f, 0.30f, 1.f),
+      green_hi(0.50f, 0.74f, 0.36f, 1.f), green_lo(0.35f, 0.56f, 0.24f, 1.f), frame(0.93f, 0.88f, 0.76f, 1.f);
+  c[ImGuiCol_Text] = text;
+  c[ImGuiCol_TextDisabled] = ImVec4(0.55f, 0.48f, 0.40f, 1.f);
+  c[ImGuiCol_WindowBg] = panel;
+  c[ImGuiCol_ChildBg] = ImVec4(0.97f, 0.93f, 0.83f, 1.f);
+  c[ImGuiCol_PopupBg] = panel;
+  c[ImGuiCol_Border] = ImVec4(0.80f, 0.70f, 0.52f, 0.8f);
+  c[ImGuiCol_FrameBg] = frame;
+  c[ImGuiCol_FrameBgHovered] = ImVec4(0.90f, 0.84f, 0.68f, 1.f);
+  c[ImGuiCol_FrameBgActive] = ImVec4(0.86f, 0.80f, 0.62f, 1.f);
+  c[ImGuiCol_Button] = frame;
+  c[ImGuiCol_ButtonHovered] = ImVec4(0.89f, 0.82f, 0.64f, 1.f);
+  c[ImGuiCol_ButtonActive] = ImVec4(0.84f, 0.76f, 0.56f, 1.f);
+  c[ImGuiCol_Header] = ImVec4(0.90f, 0.84f, 0.68f, 1.f);
+  c[ImGuiCol_HeaderHovered] = ImVec4(0.88f, 0.81f, 0.62f, 1.f);
+  c[ImGuiCol_HeaderActive] = ImVec4(0.84f, 0.76f, 0.56f, 1.f);
+  c[ImGuiCol_CheckMark] = green_lo;
+  c[ImGuiCol_SliderGrab] = green;
+  c[ImGuiCol_SliderGrabActive] = green_lo;
+  c[ImGuiCol_TableRowBgAlt] = ImVec4(0.93f, 0.88f, 0.76f, 0.45f);
+  c[ImGuiCol_TableHeaderBg] = ImVec4(0.90f, 0.84f, 0.68f, 1.f);
+  c[ImGuiCol_Separator] = ImVec4(0.80f, 0.70f, 0.52f, 0.6f);
+  c[ImGuiCol_NavCursor] = ImVec4(0.85f, 0.45f, 0.20f, 1.f);
+  c[ImGuiCol_ScrollbarBg] = ImVec4(0, 0, 0, 0);
+  c[ImGuiCol_ScrollbarGrab] = ImVec4(0.80f, 0.70f, 0.52f, 0.8f);
+  (void)green_hi;
+}
+
+bool BigButton(const char *label, bool primary, float w) {
+  if (primary) {
+    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.42f, 0.66f, 0.30f, 1.f));
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.50f, 0.74f, 0.36f, 1.f));
+    ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.35f, 0.56f, 0.24f, 1.f));
+    ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1, 1, 1, 1));
+  }
+  const bool r = ImGui::Button(label, ImVec2(w, ImGui::GetFrameHeight() * 1.5f));
+  if (primary) ImGui::PopStyleColor(4);
+  return r;
+}
+
+void Hint(const char *text) {
+  ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyle().Colors[ImGuiCol_TextDisabled]);
+  ImGui::TextWrapped("%s", text);
+  ImGui::PopStyleColor();
+}
+
+// the settings the game started with (those that need a restart to change)
+struct Started {
+  int resolution = 0;
+  bool interp = false, widescreen = false, textures = false, renderer_smoothing = false;
+  int msaa = 0;
+} g_started;
+bool g_mods_changed = false;
+std::atomic<bool> g_capturing{false};
+
+// a controller button or trigger held
+bool PadHeld() {
+  for (int i = 0; i < SDL_NumJoysticks(); ++i) {
+    SDL_GameController *c = SDL_IsGameController(i) ? SDL_GameControllerFromInstanceID(SDL_JoystickGetDeviceInstanceID(i)) : nullptr;
+    if (!c) continue;
+    for (int b = 0; b < SDL_CONTROLLER_BUTTON_MAX; ++b)
+      if (SDL_GameControllerGetButton(c, (SDL_GameControllerButton)b)) return true;
+    if (SDL_GameControllerGetAxis(c, SDL_CONTROLLER_AXIS_TRIGGERLEFT) > 8000 ||
+        SDL_GameControllerGetAxis(c, SDL_CONTROLLER_AXIS_TRIGGERRIGHT) > 8000)
+      return true;
+  }
+  return false;
+}  // (a menu waits for a press to bind: the menu button doesn't close it)  // (in the game: a mod switched or reordered since it started)
+
+bool NeedsRestart() {
+  const Config &c = Config::get();
+  return c.internal_resolution != g_started.resolution || c.widescreen != g_started.widescreen ||
+         settings::Get().textures_on != g_started.textures || (c.frame_interpolation && !g_started.interp) || g_mods_changed ||
+         (c.smoothing_renderer != g_started.renderer_smoothing && g_started.interp) || settings::Get().msaa != g_started.msaa;
+}
+
+void AfterRestart(bool differs) {
+  if (differs) ImGui::TextColored(ImVec4(0.75f, 0.45f, 0.10f, 1.f), "Takes effect after a restart.");
+}
+
+void ApplyWindowShape(SDL_Window *window, bool in_game) {
+  const Config &c = Config::get();
+  SDL_SetWindowFullscreen(window, c.fullscreen ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0);
+  if (!c.fullscreen && !in_game) {  // (in the game the picture keeps the shape it started with)
+    int w = 0, h = 0;
+    SDL_GetWindowSize(window, &w, &h);
+    SDL_SetWindowSize(window, w, c.widescreen ? w * 9 / 16 : w * 3 / 4);
+  }
+}
+
+struct Screen {
+  SDL_Window *window;
+  bool in_game = false;
+  int tab = 0;
+  bool close = false;  // (in the game: Resume)
+  std::string game_dir, game_problem;
+  Browser browser;
+  std::vector<ModEntry> mods;
+  bool mods_changed = false;
+  Extractor extract;
+  std::string wit = FindWit();
+  std::string image_note;  // (the picker's word about the file picked)
+  std::string status;
+
+  void SetGameDir(const std::string &d) {
+    game_dir = FindGameDir(d);
+    game_problem = CheckGameDir(game_dir);
+  }
+
+  void GameTab() {
+    ImGui::TextUnformatted("Game folder");
+    ImGui::BeginChild("##dir", ImVec2(0, ImGui::GetFrameHeightWithSpacing() * 2.2f), ImGuiChildFlags_Borders);
+    ImGui::TextWrapped("%s", game_dir.empty() ? "(none chosen)" : game_dir.c_str());
+    if (game_problem.empty()) ImGui::TextColored(ImVec4(0.30f, 0.55f, 0.20f, 1.f), "Harvest Moon: Animal Parade (USA) - ready");
+    else ImGui::TextColored(ImVec4(0.75f, 0.25f, 0.15f, 1.f), "%s", game_problem.c_str());
+    ImGui::EndChild();
+    const int st = extract.state;
+    ImGui::BeginDisabled(st == Extractor::Running);
+    if (ImGui::Button("Choose folder...")) {
+      browser.want_files = false;
+      browser.Go(!game_dir.empty() ? fs::path(game_dir).parent_path().string() : Home("~"));
+      browser.open = true;
+      ImGui::OpenPopup("Choose the game folder");
+    }
+    ImGui::SameLine();
+    ImGui::BeginDisabled(wit.empty());
+    if (ImGui::Button("Extract from a disc image...")) {
+      browser.want_files = true;
+      browser.Go(!game_dir.empty() ? fs::path(game_dir).parent_path().string() : Home("~"));
+      browser.open = true;
+      image_note.clear();
+      ImGui::OpenPopup("Choose your disc image");
+    }
+    ImGui::EndDisabled();
+    ImGui::EndDisabled();
+    BrowserPopup();
+    ImagePopup();
+    // the extraction
+    if (st == Extractor::Running) {
+      ImGui::ProgressBar(extract.percent / 100.f, ImVec2(ImGui::GetContentRegionAvail().x * 0.7f, 0),
+                         extract.percent ? nullptr : "Checking the disc...");
+      ImGui::SameLine();
+      if (ImGui::Button("Cancel")) extract.Stop();
+    } else if (st == Extractor::Done) {
+      std::lock_guard<std::mutex> l(extract.mu);
+      if (game_dir != extract.dest) {
+        SetGameDir(extract.dest);
+        settings::Get().game_dir = game_dir;
+        settings::Save();
+      }
+      ImGui::TextColored(ImVec4(0.30f, 0.55f, 0.20f, 1.f), "Extracted - ready to play.");
+    } else if (st == Extractor::Failed) {
+      ImGui::PushTextWrapPos(0);
+      ImGui::TextColored(ImVec4(0.75f, 0.25f, 0.15f, 1.f), "%s", extract.Message().c_str());
+      ImGui::PopTextWrapPos();
+    } else if (st == Extractor::Cancelled) {
+      Hint("Stopped.");
+    }
+    ImGui::Spacing();
+    Hint(("Choose the folder holding sys and files (the disc extracted with Dolphin or Wiimms ISO Tools), or extract "
+          "your disc image (.iso, .wbfs, .wia, .ciso, .wdf) here: it goes into " + ExtractFolder() + " (about 2 GB).").c_str());
+    if (wit.empty())
+      Hint("Extracting needs Wiimms ISO Tools: get it from wit.wiimm.de (on Arch Linux: the wiimms-iso-tools package), "
+           "or unpack it next to this game, then start the game again.");    ImGui::Spacing();
+    ImGui::Separator();
+    TransitionsSection();
+    ImGui::Spacing();
+    ImGui::Separator();
+    PhotosSection();
+  }
+
+  // The camera's pictures as PNG files (the start screen's Game page, the game's General page)
+  void PhotosSection() {
+    settings::User &u = settings::Get();
+    ImGui::TextUnformatted("Photos");
+    bool on = u.photos_on;
+    if (ImGui::Checkbox("Save the camera's pictures as PNG files", &on)) {
+      settings::SetPhotos(on, u.photo_dir);
+      settings::Save();
+    }
+    ImGui::BeginDisabled(!on);
+    const std::string shown = u.photo_dir.empty() ? settings::PhotoDefault() : Home(u.photo_dir);
+    ImGui::BeginChild("##photodir", ImVec2(0, ImGui::GetFrameHeightWithSpacing() * 1.6f), ImGuiChildFlags_Borders, ImGuiWindowFlags_NoScrollbar);
+    ImGui::TextWrapped("%s%s", shown.c_str(), u.photo_dir.empty() ? "  (the default)" : "");
+    ImGui::EndChild();
+    if (ImGui::Button("Choose photo folder...")) {
+      browser.want_files = false;
+      std::error_code ec;
+      std::string start = shown;
+      while (!start.empty() && !fs::is_directory(start, ec)) start = fs::path(start).parent_path().string();
+      browser.Go(start.empty() ? Home("~") : start);
+      browser.open = true;
+      ImGui::OpenPopup("Choose the photo folder");
+    }
+    ImGui::SameLine();
+    ImGui::BeginDisabled(u.photo_dir.empty());
+    if (ImGui::Button("Use the default")) {
+      settings::SetPhotos(u.photos_on, "");
+      settings::Save();
+    }
+    ImGui::EndDisabled();
+    ImGui::EndDisabled();
+    Hint("Each picture the camera takes is also saved here at the game's drawing resolution (the in-game album "
+         "keeps its own copy either way). The folder is made if it isn't there.");
+    bool boost = settings::CameraBoost();
+    if (ImGui::Checkbox("Draw the camera's view at twice the resolution", &boost)) {
+      settings::SetCameraBoost(boost);
+      settings::Save();
+    }
+    Hint("While the camera is out the game is drawn at twice the internal resolution, so its view and the "
+         "pictures' PNG files are sharper. It asks more of the graphics card while you aim.");
+    PhotoFolderPopup();
+  }
+
+  void PhotoFolderPopup() {
+    const ImVec2 size = ImGui::GetMainViewport()->WorkSize;
+    ImGui::SetNextWindowSize(ImVec2(size.x * 0.8f, size.y * 0.8f), ImGuiCond_Always);
+    ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+    if (!ImGui::BeginPopupModal("Choose the photo folder", &browser.open, ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove)) return;
+    auto close = [&] {
+      browser.open = false;
+      ImGui::CloseCurrentPopup();
+    };
+    if (!ImGui::IsAnyItemActive() && (ImGui::IsKeyPressed(ImGuiKey_Escape) || ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight))) {
+      close();
+      ImGui::EndPopup();
+      return;
+    }
+    ImGui::SetNextItemWidth(-1);
+    if (ImGui::InputText("##path", browser.typed, sizeof browser.typed, ImGuiInputTextFlags_EnterReturnsTrue))
+      browser.Go(browser.typed);
+    Hint("Open the folder the pictures should go in, then Use this folder.");
+    const float footer = ImGui::GetFrameHeightWithSpacing() * 1.8f;
+    ImGui::BeginChild("##list", ImVec2(0, -footer), ImGuiChildFlags_Borders);
+    std::string go;
+    if (ImGui::Selectable(".. (up a folder)")) go = fs::path(browser.dir).parent_path().string();
+    for (const auto &d : browser.subdirs)
+      if (ImGui::Selectable((d + "/").c_str())) go = (fs::path(browser.dir) / d).string();
+    ImGui::EndChild();
+    if (!go.empty()) browser.Go(go);
+    if (BigButton("Use this folder", true, ImGui::GetContentRegionAvail().x * 0.5f)) {
+      settings::SetPhotos(settings::Get().photos_on, browser.dir);
+      settings::Save();
+      close();
+    }
+    ImGui::SameLine();
+    if (BigButton("Cancel", false, -1)) close();
+    ImGui::EndPopup();
+  }
+
+  void ModsFolderPopup() {
+    const ImVec2 size = ImGui::GetMainViewport()->WorkSize;
+    ImGui::SetNextWindowSize(ImVec2(size.x * 0.8f, size.y * 0.8f), ImGuiCond_Always);
+    ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+    if (!ImGui::BeginPopupModal("Choose the mods folder", &browser.open, ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove)) return;
+    auto close = [&] {
+      browser.open = false;
+      ImGui::CloseCurrentPopup();
+    };
+    if (!ImGui::IsAnyItemActive() && (ImGui::IsKeyPressed(ImGuiKey_Escape) || ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight))) {
+      close();
+      ImGui::EndPopup();
+      return;
+    }
+    ImGui::SetNextItemWidth(-1);
+    if (ImGui::InputText("##path", browser.typed, sizeof browser.typed, ImGuiInputTextFlags_EnterReturnsTrue))
+      browser.Go(browser.typed);
+    // (how many mods the open folder holds: a hint that it is the right one)
+    int found = 0;
+    {
+      std::error_code ec;
+      for (const auto &d : browser.subdirs) found += fs::exists(fs::path(browser.dir) / d / "mod.json", ec);
+    }
+    if (found) ImGui::TextColored(ImVec4(0.30f, 0.55f, 0.20f, 1.f), "This folder holds %d mod%s.", found, found == 1 ? "" : "s");
+    else Hint("Open the folder your mods are in (each mod a folder with a mod.json), then Use this folder.");
+    const float footer = ImGui::GetFrameHeightWithSpacing() * 1.8f;
+    ImGui::BeginChild("##list", ImVec2(0, -footer), ImGuiChildFlags_Borders);
+    std::string go;
+    if (ImGui::Selectable(".. (up a folder)")) go = fs::path(browser.dir).parent_path().string();
+    for (const auto &d : browser.subdirs)
+      if (ImGui::Selectable((d + "/").c_str())) go = (fs::path(browser.dir) / d).string();
+    ImGui::EndChild();
+    if (!go.empty()) browser.Go(go);
+    if (BigButton("Use this folder", true, ImGui::GetContentRegionAvail().x * 0.5f)) {
+      settings::SetModsFolder(browser.dir);
+      settings::Save();
+      mods = ListMods(), mods_changed = true;
+      close();
+    }
+    ImGui::SameLine();
+    if (BigButton("Cancel", false, -1)) close();
+    ImGui::EndPopup();
+  }
+
+  void ImagePopup() {
+    const ImVec2 size = ImGui::GetMainViewport()->WorkSize;
+    ImGui::SetNextWindowSize(ImVec2(size.x * 0.8f, size.y * 0.8f), ImGuiCond_Always);
+    ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+    if (!ImGui::BeginPopupModal("Choose your disc image", &browser.open, ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove)) return;
+    auto close = [&] {
+      browser.open = false, browser.want_files = false;
+      ImGui::CloseCurrentPopup();
+    };
+    if (!ImGui::IsAnyItemActive() && (ImGui::IsKeyPressed(ImGuiKey_Escape) || ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight))) {
+      close();
+      ImGui::EndPopup();
+      return;
+    }
+    ImGui::SetNextItemWidth(-1);
+    if (ImGui::InputText("##path", browser.typed, sizeof browser.typed, ImGuiInputTextFlags_EnterReturnsTrue))
+      browser.Go(browser.typed);
+    if (image_note.empty()) Hint("Pick the disc image of Harvest Moon: Animal Parade (USA).");
+    else ImGui::TextColored(ImVec4(0.75f, 0.25f, 0.15f, 1.f), "%s", image_note.c_str());
+    const float footer = ImGui::GetFrameHeightWithSpacing() * 1.8f;
+    ImGui::BeginChild("##list", ImVec2(0, -footer), ImGuiChildFlags_Borders);
+    std::string go, pick;
+    if (ImGui::Selectable(".. (up a folder)")) go = fs::path(browser.dir).parent_path().string();
+    for (const auto &d : browser.subdirs)
+      if (ImGui::Selectable((d + "/").c_str())) go = (fs::path(browser.dir) / d).string();
+    for (const auto &f : browser.files) {
+      ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.30f, 0.50f, 0.20f, 1.f));
+      if (ImGui::Selectable(f.c_str())) pick = (fs::path(browser.dir) / f).string();
+      ImGui::PopStyleColor();
+    }
+    ImGui::EndChild();
+    if (!go.empty()) browser.Go(go);
+    if (!pick.empty()) {
+      if (EndsWith(Lower(pick), ".rvz")) {
+        image_note = "Wiimms ISO Tools can't read .rvz (Dolphin's format). In Dolphin: right-click the game, Convert File, "
+                     "Format ISO - then pick the .iso it makes.";
+      } else {
+        extract.Start(wit, pick);
+        close();
+      }
+    }
+    if (BigButton("Cancel", false, -1)) close();
+    ImGui::EndPopup();
+  }
+
+  void BrowserPopup() {
+    const ImVec2 size = ImGui::GetMainViewport()->WorkSize;
+    ImGui::SetNextWindowSize(ImVec2(size.x * 0.8f, size.y * 0.8f), ImGuiCond_Always);
+    ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+    if (!ImGui::BeginPopupModal("Choose the game folder", &browser.open, ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove)) return;
+    if (!ImGui::IsAnyItemActive() && (ImGui::IsKeyPressed(ImGuiKey_Escape) || ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight))) {
+      browser.open = false;  // (B / Esc: back)
+      ImGui::CloseCurrentPopup();
+      ImGui::EndPopup();
+      return;
+    }
+    ImGui::SetNextItemWidth(-1);
+    if (ImGui::InputText("##path", browser.typed, sizeof browser.typed, ImGuiInputTextFlags_EnterReturnsTrue))
+      browser.Go(browser.typed);
+    const std::string here = FindGameDir(browser.dir), problem = CheckGameDir(here);
+    if (problem.empty()) ImGui::TextColored(ImVec4(0.30f, 0.55f, 0.20f, 1.f), "This folder holds the game.");
+    else Hint("Open the folder that holds sys and files (or the DATA folder Dolphin made).");
+    const float footer = ImGui::GetFrameHeightWithSpacing() * 1.8f;
+    ImGui::BeginChild("##list", ImVec2(0, -footer), ImGuiChildFlags_Borders);
+    std::string go;
+    if (ImGui::Selectable(".. (up a folder)")) go = fs::path(browser.dir).parent_path().string();
+    for (const auto &d : browser.subdirs) {
+      std::error_code ec;
+      const bool game = fs::exists(fs::path(browser.dir) / d / "sys" / "boot.bin", ec) ||
+                        fs::exists(fs::path(browser.dir) / d / "DATA" / "sys" / "boot.bin", ec);
+      const std::string label = (game ? "[game]  " : "") + d;
+      if (ImGui::Selectable(label.c_str())) go = (fs::path(browser.dir) / d).string();
+    }
+    ImGui::EndChild();
+    if (!go.empty()) browser.Go(go);
+    ImGui::BeginDisabled(!problem.empty());
+    if (BigButton("Use this folder", true, ImGui::GetContentRegionAvail().x * 0.5f)) {
+      SetGameDir(browser.dir);
+      settings::Get().game_dir = game_dir;
+      settings::Save();
+      browser.open = false;
+      ImGui::CloseCurrentPopup();
+    }
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+    if (BigButton("Cancel", false, -1)) {
+      browser.open = false;
+      ImGui::CloseCurrentPopup();
+    }
+    ImGui::EndPopup();
+  }
+
+  void GraphicsTab() {
+    Config &c = Config::get();
+    bool changed = false;
+    const float w = ImGui::GetContentRegionAvail().x * 0.45f;
+    ImGui::SetNextItemWidth(w);
+    char fmt[64];
+    std::snprintf(fmt, sizeof fmt, "%%dx  (%dx%d)", 640 * c.internal_resolution, 480 * c.internal_resolution);
+    changed |= ImGui::SliderInt("Internal resolution", &c.internal_resolution, 1, 8, fmt, ImGuiSliderFlags_AlwaysClamp);
+    Hint("How sharp the picture is drawn. 2x suits the Steam Deck; higher needs a faster graphics card.");
+    if (in_game) AfterRestart(c.internal_resolution != g_started.resolution);
+    ImGui::Spacing();
+    static const char *const smoothing[] = {"Off (30 fps, as on the Wii)", "Auto (60 fps when the computer keeps up)",
+                                            "Always (60 fps)"};
+    int s = !c.frame_interpolation ? 0 : c.frame_interpolation_always ? 2 : 1;
+    ImGui::SetNextItemWidth(w);
+    if (ImGui::Combo("Frame smoothing", &s, smoothing, 3)) {
+      c.frame_interpolation = s != 0, c.frame_interpolation_always = s == 2;
+      if (in_game) nwii_set_smooth_mode(s);
+      changed = true;
+    }
+    Hint("Draws an in-between picture for each of the game's 30 a second.");
+    if (in_game) AfterRestart(c.frame_interpolation && !g_started.interp);
+    static const char *const methods[] = {"By the game (exact; needs a fast computer)", "By the renderer (light; for the Steam Deck)"};
+    int m = c.smoothing_renderer ? 1 : 0;
+    ImGui::BeginDisabled(!c.frame_interpolation);
+    ImGui::SetNextItemWidth(w);
+    if (ImGui::Combo("Smoothing method", &m, methods, 2)) c.smoothing_renderer = m == 1, changed = true;
+    ImGui::EndDisabled();
+    Hint("By the game: the game draws each in-between picture itself. By the renderer: the game draws once and the renderer "
+         "makes the in-between picture from it - much less work for the computer's processor, for slower ones.");
+    if (in_game) AfterRestart(c.smoothing_renderer != g_started.renderer_smoothing && g_started.interp);
+    ImGui::Spacing();
+    {
+      static const char *const aa[] = {"Off", "2x", "4x", "8x"};
+      settings::User &u = settings::Get();
+      int i = u.msaa >= 8 ? 3 : u.msaa >= 4 ? 2 : u.msaa >= 2 ? 1 : 0;
+      ImGui::SetNextItemWidth(w);
+      if (ImGui::Combo("Anti-aliasing", &i, aa, 4)) u.msaa = i ? 1 << i : 0, changed = true;
+      Hint("Smooths jagged edges - the cut-out ones too (leaves, grass, hair, fences): their transparent edges "
+           "are blended instead of cut. 4x is a good choice; more asks more of the graphics card.");
+      if (in_game) AfterRestart(u.msaa != g_started.msaa);
+    }
+    ImGui::Spacing();
+    if (ImGui::Checkbox("Grass fix", &settings::Get().grass_fix)) changed = true;
+    Hint("Faint edges of fuzzy grass no longer hide the trees, buildings and logs behind them (the original game "
+         "sometimes shows the sky there instead). Off looks like the Wii.");
+    ImGui::Spacing();
+    if (ImGui::Checkbox("Hide button prompts", &settings::Get().hide_prompts)) changed = true;
+    Hint("The button prompts in the top-right corner while you walk around (Help, Check, Use...) aren't shown. "
+         "Prompts over people and things, and menus' own buttons, stay.");
+    ImGui::SetNextItemWidth(w);
+    if (ImGui::SliderInt("HUD size", &settings::Get().hud_size, 50, 100, "%d%%", ImGuiSliderFlags_AlwaysClamp)) changed = true;
+    Hint("The clock, money, stamina and the other things shown while you walk around, smaller - each toward its "
+         "corner of the screen. Menus and conversations keep their size.");
+    ImGui::Spacing();
+    if (ImGui::Checkbox("Widescreen (16:9)", &c.widescreen)) changed = true, ApplyWindowShape(window, in_game);
+    if (in_game) AfterRestart(c.widescreen != g_started.widescreen);
+    if (ImGui::Checkbox("Fullscreen", &c.fullscreen)) changed = true, ApplyWindowShape(window, in_game);
+    Hint("F11 switches fullscreen while playing.");
+    ImGui::Spacing();
+    // (texture packs are mods - "texture_pack" in mod.json - turned on and off in the Mods tab;
+    // this is for packs still listed in config.toml's [textures] packs)
+    settings::User &u = settings::Get();
+    if (!u.packs.empty()) {
+      bool tex = u.textures_on;
+      if (ImGui::Checkbox("Texture packs from config.toml", &tex)) settings::SetTextures(tex), changed = true;
+      if (in_game) AfterRestart(u.textures_on != g_started.textures);
+      for (const auto &p : u.packs) Hint(p.c_str());
+    }
+    if (changed) settings::Save();
+  }
+
+  // (the mods folder as shown: a relative one - the Steam Deck package's "mods" - from the folder the
+  // game runs in)
+  static std::string ModsShown(const std::string &dir) {
+    if (dir.empty()) return "";
+    std::error_code ec;
+    const fs::path a = fs::absolute(Home(dir), ec);
+    return ec ? Home(dir) : a.lexically_normal().string();
+  }
+
+  // a mod's settings under its name: a Settings button, then one control each (mod_settings.h)
+  void ModSettings(ModEntry &m) {
+    using nlohmann::json;
+    ImGui::SameLine();
+    if (ImGui::SmallButton(m.show_settings ? "Hide settings" : "Settings")) m.show_settings = !m.show_settings;
+    if (m.show_settings) {
+      const fs::path dir = m.file.parent_path();
+      ImGui::Indent();
+      const float w = std::min(ImGui::GetContentRegionAvail().x * 0.6f, 360.f * g_scale);
+      for (const json &st : m.settings) {
+        const std::string id = st["id"].get<std::string>(), type = st["type"].get<std::string>();
+        const std::string label = st.value("label", id);
+        ImGui::PushID(id.c_str());
+        json cur = m.stored.contains(id) ? mod_settings::Valid(st, m.stored[id]) : json();
+        if (cur.is_null()) cur = mod_settings::DefaultOf(st);
+        json next;
+        if (type == "bool") {
+          bool b = cur.get<bool>();
+          if (ImGui::Checkbox(label.c_str(), &b)) next = b;
+        } else if (type == "choice") {
+          const json vals = mod_settings::OptionValues(st);
+          int sel = 0;
+          std::vector<std::string> names;
+          for (size_t i = 0; i < vals.size(); ++i) {
+            const json &o = st["options"][i];
+            names.push_back(o.is_object() && o.contains("label") ? o["label"].get<std::string>()
+                            : vals[i].is_string() ? vals[i].get<std::string>() : vals[i].dump());
+            if (vals[i] == cur) sel = (int)i;
+          }
+          ImGui::SetNextItemWidth(w);
+          if (ImGui::BeginCombo(label.c_str(), names.empty() ? "" : names[sel].c_str())) {
+            for (size_t i = 0; i < names.size(); ++i)
+              if (ImGui::Selectable(names[i].c_str(), (int)i == sel)) next = vals[i];
+            ImGui::EndCombo();
+          }
+        } else {
+          const bool ranged = st.contains("min") && st["min"].is_number() && st.contains("max") && st["max"].is_number();
+          ImGui::SetNextItemWidth(w);
+          if (type == "int") {
+            int v = (int)cur.get<long long>();
+            const bool ch = ranged ? ImGui::SliderInt(label.c_str(), &v, st["min"].get<int>(), st["max"].get<int>(), "%d",
+                                                      ImGuiSliderFlags_AlwaysClamp)
+                                   : ImGui::InputInt(label.c_str(), &v);
+            if (ch) next = v;
+          } else {
+            float v = (float)cur.get<double>();
+            const double step = st.value("step", 0.0);
+            const char *fmt = step >= 1 ? "%.0f" : step >= 0.1 ? "%.1f" : step >= 0.01 ? "%.2f" : "%.3f";
+            const bool ch = ranged ? ImGui::SliderFloat(label.c_str(), &v, st["min"].get<float>(), st["max"].get<float>(), fmt,
+                                                        ImGuiSliderFlags_AlwaysClamp)
+                                   : ImGui::InputFloat(label.c_str(), &v, 0, 0, fmt);
+            if (ch) next = step > 0 ? std::round(v / step) * step : (double)v;
+          }
+        }
+        if (!next.is_null()) {
+          const json ok = mod_settings::Valid(st, next);
+          if (!ok.is_null()) m.stored[id] = ok, m.settings_dirty = true;
+        }
+        if (st.contains("description") && st["description"].is_string()) {
+          ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyle().Colors[ImGuiCol_TextDisabled]);
+          ImGui::TextWrapped("%s", st["description"].get<std::string>().c_str());
+          ImGui::PopStyleColor();
+        }
+        ImGui::PopID();
+      }
+      if (ImGui::SmallButton("Reset to defaults")) m.stored = json::object(), m.settings_dirty = true;
+      ImGui::Unindent();
+      // (saved once a slider or field is let go, not every frame of a drag)
+      if (m.settings_dirty && !ImGui::IsAnyItemActive()) {
+        m.settings_dirty = false;
+        if (mod_settings::SaveStored(dir, m.stored)) mods_changed = true;
+        else status = "Couldn't save " + (dir / "settings.json").string();
+      }
+    }
+  }
+
+  void ModsTab() {
+    const Config &c = Config::get();
+    const settings::User &u = settings::Get();
+    ImGui::TextUnformatted("Mods folder");
+    ImGui::BeginChild("##modsdir", ImVec2(0, ImGui::GetFrameHeightWithSpacing() * 1.6f), ImGuiChildFlags_Borders, ImGuiWindowFlags_NoScrollbar);
+    if (c.mods_folder.empty()) ImGui::TextWrapped("(none chosen)");
+    else ImGui::TextWrapped("%s%s", ModsShown(c.mods_folder).c_str(), u.mods_dir.empty() ? "  (the default)" : "");
+    ImGui::EndChild();
+    if (ImGui::Button("Choose mods folder...")) {
+      browser.want_files = false;
+      std::error_code ec;
+      std::string start = ModsShown(c.mods_folder);
+      while (!start.empty() && !fs::is_directory(start, ec)) start = fs::path(start).parent_path().string();
+      browser.Go(start.empty() ? Home("~") : start);
+      browser.open = true;
+      ImGui::OpenPopup("Choose the mods folder");
+    }
+    ImGui::SameLine();
+    ImGui::BeginDisabled(u.mods_dir.empty());
+    if (ImGui::Button("Use the default")) {
+      settings::SetModsFolder("");
+      settings::Save();
+      mods = ListMods(), mods_changed = true;
+    }
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+    ImGui::BeginDisabled(c.mods_folder.empty());
+    const bool open_folder = ImGui::Button("Open mods folder");
+    ImGui::EndDisabled();
+    ModsFolderPopup();
+    if (c.mods_folder.empty()) {
+      Hint("Choose the folder your mods are in: each mod is a folder in it with a mod.json.");
+      return;
+    }
+    Hint("Mods apply in this order: a mod lower in the list wins where two change the same thing (a higher "
+         "priority moves it down).");
+    if (open_folder) {
+      // in the system's file manager (file:// URL, percent-encoded)
+      std::string url = "file://";
+      for (unsigned char ch : Home(c.mods_folder)) {
+        if (std::isalnum(ch) || std::strchr("/-_.~", ch)) url += (char)ch;
+        else {
+          char hex[4];
+          std::snprintf(hex, sizeof hex, "%%%02X", ch);
+          url += hex;
+        }
+      }
+      std::error_code ec;
+      std::filesystem::create_directories(Home(c.mods_folder), ec);
+      if (SDL_OpenURL(url.c_str()) != 0) status = std::string("Couldn't open the mods folder: ") + SDL_GetError();
+    }
+    if (mods_changed)
+      ImGui::TextColored(ImVec4(0.75f, 0.45f, 0.10f, 1.f), "%s",
+                         c.mods_builder.empty() ? "Changed: rebuild the mods (apmod.py build) before playing."
+                         : in_game              ? "Changed: takes effect after a restart (the mods are rebuilt then)."
+                                                : "Changed: the mods are rebuilt when you press Play.");
+    g_mods_changed |= in_game && mods_changed;
+    ImGui::BeginChild("##mods", ImVec2(0, 0), ImGuiChildFlags_Borders);
+    if (ImGui::BeginTable("mods", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp)) {
+      ImGui::TableSetupColumn("On", ImGuiTableColumnFlags_WidthFixed);
+      ImGui::TableSetupColumn("Mod", ImGuiTableColumnFlags_WidthStretch);
+      ImGui::TableSetupColumn("Priority", ImGuiTableColumnFlags_WidthFixed, 150.f * g_scale);
+      ImGui::TableHeadersRow();
+      bool reorder = false;
+      for (auto &m : mods) {
+        ImGui::PushID(m.folder.c_str());
+        ImGui::TableNextRow();
+        ImGui::TableNextColumn();
+        if (ImGui::Checkbox("##on", &m.enabled)) {
+          if (SetModKey(m.file, "enabled", m.enabled ? "true" : "false")) mods_changed = true;
+          else status = "Couldn't change " + m.file.string();
+        }
+        ImGui::TableNextColumn();
+        if (!m.enabled) ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyle().Colors[ImGuiCol_TextDisabled]);
+        ImGui::TextUnformatted(m.name.c_str());
+        if (!m.enabled) ImGui::PopStyleColor();
+        if (!m.error.empty()) ImGui::TextColored(ImVec4(0.75f, 0.25f, 0.15f, 1.f), "mod.json: %s", m.error.c_str());
+        if (!m.settings.empty()) ModSettings(m);
+        ImGui::TableNextColumn();
+        ImGui::SetNextItemWidth(-1);
+        int p = m.priority;
+        if (ImGui::InputInt("##prio", &p)) {
+          m.priority = p;
+          if (SetModKey(m.file, "priority", std::to_string(p))) mods_changed = true;
+          reorder = true;
+        }
+        ImGui::PopID();
+      }
+      ImGui::EndTable();
+      if (reorder && !ImGui::IsAnyItemActive()) mods = ListMods();
+    }
+    ImGui::EndChild();
+  }
+
+  // in the game: resume, sound, restart, quit
+  std::string confirm;  // "restart" / "quit" while asking
+
+  // map changes: the waits the game puts around loading (ap_transitions.cpp)
+  void TransitionsSection() {
+    settings::User &u = settings::Get();
+    ImGui::TextUnformatted("Map changes");
+    if (ImGui::Checkbox("Quicker fade-out", &u.quick_fade)) settings::Save();
+    Hint("Going through a door, the game waits for the music to fade out before it loads the next place (about "
+         "a second of black screen). This fades the music out faster, so the wait is short.");
+    static const char *const cards[] = {"As the game shows it", "Briefly", "Off"};
+    ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x * 0.45f);
+    if (ImGui::Combo("Place name card", &u.area_card, cards, 3)) settings::Save();
+    Hint("The card with the place's name shown after loading (\"Memoria Farm\"): normally up for 1.5 seconds "
+         "after it opens; briefly, 0.4 seconds; off, not shown - the place appears straight away.");
+  }
+
+  void GeneralTab() {
+    settings::User &u = settings::Get();
+    const float w = ImGui::GetContentRegionAvail().x * 0.45f;
+    int vol = (int)std::lround(u.volume * 100);
+    ImGui::SetNextItemWidth(w);
+    if (ImGui::SliderInt("Volume", &vol, 0, 100, "%d%%", ImGuiSliderFlags_AlwaysClamp)) settings::SetVolume(vol / 100.f);
+    if (ImGui::IsItemDeactivatedAfterEdit() || (ImGui::IsItemFocused() && ImGui::IsKeyReleased(ImGuiKey_GamepadDpadLeft)) ||
+        (ImGui::IsItemFocused() && ImGui::IsKeyReleased(ImGuiKey_GamepadDpadRight)))
+      settings::Save();
+    ImGui::Spacing();
+    bool start = !u.skip_start_screen;
+    if (ImGui::Checkbox("Show the start screen when the game starts", &start)) {
+      u.skip_start_screen = !start;
+      settings::Save();
+    }
+    Hint("Without it the game starts straight away; this menu (F1, or click the right stick) has the same settings.");
+    ImGui::Spacing();
+    ImGui::Separator();
+    TransitionsSection();
+    ImGui::Spacing();
+    ImGui::Separator();
+    PhotosSection();
+    ImGui::Spacing();
+    ImGui::Separator();
+    Hint("The game keeps your progress only when you save in it (your diary at home).");
+    const bool paused = OverlayPaused();
+    if (!paused) Hint("Waiting for the game to pause...");
+    ImGui::BeginDisabled(!paused);
+    if (NeedsRestart()) {
+      ImGui::TextColored(ImVec4(0.75f, 0.45f, 0.10f, 1.f), "Some changes take effect after a restart.");
+      if (ImGui::Button("Restart the game")) confirm = "restart";
+      ImGui::SameLine();
+    }
+    if (ImGui::Button("Quit the game")) confirm = "quit";
+    ImGui::EndDisabled();
+    if (!confirm.empty()) ImGui::OpenPopup("Sure?");
+    ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+    if (ImGui::BeginPopupModal("Sure?", nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove)) {
+      ImGui::TextUnformatted(confirm == "restart" ? "Restart the game now?" : "Quit the game now?");
+      Hint("Anything since you last saved in the game is lost.");
+      if (BigButton(confirm == "restart" ? "Restart" : "Quit", true, 220.f * g_scale)) {
+        settings::Save();
+        if (confirm == "restart") Restart();
+        SDL_Event q{};
+        q.type = SDL_QUIT;
+        SDL_PushEvent(&q);
+        confirm.clear();
+        ImGui::CloseCurrentPopup();
+      }
+      ImGui::SameLine();
+      if (BigButton("Cancel", false, 220.f * g_scale) || ImGui::IsKeyPressed(ImGuiKey_Escape) ||
+          ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight)) {
+        confirm.clear();
+        ImGui::CloseCurrentPopup();
+      }
+      ImGui::EndPopup();
+    }
+  }
+
+  // ---- the buttons (runtime/controls.h): pick a control's input, then press the new one
+  int ctl_dev = controls::Keyboard;
+  struct Capture {
+    bool on = false;
+    controls::Device dev = controls::Keyboard;
+    std::string id, label;
+    int slot = -1;  // the input replaced (-1: one added)
+    double t0 = 0;
+  } capture;
+
+  void StartCapture(controls::Device d, const controls::Control &c, int slot) {
+    capture = {true, d, c.id, c.label, slot, ImGui::GetTime()};
+    g_capturing = true;
+    // (the press is for the binding, not for moving about the menu)
+    ImGui::GetIO().ConfigFlags &= ~(ImGuiConfigFlags_NavEnableKeyboard | ImGuiConfigFlags_NavEnableGamepad);
+  }
+  bool pad_wait = false;  // (after a capture: the controller drives the menu again once let go)
+  void EndCapture() {
+    capture.on = false;
+    g_capturing = false;
+    // (ImGui reads the controller by polling; a button still down when it starts again would count
+    // as a new press - and press the binding again)
+    ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
+    pad_wait = true;
+  }
+
+  // a window event, before the menu sees it: true = it was the press being waited for (or Esc)
+  bool OnEvent(const SDL_Event &e) {
+    if (!capture.on) return false;
+    if (e.type == SDL_KEYDOWN && e.key.keysym.sym == SDLK_ESCAPE) {
+      EndCapture();
+      return true;
+    }
+    const std::string in = controls::InputFromEvent(capture.dev, &e);
+    if (!in.empty()) {
+      std::vector<std::string> list = controls::Get(capture.dev, capture.id);
+      list.erase(std::remove(list.begin(), list.end(), in), list.end());
+      if (capture.slot >= 0 && capture.slot < (int)list.size()) list[capture.slot] = in;
+      else list.push_back(in);
+      controls::Set(capture.dev, capture.id, list);
+      settings::Save();
+      EndCapture();
+      return true;
+    }
+    // (other presses don't reach the menu while it waits)
+    return e.type == SDL_KEYDOWN || e.type == SDL_MOUSEBUTTONDOWN || e.type == SDL_CONTROLLERBUTTONDOWN ||
+           e.type == SDL_CONTROLLERAXISMOTION;
+  }
+
+  void ControlsTab() {
+    const float half = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) / 2;
+    for (int d = 0; d < 2; ++d) {
+      if (d) ImGui::SameLine();
+      const bool sel = ctl_dev == d;
+      if (sel) {
+        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.42f, 0.66f, 0.30f, 1.f));
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.50f, 0.74f, 0.36f, 1.f));
+        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1, 1, 1, 1));
+      }
+      if (ImGui::Button(d == 0 ? "Keyboard and mouse (Wii Remote and Nunchuk)" : "Controller (Classic Controller)", ImVec2(half, 0)))
+        ctl_dev = d;
+      if (sel) ImGui::PopStyleColor(3);
+    }
+    const auto dev = (controls::Device)ctl_dev;
+    Hint(dev == controls::Keyboard
+             ? "Used when no controller is connected. The mouse is the pointer. Select an input to change it, x to remove it, + to add one."
+             : "Used when a controller is connected; the sticks are the sticks. F1 on the keyboard also opens this menu.");
+    if (ImGui::Button("Back to the defaults")) {
+      controls::ResetToDefaults(dev);
+      settings::Save();
+    }
+    ImGui::BeginChild("##binds", ImVec2(0, 0), ImGuiChildFlags_Borders);
+    if (ImGui::BeginTable("binds", 2, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp)) {
+      ImGui::TableSetupColumn("Control", ImGuiTableColumnFlags_WidthStretch, 1.f);
+      ImGui::TableSetupColumn("Inputs", ImGuiTableColumnFlags_WidthStretch, 2.f);
+      ImGui::TableHeadersRow();
+      for (const controls::Control &c : controls::Controls(dev)) {
+        ImGui::PushID(c.id);
+        ImGui::TableNextRow();
+        ImGui::TableNextColumn();
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted(c.label);
+        ImGui::TableNextColumn();
+        const std::vector<std::string> list = controls::Get(dev, c.id);
+        const ImVec2 square(ImGui::GetFrameHeight(), ImGui::GetFrameHeight());  // (the x and + buttons)
+        for (int i = 0; i < (int)list.size(); ++i) {
+          ImGui::PushID(i);
+          if (i) ImGui::SameLine();
+          if (ImGui::Button(controls::DisplayName(dev, list[i]).c_str())) StartCapture(dev, c, i);
+          ImGui::SameLine(0, 2.f * g_scale);
+          // (red: it takes the input away)
+          ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.80f, 0.30f, 0.24f, 1.f));
+          ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.88f, 0.38f, 0.30f, 1.f));
+          ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.68f, 0.22f, 0.18f, 1.f));
+          ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1, 1, 1, 1));
+          const bool remove = ImGui::Button("x", square);
+          ImGui::PopStyleColor(4);
+          if (remove) {
+            std::vector<std::string> l = list;
+            l.erase(l.begin() + i);
+            controls::Set(dev, c.id, l);
+            settings::Save();
+          }
+          ImGui::PopID();
+        }
+        if (list.size() < 4) {
+          if (!list.empty()) ImGui::SameLine();
+          // (green: it adds one)
+          ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.42f, 0.66f, 0.30f, 1.f));
+          ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.50f, 0.74f, 0.36f, 1.f));
+          ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.35f, 0.56f, 0.24f, 1.f));
+          ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1, 1, 1, 1));
+          const bool add = list.empty() ? ImGui::Button("+ (none)") : ImGui::Button("+", square);
+          ImGui::PopStyleColor(4);
+          if (add) StartCapture(dev, c, -1);
+        }
+        ImGui::PopID();
+      }
+      ImGui::EndTable();
+    }
+    ImGui::EndChild();
+    // waiting for the press
+    if (capture.on) {
+      const double left = 5.0 - (ImGui::GetTime() - capture.t0);
+      if (left <= 0) EndCapture();
+      ImGui::OpenPopup("Press");
+    }
+    ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+    if (ImGui::BeginPopupModal("Press", nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoTitleBar)) {
+      if (!capture.on) ImGui::CloseCurrentPopup();
+      ImGui::Text("%s", capture.label.c_str());
+      ImGui::TextUnformatted(capture.dev == controls::Keyboard ? "Press a key or a mouse button..." : "Press a button on the controller...");
+      Hint(("Esc: cancel   (" + std::to_string((int)std::ceil(std::max(0.0, 5.0 - (ImGui::GetTime() - capture.t0)))) + ")").c_str());
+      ImGui::EndPopup();
+    }
+  }
+
+  // one frame; returns 1 = play, -1 = quit, 0 = carry on
+  int Frame() {
+    if (pad_wait && !PadHeld()) {
+      pad_wait = false;
+      ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_NavEnableGamepad;
+    }
+    const ImGuiViewport *vp = ImGui::GetMainViewport();
+    // the backdrop: a soft sky over a meadow (in the game: the game, dimmed)
+    ImDrawList *bg = ImGui::GetBackgroundDrawList();
+    const ImVec2 a = vp->Pos, b(vp->Pos.x + vp->Size.x, vp->Pos.y + vp->Size.y);
+    const float horizon = a.y + vp->Size.y * 0.62f;
+    if (in_game) bg->AddRectFilled(a, b, IM_COL32(20, 16, 10, 140));
+    if (in_game) ImGui::SetNextWindowBgAlpha(1.f);  // (the game's own text would show through)
+    else bg->AddRectFilledMultiColor(a, ImVec2(b.x, horizon), IM_COL32(134, 196, 236, 255), IM_COL32(134, 196, 236, 255),
+                                IM_COL32(214, 236, 246, 255), IM_COL32(214, 236, 246, 255));
+    if (!in_game) bg->AddRectFilledMultiColor(ImVec2(a.x, horizon), b, IM_COL32(150, 200, 104, 255), IM_COL32(150, 200, 104, 255),
+                                IM_COL32(104, 160, 70, 255), IM_COL32(104, 160, 70, 255));
+
+    const float width = std::min(vp->Size.x - 40.f * g_scale, 980.f * g_scale);
+    const float height = std::min(vp->Size.y - 40.f * g_scale, 720.f * g_scale);
+    ImGui::SetNextWindowPos(vp->GetCenter(), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+    ImGui::SetNextWindowSize(ImVec2(width, height), ImGuiCond_Always);
+    ImGui::Begin("##start", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
+    if (g_title_font) ImGui::PushFont(g_title_font);
+    ImGui::TextUnformatted("Harvest Moon: Animal Parade");
+    if (g_title_font) ImGui::PopFont();
+    Hint(in_game ? "Paused" : "Native port");
+    ImGui::Spacing();
+
+    // the tabs (L1 / R1 or Ctrl+Tab on a keyboard switch them)
+    static const char *const start_tabs[] = {"Game", "Graphics", "Mods", "Controls"};
+    static const char *const game_tabs[] = {"General", "Graphics", "Mods", "Controls"};
+    const char *const *tabs = in_game ? game_tabs : start_tabs;
+    const int ntabs = 4;
+    if (!ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId) && !capture.on) {
+      if (ImGui::IsKeyPressed(ImGuiKey_GamepadL1)) tab = (tab + ntabs - 1) % ntabs;
+      if (ImGui::IsKeyPressed(ImGuiKey_GamepadR1)) tab = (tab + 1) % ntabs;
+    }
+    const float tw = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x * (ntabs - 1)) / ntabs;
+    for (int i = 0; i < ntabs; ++i) {
+      if (i) ImGui::SameLine();
+      const bool sel = i == tab;
+      if (sel) {
+        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.42f, 0.66f, 0.30f, 1.f));
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.50f, 0.74f, 0.36f, 1.f));
+        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1, 1, 1, 1));
+      }
+      if (ImGui::Button(tabs[i], ImVec2(tw, 0))) tab = i;
+      if (sel) ImGui::PopStyleColor(3);
+    }
+    ImGui::Separator();
+
+    const float footer = ImGui::GetFrameHeight() * 1.5f + ImGui::GetStyle().ItemSpacing.y * 3 + ImGui::GetTextLineHeightWithSpacing();
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0, 0, 0, 0));
+    ImGui::BeginChild("##page", ImVec2(0, -footer), ImGuiChildFlags_None);
+    ImGui::PopStyleColor();
+    if (tab == 0) in_game ? GeneralTab() : GameTab();
+    else if (tab == 1) GraphicsTab();
+    else if (tab == 2) ModsTab();
+    else ControlsTab();
+    ImGui::EndChild();
+
+    ImGui::Separator();
+    if (!status.empty()) ImGui::TextColored(ImVec4(0.75f, 0.25f, 0.15f, 1.f), "%s", status.c_str());
+    else Hint(in_game ? "A / Enter: choose    B / Esc: back to the game    L1 / R1: switch tabs"
+                      : "A / Enter: choose    B / Esc: back    L1 / R1: switch tabs");
+    int result = 0;
+    if (in_game) {
+      if (BigButton("Resume", true, -1)) close = true;
+      if (!ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId) && !ImGui::IsAnyItemActive() && !capture.on &&
+          (ImGui::IsKeyPressed(ImGuiKey_Escape, false) || ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false)))
+        close = true;  // (B / Esc: back to the game)
+      ImGui::End();
+      return 0;
+    }
+    ImGui::BeginDisabled(!game_problem.empty() || extract.state == Extractor::Running);
+    if (BigButton("Play", true, ImGui::GetContentRegionAvail().x * 0.7f)) result = 1;
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+    if (BigButton("Quit", false, -1)) result = -1;
+    ImGui::End();
+    return result;
+  }
+};
+
+void SavePicture(SDL_Window *window, const char *path) {
+  int w = 0, h = 0;
+  SDL_GL_GetDrawableSize(window, &w, &h);
+  std::vector<unsigned char> px((size_t)w * h * 3);
+  glPixelStorei(GL_PACK_ALIGNMENT, 1);
+  glReadPixels(0, 0, w, h, GL_RGB, GL_UNSIGNED_BYTE, px.data());
+  if (FILE *f = std::fopen(path, "wb")) {
+    std::fprintf(f, "P6\n%d %d\n255\n", w, h);
+    for (int y = h - 1; y >= 0; --y) std::fwrite(&px[(size_t)y * w * 3], 1, (size_t)w * 3, f);
+    std::fclose(f);
+  }
+}
+
+}  // namespace
+
+std::string FindGameDir(const std::string &d) {
+  std::error_code ec;
+  const fs::path p = Home(d);
+  if (!d.empty() && !fs::exists(p / "sys", ec) && fs::exists(p / "DATA" / "sys", ec)) return (p / "DATA").string();
+  return d.empty() ? d : p.string();
+}
+
+std::string CheckGameDir(const std::string &dir) {
+  std::error_code ec;
+  if (dir.empty()) return "Choose the folder with the game's files.";
+  const fs::path p = Home(dir);
+  if (!fs::is_directory(p, ec)) return "That folder doesn't exist.";
+  if (!fs::exists(p / "sys" / "boot.bin", ec) || !fs::exists(p / "sys" / "main.dol", ec))
+    return "No game here: the folder should hold sys (with boot.bin and main.dol) and files.";
+  if (!fs::is_directory(p / "files", ec)) return "The files folder is missing.";
+  char id[7] = {};
+  if (FILE *f = std::fopen((p / "sys" / "boot.bin").c_str(), "rb")) {
+    if (std::fread(id, 1, 6, f) != 6) id[0] = 0;
+    std::fclose(f);
+  }
+  if (std::strcmp(id, "RBIEE9") != 0)
+    return std::string("This is another game or version (") + (id[0] ? id : "unreadable") +
+           "): the port needs the USA disc of Animal Parade (RBIEE9).";
+  // The port is a translation of one exact main.dol: another one with the same ID (another
+  // revision, or a patched copy) would misbehave in ways that are hard to trace. NWII_ANYDOL=1
+  // skips the check. (Checked once per file state: the folder browser asks about many folders.)
+  if (!std::getenv("NWII_ANYDOL")) {
+    const fs::path dol = p / "sys" / "main.dol";
+    const uint64_t size = fs::file_size(dol, ec);
+    const auto time = fs::last_write_time(dol, ec).time_since_epoch().count();
+    static std::map<std::string, std::pair<long long, bool>> checked;  // path -> (time, matches)
+    auto it = checked.find(dol.string());
+    if (it == checked.end() || it->second.first != (long long)time) {
+      bool same = size == kDolSize;
+      if (same) {
+        const std::string data = ReadFile(dol);
+        same = data.size() == kDolSize && XXH64(data.data(), data.size(), 0) == kDolHash;
+      }
+      it = checked.insert_or_assign(dol.string(), std::make_pair((long long)time, same)).first;
+    }
+    if (!it->second.second)
+      return "This copy's main.dol is not the one the port was made from (another revision of the "
+             "game, or a modified copy). The port needs an unmodified USA disc (RBIEE9).";
+  }
+  return "";
+}
+
+bool WantStartScreen() {
+  if (const char *e = std::getenv("NWII_START")) return std::atoi(e) != 0;
+  if (std::getenv("NWII_INPUT_REPLAY") || std::getenv("NWII_HEADLESS")) return false;
+  if (const char *v = std::getenv("SDL_VIDEODRIVER"); v && !std::strcmp(v, "offscreen")) return false;
+  return !settings::Get().skip_start_screen;
+}
+
+bool StartScreen(SDL_Window *window) {
+  IMGUI_CHECKVERSION();
+  ImGui::CreateContext();
+  ImGuiIO &io = ImGui::GetIO();
+  io.IniFilename = nullptr;
+  io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard | ImGuiConfigFlags_NavEnableGamepad;
+  SetUpStyle(window);
+  ImGui_ImplSDL2_InitForOpenGL(window, SDL_GL_GetCurrentContext());
+  ImGui_ImplOpenGL3_Init("#version 150");
+
+  Screen s{window};
+  s.SetGameDir(Config::get().game_dir);
+  s.mods = ListMods();
+  const char *shot = std::getenv("NWII_UISHOT");
+  const bool play_after = std::getenv("NWII_UIPLAY") != nullptr;  // (tests: then Play)
+  if (const char *t = std::getenv("NWII_UITAB")) s.tab = std::clamp(std::atoi(t), 0, 3);
+  if (const char *x = std::getenv("NWII_UIEXTRACT"); x && !s.wit.empty()) s.extract.Start(s.wit, x);  // (tests)
+  int result = 0, frames = 0;
+  bool shot_taken = false;
+  while (!result) {
+    SDL_Event e;
+    while (SDL_PollEvent(&e)) {
+      if (!s.OnEvent(e)) ImGui_ImplSDL2_ProcessEvent(&e);
+      if (e.type == SDL_QUIT) result = -1;
+      if (e.type == SDL_KEYDOWN && e.key.keysym.sym == SDLK_F11) {
+        Config::get().fullscreen = !Config::get().fullscreen;
+        ApplyWindowShape(window, false);
+      }
+    }
+    ImGui_ImplOpenGL3_NewFrame();
+    ImGui_ImplSDL2_NewFrame();
+    ImGui::NewFrame();
+    const bool settled = s.extract.state != Extractor::Running;  // (as drawn this frame)
+    if (const int r = s.Frame()) result = r;
+    ImGui::Render();
+    int dw = 0, dh = 0;
+    SDL_GL_GetDrawableSize(window, &dw, &dh);
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glViewport(0, 0, dw, dh);
+    glClearColor(0.53f, 0.77f, 0.93f, 1.f);
+    glClear(GL_COLOR_BUFFER_BIT);
+    ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
+    ++frames;
+    if (shot && frames >= 8 && settled && !shot_taken) {
+      shot_taken = true;
+      SavePicture(window, shot);
+      result = play_after ? 1 : -1;
+    } else if (play_after && frames >= 8 && s.game_problem.empty() && s.extract.state != Extractor::Running) {
+      result = 1;
+    }
+    SDL_GL_SwapWindow(window);
+  }
+  ImGui_ImplOpenGL3_Shutdown();
+  ImGui_ImplSDL2_Shutdown();
+  ImGui::DestroyContext();
+  if (result > 0) {
+    Config::get().game_dir = s.game_dir;
+    settings::Save();
+    std::cout << "[Start] playing from " << s.game_dir << std::endl;
+  }
+  return result > 0;
+}
+
+// ---- the in-game menu
+namespace {
+
+std::atomic<bool> g_open{false}, g_paused{false};
+std::mutex g_events_mu;
+std::vector<SDL_Event> g_events;  // from the main thread, for the presenting thread's menu
+std::vector<std::string> g_args;
+std::unique_ptr<Screen> g_menu;   // (and its ImGui context, made on the presenting thread)
+int g_built_w = 0, g_built_h = 0;  // the window size its fonts were made for
+
+void Restart() {
+  std::vector<char *> av;
+  for (std::string &a : g_args) av.push_back(a.data());
+  av.push_back(nullptr);
+  std::cout << "[Menu] restarting" << std::endl;
+  std::fflush(nullptr);
+  execv("/proc/self/exe", av.data());
+  std::cerr << "[Menu] restart failed: " << std::strerror(errno) << std::endl;
+}
+
+// a key, mouse button or controller button still held (the one that closed the menu, say)
+bool AnythingHeld() {
+  int n = 0;
+  const Uint8 *k = SDL_GetKeyboardState(&n);
+  for (int i = 0; i < n; ++i)
+    if (k[i]) return true;
+  if (SDL_GetMouseState(nullptr, nullptr)) return true;
+  if (PadHeld()) return true;
+  return false;
+}
+
+}  // namespace
+
+void SetCommandLine(int argc, char **argv) { g_args.assign(argv, argv + argc); }
+
+void MarkStarted() {
+  const Config &c = Config::get();
+  g_started = {c.internal_resolution, c.frame_interpolation, c.widescreen, settings::Get().textures_on, c.smoothing_renderer,
+               settings::Get().msaa};
+}
+
+bool OverlayEvent(const SDL_Event &e) {
+  const bool toggle = (e.type == SDL_KEYDOWN && e.key.keysym.sym == SDLK_F1 && !e.key.repeat) ||
+                      (e.type == SDL_CONTROLLERBUTTONDOWN && controls::ControllerButtonIs("menu", e.cbutton.button));
+  if (toggle && !g_capturing) {
+    g_open = !g_open;
+    std::cout << (g_open ? "[Menu] open" : "[Menu] closed") << std::endl;
+    return true;
+  }
+  // (while closed only releases go on, so the menu doesn't think a key is still down next time)
+  const bool release = e.type == SDL_KEYUP || e.type == SDL_MOUSEBUTTONUP || e.type == SDL_CONTROLLERBUTTONUP ||
+                       e.type == SDL_CONTROLLERDEVICEADDED || e.type == SDL_CONTROLLERDEVICEREMOVED || e.type == SDL_WINDOWEVENT;
+  if (g_open || release) {
+    std::lock_guard<std::mutex> l(g_events_mu);
+    g_events.push_back(e);
+  }
+  return false;
+}
+
+bool OverlayOpen() { return g_open; }
+bool OverlayPaused() { return g_paused; }
+
+void OverlayDraw(SDL_Window *window) {
+  if (!g_open && !g_menu) return;
+  if (!g_menu) {
+    IMGUI_CHECKVERSION();
+    ImGui::CreateContext();
+    ImGuiIO &io = ImGui::GetIO();
+    io.IniFilename = nullptr;
+    io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard | ImGuiConfigFlags_NavEnableGamepad;
+    SetUpStyle(window);
+    SDL_GL_GetDrawableSize(window, &g_built_w, &g_built_h);
+    ImGui_ImplSDL2_InitForOpenGL(window, SDL_GL_GetCurrentContext());
+    ImGui_ImplOpenGL3_Init("#version 150");
+    g_menu = std::make_unique<Screen>();
+    g_menu->window = window, g_menu->in_game = true;
+  }
+  std::vector<SDL_Event> events;
+  {
+    std::lock_guard<std::mutex> l(g_events_mu);
+    events.swap(g_events);
+  }
+  for (SDL_Event &e : events)
+    if (!g_menu->OnEvent(e)) ImGui_ImplSDL2_ProcessEvent(&e);
+  static bool was_open = false;
+  if (!g_open) {
+    was_open = false;
+    return;
+  }
+  if (!was_open) g_menu->mods = ListMods(), was_open = true;
+  // a window much bigger or smaller (fullscreen): fonts and spacing for its size
+  int dw = 0, dh = 0;
+  SDL_GL_GetDrawableSize(window, &dw, &dh);
+  if (std::abs(dh - g_built_h) * 8 > g_built_h || std::abs(dw - g_built_w) * 8 > g_built_w) {
+    SetUpStyle(window);
+    ImGui_ImplOpenGL3_DestroyFontsTexture();
+    ImGui_ImplOpenGL3_CreateFontsTexture();
+    g_built_w = dw, g_built_h = dh;
+  }
+  ImGui_ImplOpenGL3_NewFrame();
+  ImGui_ImplSDL2_NewFrame();
+  ImGui::NewFrame();
+  g_menu->Frame();
+  if (g_menu->close) {
+    g_menu->close = false;
+    g_open = false;
+    std::cout << "[Menu] closed" << std::endl;
+  }
+  ImGui::Render();
+  glBindFramebuffer(GL_FRAMEBUFFER, 0);
+  glViewport(0, 0, dw, dh);
+  ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
+  // NWII_MENUSHOT=<file.ppm>: a picture of the window with the menu (tests; NWII_UITAB=<n>: that tab)
+  static const char *shot = std::getenv("NWII_MENUSHOT");
+  static int frames = 0;
+  if (shot && ++frames == 1)
+    if (const char *t = std::getenv("NWII_UITAB")) g_menu->tab = std::clamp(std::atoi(t), 0, 3);
+  if (shot && frames == 20) SavePicture(window, shot);
+}
+
+double OverlayHold(bool (*running)(void *), void *arg) {
+  if (!g_open) return 0;
+  const auto t0 = std::chrono::steady_clock::now();
+  g_paused = true;
+  auto closed = t0;
+  bool was_open = true;
+  while (running(arg)) {
+    const auto now = std::chrono::steady_clock::now();
+    if (g_open) {
+      was_open = true;
+    } else {
+      if (was_open) closed = now, was_open = false;
+      // back to the game once what closed the menu is let go (at most 2 s)
+      if (!AnythingHeld() || now - closed > std::chrono::seconds(2)) break;
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  }
+  g_paused = false;
+  return std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+}
+
+}  // namespace nwii::runtime::ui
+

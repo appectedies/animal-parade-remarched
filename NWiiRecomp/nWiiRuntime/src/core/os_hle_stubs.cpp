@@ -3,6 +3,7 @@
 #include "runtime/hw/hw.h"
 #include "runtime/hw/mmio_dispatcher.h"
 #include <chrono>
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <iostream>
@@ -79,6 +80,80 @@ void note_null_call(uint32_t site, uint32_t lr) {
 
 void trace_call(uint32_t func_addr, CPUContext &ctx) {
   if (!g_trace_only.empty() && !g_trace_only.count(func_addr)) return;
+  // NWII_TRACE_NONFINITE=1: only report calls whose f1 argument is inf/NaN,
+  // with the float registers a caller typically builds it from.
+  static const bool nonfinite = std::getenv("NWII_TRACE_NONFINITE") != nullptr;
+  if (nonfinite) {
+    if (std::isfinite(ctx.fpr[1])) return;
+    static int n = 0;
+    if (n++ > 20) return;
+    std::cout << "[NONFINITE] 0x" << std::hex << func_addr << " lr=0x" << ctx.lr
+              << std::dec << " f1=" << ctx.fpr[1];
+    for (int r = 20; r < 32; r++) std::cout << " f" << r << "=" << ctx.fpr[r];
+    std::cout << " r25=0x" << std::hex << ctx.gpr[25] << " r31=0x" << ctx.gpr[31]
+              << std::dec << "\n";
+    return;
+  }
+  // NWII_TRACE_MTX44=1: r3 is a 4x4 matrix (GXSetProjection); print its scale/offset terms.
+  static const bool mtx44 = std::getenv("NWII_TRACE_MTX44") != nullptr;
+  if (mtx44) {
+    float m[8];
+    for (int i = 0; i < 8; ++i) m[i] = ctx.mmu.read_f32(ctx.gpr[3] + 4 * i);
+    std::cout << "[PROJ] lr=0x" << std::hex << ctx.lr << std::dec << " type=" << ctx.gpr[4]
+              << " sx=" << m[0] << " tx=" << m[3] << " sy=" << m[5] << " ty=" << m[7] << "\n";
+    return;
+  }
+  // NWII_TRACE_STACK=1: r3 is a 3x4 matrix (GXLoadPosMtxImm); print its translation and the
+  // caller chain from the stack's back chain.
+  static const bool stack = std::getenv("NWII_TRACE_STACK") != nullptr;
+  if (stack) {
+    // each distinct chain is printed once (with the first matrix that used it)
+    static std::set<std::string> seen;
+    std::string key;
+    char buf[16];
+    std::snprintf(buf, sizeof buf, "%x", ctx.lr); key = buf;
+    uint32_t sp = ctx.gpr[1];
+    for (int i = 0; i < 14 && sp >= 0x80000000u && sp < 0x81800000u; ++i) {
+      sp = ctx.mmu.read32(sp);
+      if (sp < 0x80000000u || sp >= 0x81800000u) break;
+      std::snprintf(buf, sizeof buf, " %x", ctx.mmu.read32(sp + 4)); key += buf;
+    }
+    if (!seen.insert(key).second) return;
+    std::cout << "[STK] tx=" << ctx.mmu.read_f32(ctx.gpr[3] + 12) << " ty="
+              << ctx.mmu.read_f32(ctx.gpr[3] + 28) << " sx=" << ctx.mmu.read_f32(ctx.gpr[3])
+              << " " << key << "\n";
+    return;
+  }
+  // NWII_TRACE_TEXADDR=<hex>: with NWII_TRACE_ONLY=<GXLoadTexObj>, only report loads of the
+  // texture whose image is at that physical address, with the caller chain and the callers'
+  // saved r31 (usually their object), each distinct combination once.
+  static const uint32_t texaddr = [] {
+    const char *e = std::getenv("NWII_TRACE_TEXADDR");
+    return e ? (uint32_t)std::strtoul(e, nullptr, 16) : 0u;
+  }();
+  if (texaddr) {
+    const uint32_t img = (ctx.mmu.read32(ctx.gpr[3] + 0xC) & 0x1FFFFF) << 5;
+    if (texaddr == 1) {  // =1: list each distinct image address once
+      static std::set<uint32_t> imgs;
+      if (imgs.insert(img).second) std::printf("[TEXIMG] %08X w3=%08X\n", img, ctx.mmu.read32(ctx.gpr[3] + 0xC));
+      return;
+    }
+    if (img != (texaddr & 0x3FFFFFE0)) return;
+    static std::set<std::string> seen;
+    std::string key;
+    char buf[40];
+    std::snprintf(buf, sizeof buf, "lr=%x r31=%x r30=%x |", ctx.lr, ctx.gpr[31], ctx.gpr[30]);
+    key = buf;
+    uint32_t sp = ctx.gpr[1];
+    for (int i = 0; i < 14 && sp >= 0x80000000u && sp < 0x81800000u; ++i) {
+      sp = ctx.mmu.read32(sp);
+      if (sp < 0x80000000u || sp >= 0x81800000u) break;
+      std::snprintf(buf, sizeof buf, " %x", ctx.mmu.read32(sp + 4)); key += buf;
+    }
+    if (!seen.insert(key).second) return;
+    std::cout << "[TEXCALL] " << key << "\n";
+    return;
+  }
   std::cout << "[CALL] 0x" << std::hex << func_addr << " lr=0x" << ctx.lr
             << " r3=0x" << ctx.gpr[3] << " r4=0x" << ctx.gpr[4] << " r5=0x"
             << ctx.gpr[5] << " r6=0x" << ctx.gpr[6] << " r7=0x" << ctx.gpr[7]

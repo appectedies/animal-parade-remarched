@@ -1,3 +1,5 @@
+#include <atomic>
+#include <chrono>
 #include "runtime/platform/platform.h"
 #include "runtime/config.h"
 #include "runtime/cpu_context.h"
@@ -626,6 +628,17 @@ bool handle_syscall(CPUContext &ctx) {
   uint32_t syscall_id = ctx.gpr[0];
   uint32_t old_pc = ctx.pc; 
 
+  // A retail game's OS installs its own system call handler at 0x80000C00 (__OSSystemCallVector:
+  // mfspr r9,HID0 ... rfi), which only syncs the caches; there `sc` never means "call IOS", and r0 is
+  // whatever the caller left in it. Animal Parade hit `sc` with r0 = 0x6C, which ran IOS_IoctlvAsync
+  // with garbage arguments (local patch).
+  if (ctx.mmu.read32(0x80000C00) == 0x7D30FAA6) {
+    if (process_pending_callbacks(ctx))
+      return true;
+    ctx.pc = old_pc;
+    return false;
+  }
+
   switch (syscall_id) {
   case 0x61:
     IOS_Open(ctx);
@@ -687,6 +700,17 @@ namespace nwii::runtime {
 bool g_ipc_reply_pending = false;
 
 int g_ipc_interrupt_delay = 0;
+uint64_t g_ipc_reply_due_tb = 0;
+uint64_t g_ipc_reply_due_inst = 0;  // guest instruction count before which it may not arrive  // timebase before which a file reply may not arrive
+// a video retrace is due and not yet delivered (see the VI block below)
+static std::atomic<bool> s_vi_owed{false};
+// Retraces locked to the display (core/main.cpp): when the monitor refreshes at a multiple of
+// 60 Hz, the window loop raises one retrace every N refreshes and the 59.94 Hz clock stops.
+// The game's frames then keep one place among the refreshes; drifting against them, a finished
+// frame landed on either side of a refresh boundary and some reached the screen one refresh
+// (8 ms) late (frame times 41/25 ms in town, seen as jitter). NWII_NOVSYNCLOCK=1 turns it off.
+std::atomic<bool> g_vi_host_locked{false};
+void vi_host_tick() { s_vi_owed = true; }
 
 
 static constexpr uint32_t CALLBACK_STACK_TOP_DEFAULT = 0x816F0000;
@@ -702,8 +726,10 @@ void hle_drive_thread_queue(CPUContext& ctx) {
 
 
 
+static uint32_t g_fpu_live = 0; // context whose values are in the float registers
 static void hle_save_context_to_guest(CPUContext &ctx, uint32_t c) {
-  if (std::getenv("NWII_SAMPLE")) {
+  if (!g_fpu_live) g_fpu_live = c; // first interrupt: these floats are c's
+  if (NWII_ENV_FLAG("NWII_SAMPLE")) {
       static int n = 0;
       if (n++ < 40)
           std::cout << "[CtxSave] #" << n << " ctx=0x" << std::hex << c
@@ -745,7 +771,56 @@ static void hle_save_context_to_guest(CPUContext &ctx, uint32_t c) {
 }
 
 
-static bool hle_load_context_from_guest(CPUContext &ctx) {
+// The Wii OS switches FPU state lazily: a thread switch leaves MSR[FP] clear,
+// and the first float instruction traps (FP unavailable); the handler saves the
+// registers into the previous owner's OSContext and loads the new thread's.
+// Recompiled code never raises that trap, so float registers leaked between
+// threads: one thread's callee-saved f25 came back holding another thread's
+// value (NW4R's sin then spun forever on a 2^44 angle).
+// The runtime tracks whose values are live in the float registers itself and
+// does the handler's work whenever a different context resumes: save the live
+// registers into their owner's context (state bit 0x1 = FP saved at +0x1A2),
+// load the resuming context's if it has saved ones. NWII_NOLAZYFPU=1 disables.
+
+static void fpu_save_to(CPUContext &ctx, uint32_t c) {
+  for (int i = 0; i < 32; i++) {
+    uint64_t d;
+    std::memcpy(&d, &ctx.fpr[i], 8);
+    ctx.mmu.write64(c + 0x90 + i * 8, d);
+    std::memcpy(&d, &ctx.ps1[i], 8);
+    ctx.mmu.write64(c + 0x1C8 + i * 8, d);
+  }
+  ctx.mmu.write32(c + 0x194, ctx.fpscr);
+}
+
+static void fpu_load_from(CPUContext &ctx, uint32_t c) {
+  for (int i = 0; i < 32; i++) {
+    uint64_t d = ctx.mmu.read64(c + 0x90 + i * 8);
+    std::memcpy(&ctx.fpr[i], &d, 8);
+    d = ctx.mmu.read64(c + 0x1C8 + i * 8);
+    std::memcpy(&ctx.ps1[i], &d, 8);
+  }
+  ctx.fpscr = ctx.mmu.read32(c + 0x194);
+}
+
+void fpu_lazy_switch(CPUContext &ctx) {
+  static const bool off = std::getenv("NWII_NOLAZYFPU") != nullptr;
+  if (off) return;
+  const uint32_t cur = ctx.mmu.read32(0x800000D4);
+  if (cur && cur != g_fpu_live) {
+    if (g_fpu_live) {
+      fpu_save_to(ctx, g_fpu_live);
+      ctx.mmu.write16(g_fpu_live + 0x1A2, ctx.mmu.read16(g_fpu_live + 0x1A2) | 0x0001);
+    }
+    if (ctx.mmu.read16(cur + 0x1A2) & 0x0001)
+      fpu_load_from(ctx, cur);
+    g_fpu_live = cur;
+    ctx.mmu.write32(0x800000D8, cur);
+  }
+  ctx.msr |= 0x2000;
+}
+
+static bool hle_load_context_from_guest(CPUContext &ctx, uint32_t saved = 0) {
   uint32_t c = ctx.mmu.read32(0x800000D4);
   if (c == 0)
     return false;
@@ -762,17 +837,19 @@ static bool hle_load_context_from_guest(CPUContext &ctx) {
   ctx.lr = ctx.mmu.read32(c + 0x84);
   ctx.ctr = ctx.mmu.read32(c + 0x88);
   ctx.xer = ctx.mmu.read32(c + 0x8C);
-  for (int i = 0; i < 32; i++) {
-    uint64_t d = ctx.mmu.read64(c + 0x90 + i * 8);
-    std::memcpy(&ctx.fpr[i], &d, 8);
+  // Floats: the registers saved at interrupt entry belong to the interrupted
+  // context. Put them back (undoing any float use in the handler); if the
+  // handler switched threads, fpu_lazy_switch below hands them over.
+  {
+    const uint32_t f = (saved && saved != c) ? saved : c;
+    static const bool off = std::getenv("NWII_NOLAZYFPU") != nullptr;
+    if (off || f == c || saved) {
+      fpu_load_from(ctx, off ? c : f);
+      if (!off) g_fpu_live = f;
+    }
   }
-  ctx.fpscr = ctx.mmu.read32(c + 0x194);
   for (int i = 0; i < 8; i++)
     ctx.gqr[i] = ctx.mmu.read32(c + 0x1A4 + i * 4);
-  for (int i = 0; i < 32; i++) {
-    uint64_t d = ctx.mmu.read64(c + 0x1C8 + i * 8);
-    std::memcpy(&ctx.ps1[i], &d, 8);
-  }
   ctx.pc = ctx.mmu.read32(c + 0x198);  
   ctx.msr = ctx.mmu.read32(c + 0x19C); 
 
@@ -780,15 +857,117 @@ static bool hle_load_context_from_guest(CPUContext &ctx) {
 
   
   ctx.mmu.write16(c + 0x1A2, ctx.mmu.read16(c + 0x1A2) & ~0x0002);
+  fpu_lazy_switch(ctx);
   return true;
 }
 
 int g_trace_after_dec = 0;
 
+void GX_WGPIPE_Publish();  // hle/gx.cpp
+
+static uint32_t s_timer_polls = 0;  // (see check_timers below)
+}  // namespace nwii::runtime
+namespace nwii::runtime::hw { extern int g_di_interrupt_delay; }
+namespace nwii::runtime {
+
+// The guest OS's idle loop ([hle] idle_loop: the address of its back-edge, e.g. 8025ACE8): no
+// thread is ready and the game waits for an interrupt, most often the next retrace. Its polls
+// check the clocks every time, and the time spent there is counted for nwii_idle_ns() (the game's
+// spare time per frame: hle/ap_gameinterp.cpp's automatic smoothing).
+// By default it spins, as the translated loop always did. [hle] idle_sleep = true (or
+// NWII_IDLESLEEP=1) sleeps ~0.15 ms per poll instead, saving a core - but a sleep can overrun by
+// milliseconds on some machines (a core waking from a power-saving state), and a scheduled event
+// serviced more than a period late fires once for all the missed periods: the audio DMA (every
+// ~3 ms) then lost blocks and movie sound played slow and crackly on a desktop PC and on a Steam Deck.
+// So sleeping stays off until it can be made safe. NWII_IDLESLEEP_US=<n>, NWII_IDLENOMARGIN=1 and
+// NWII_IDLELOG=1 are for testing it.
+extern "C" uint32_t g_nwii_idle_loop;  // core/config.cpp
+extern "C" bool g_nwii_idle_sleep;     // core/config.cpp
+static std::atomic<uint64_t> s_idle_ns{0};
+extern "C" uint64_t nwii_idle_ns() { return s_idle_ns.load(std::memory_order_relaxed); }
+// other waits of the game thread that aren't work either (hle/gx.cpp: for the renderer)
+extern "C" void nwii_idle_add(uint64_t ns) { s_idle_ns.fetch_add(ns, std::memory_order_relaxed); }
+extern "C" bool nwii_idle_known() { return g_nwii_idle_loop != 0; }
+static bool IdlePoll(CPUContext &ctx) {
+  if (!g_nwii_idle_loop || ctx.pc != g_nwii_idle_loop) return false;
+  static const bool sleep_on = [] {
+    if (const char *e = std::getenv("NWII_IDLESLEEP")) return std::atoi(e) != 0;
+    return g_nwii_idle_sleep && !std::getenv("NWII_IDLESPIN");
+  }();
+  static const bool nomargin = std::getenv("NWII_IDLENOMARGIN") != nullptr;
+  static const int ask_us = [] { const char *e = std::getenv("NWII_IDLESLEEP_US"); return e ? std::max(1, std::atoi(e)) : 150; }();
+  static double longest_us = 300;  // longest recent sleep, slowly forgotten
+  // idle time: the gaps between this loop's polls (a longer gap means the game worked in between)
+  static auto last = std::chrono::steady_clock::now();
+  const auto now = std::chrono::steady_clock::now();
+  const uint64_t gap = (uint64_t)std::chrono::duration_cast<std::chrono::nanoseconds>(now - last).count();
+  last = now;
+  if (gap < (sleep_on ? (uint64_t)(longest_us * 2000) : 50000ull)) s_idle_ns.fetch_add(gap, std::memory_order_relaxed);
+  if (!sleep_on || s_vi_owed.load(std::memory_order_relaxed) || ctx.vblank_pending || g_ipc_interrupt_delay > 0 ||
+      nwii::runtime::hw::g_di_interrupt_delay > 0 || (nwii::runtime::hw::pi_intsr & nwii::runtime::hw::pi_intmr) ||
+      ctx.pending_cb_count.load(std::memory_order_relaxed) > 0)
+    return true;
+  if (!nomargin) {
+    const uint64_t tb = ctx.read_timebase(), due = nwii::runtime::EventScheduler::get().next_due();
+    const double until_us = due > tb ? (double)(due - tb) * 1e6 / (double)ctx.tb_freq : 0.0;
+    if (until_us < longest_us + 250) return true;  // (too close: spin to it)
+  }
+  const auto t0 = std::chrono::steady_clock::now();
+  std::this_thread::sleep_for(std::chrono::microseconds(ask_us));
+  const uint64_t ns = (uint64_t)std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - t0).count();
+  longest_us = std::max(ns / 1e3, longest_us * 0.999);
+  static const bool log = std::getenv("NWII_IDLELOG") != nullptr;
+  if (log) {  // NWII_IDLELOG=1: how long the sleeps really take
+    static uint64_t n = 0, sum = 0, worst = 0;
+    ++n, sum += ns, worst = std::max(worst, ns);
+    if (n == 20000) std::printf("[IDLE] sleeps: mean %.0f us, worst %.0f us; margin %.0f us\n", sum / 1e3 / n, worst / 1e3, longest_us + 250), n = sum = worst = 0;
+  }
+  return true;
+}
+
 bool process_pending_callbacks(CPUContext &ctx) {
+  const bool idle = IdlePoll(ctx);
+  // Fast path: this runs on every dispatch (millions of times a second). With nothing pending
+  // and no timer check due, everything below falls through to "return false"; checking that up
+  // front skips its debug checks and a 64-bit division (~6% of the game thread in Harmonica Town).
+  // Any debug variable read below turns it off.
+  static const bool debug_env = std::getenv("NWII_CANARY") || std::getenv("NWII_SAMPLE") ||
+                                std::getenv("NWII_LOOPTRACE") || std::getenv("NWII_IPCTRACE") ||
+                                std::getenv("NWII_RESCHED") || std::getenv("NWII_NOPOLLFAST");
+  if (!debug_env && !idle && ((s_timer_polls + 1) & 7) != 0 && ctx.pc != 0xFFFFFFFC && ctx.pc != 0 &&
+      g_trace_after_dec <= 0 && g_ipc_interrupt_delay <= 0 && nwii::runtime::hw::g_di_interrupt_delay <= 0 &&
+      !ctx.vblank_pending && !s_vi_owed.load(std::memory_order_relaxed) &&
+      (nwii::runtime::hw::pi_intsr & nwii::runtime::hw::pi_intmr) == 0 &&
+      ((ctx.msr & 0x8000) == 0 || ctx.pending_cb_count.load(std::memory_order_relaxed) == 0)) {
+    ++s_timer_polls;
+    return false;
+  }
+  // NWII_CANARY=<addr>: report the first time the 8 bytes there change
+  // (catches writes that bypass the MMU, like DMA or HLE copies).
+  {
+    static const uint32_t canary = [] {
+      const char *e = std::getenv("NWII_CANARY");
+      return e ? (uint32_t)std::strtoul(e, nullptr, 16) : 0u;
+    }();
+    static uint64_t first = 0;
+    static bool armed = false, fired = false;
+    static uint64_t n = 0;
+    if (canary && !fired && (++n & 1023) == 0) {
+      const uint64_t v = ctx.mmu.read64(canary);
+      if (!armed) { if (v) { first = v; armed = true; } }
+      else if (v != first) {
+        fired = true;
+        std::cout << "[CANARY] 0x" << std::hex << canary << " changed 0x" << first << " -> 0x" << v
+                  << " pc=0x" << ctx.pc << " lr=0x" << ctx.lr << std::dec << "\n";
+      }
+    }
+  }
 
   
-  if (std::getenv("NWII_SAMPLE")) {
+
+
+  
+  if (NWII_ENV_FLAG("NWII_SAMPLE")) {
       static uint32_t last_ee = 0, edges = 0;
       uint32_t ee = ctx.msr & 0x8000;
       if (ee && !last_ee && edges < 8)
@@ -849,7 +1028,7 @@ bool process_pending_callbacks(CPUContext &ctx) {
     }();
     if (ctx.ext_resched_pending && g_resched_addr) {
       ctx.ext_resched_pending = false;
-      if (std::getenv("NWII_SAMPLE")) {
+      if (NWII_ENV_FLAG("NWII_SAMPLE")) {
         static int n = 0;
         if (n++ < 12) {
           uint32_t cur = ctx.mmu.read32(0x800000E4);
@@ -864,16 +1043,23 @@ bool process_pending_callbacks(CPUContext &ctx) {
       return true;
     }
     ctx.ext_resched_pending = false;
+    const uint32_t interrupted_ctx = ctx.dispatch_saved_ctx;
     if (ctx.dispatch_saved_ctx) {
       uint32_t current_thread = ctx.mmu.read32(0x800000E4);
-      if (current_thread != 0 && current_thread != ctx.dispatch_saved_ctx) {
+      // A different current thread means the handler rescheduled -- but only
+      // if the interrupted context was that thread's own. AI/DSP callbacks run
+      // on a temporary context (__AIDHandler switches to one on its stack);
+      // resuming the thread there abandoned the callback mid-way and left its
+      // busy flag set, which stopped the AX audio frame loop.
+      if (current_thread != 0 && current_thread != ctx.dispatch_saved_ctx &&
+          ctx.dispatch_saved_is_thread) {
         ctx.mmu.write32(0x800000D4, current_thread);
       } else {
         ctx.mmu.write32(0x800000D4, ctx.dispatch_saved_ctx);
       }
       ctx.dispatch_saved_ctx = 0;
     }
-    if (hle_load_context_from_guest(ctx)) {
+    if (hle_load_context_from_guest(ctx, interrupted_ctx)) {
 
       
 
@@ -896,6 +1082,18 @@ bool process_pending_callbacks(CPUContext &ctx) {
                 << " intsr=0x" << nwii::runtime::hw::pi_intsr.load()
                 << " msr=0x" << ctx.msr
                 << " dec_h=0x" << ctx.mmu.read32(0x80003020) << "\n";
+      // float registers, for diagnosing a guest stuck in a numeric loop
+      std::cout << "  [FPR]" << std::dec;
+      for (int r = 0; r < 32; r++) std::cout << " f" << r << "=" << ctx.fpr[r];
+      // NWII_PEEKR2=<offset>: also show the 8 bytes at r2+offset (small-data constants)
+      if (const char *pk = std::getenv("NWII_PEEKR2")) {
+        const uint32_t a = ctx.gpr[2] + (int32_t)std::strtol(pk, nullptr, 0);
+        std::cout << "\n  [PEEK r2" << pk << "] @0x" << std::hex << a << " = 0x"
+                  << ctx.mmu.read32(a) << "_" << ctx.mmu.read32(a + 4) << std::dec;
+      }
+      std::cout << "\n  [GPR]" << std::hex;
+      for (int r = 0; r < 32; r++) std::cout << " r" << std::dec << r << "=0x" << std::hex << ctx.gpr[r];
+      std::cout << std::dec << "\n";
       {
           std::cout << "  [ExcTable]";
           for (int i = 0; i < 16; i++) {
@@ -926,22 +1124,21 @@ bool process_pending_callbacks(CPUContext &ctx) {
           std::cout << std::dec << "\n";
       };
       
-      {
-          static uint32_t peek_addr = 0, peek_words = 8;
-          static bool peek_parsed = false;
-          if (!peek_parsed) {
-              peek_parsed = true;
-              if (const char *env = std::getenv("NWII_PEEK")) {
-                  peek_addr = (uint32_t)std::strtoul(env, nullptr, 16);
-                  if (const char *c = std::strchr(env, ','))
-                      peek_words = (uint32_t)std::strtoul(c + 1, nullptr, 10);
+      // NWII_PEEK=addr,words[;addr,words...]
+      if (const char *env = std::getenv("NWII_PEEK")) {
+          for (const char *q = env; q && *q;) {
+              uint32_t peek_addr = (uint32_t)std::strtoul(q, nullptr, 16), peek_words = 8;
+              const char *semi = std::strchr(q, ';');
+              const char *c = std::strchr(q, ',');
+              if (c && (!semi || c < semi))
+                  peek_words = (uint32_t)std::strtoul(c + 1, nullptr, 10);
+              if (peek_addr) {
+                  std::cout << "  [Peek 0x" << std::hex << peek_addr << "]";
+                  for (uint32_t i = 0; i < peek_words && i < 32; i++)
+                      std::cout << " " << ctx.mmu.read32(peek_addr + i * 4);
+                  std::cout << std::dec << "\n";
               }
-          }
-          if (peek_addr) {
-              std::cout << "  [Peek 0x" << std::hex << peek_addr << "]";
-              for (uint32_t i = 0; i < peek_words; i++)
-                  std::cout << " " << ctx.mmu.read32(peek_addr + i * 4);
-              std::cout << std::dec << "\n";
+              q = semi ? semi + 1 : nullptr;
           }
       }
       uint32_t cur = ctx.mmu.read32(0x800000E4);
@@ -982,9 +1179,14 @@ bool process_pending_callbacks(CPUContext &ctx) {
 
   if (g_ipc_interrupt_delay > 0) {
       g_ipc_interrupt_delay--;
-      if (g_ipc_interrupt_delay == 0) {
+      // a file transfer's reply also waits for its transfer time (hw_ipc.cpp)
+      if (g_ipc_interrupt_delay == 0 && ((g_ipc_reply_due_tb && ctx.read_timebase() < g_ipc_reply_due_tb) ||
+                                         ctx.inst_count < g_ipc_reply_due_inst))
+          g_ipc_interrupt_delay = 1;
+      else if (g_ipc_interrupt_delay == 0) {
+          g_ipc_reply_due_tb = 0;
           nwii::runtime::hw::trigger_pi_interrupt(0x00004000);
-          if (std::getenv("NWII_SAMPLE"))
+          if (NWII_ENV_FLAG("NWII_SAMPLE"))
               std::cout << "[IPC] irq raised intmr=0x" << std::hex
                         << nwii::runtime::hw::pi_intmr << " msr=0x" << ctx.msr
                         << " pc=0x" << ctx.pc << std::dec << "\n";
@@ -1011,7 +1213,7 @@ bool process_pending_callbacks(CPUContext &ctx) {
   }
 
   if (ctx.in_callback) {
-    if (std::getenv("NWII_SAMPLE") && (nwii::runtime::hw::pi_intsr & 0x4000)) {
+    if (NWII_ENV_FLAG("NWII_SAMPLE") && (nwii::runtime::hw::pi_intsr & 0x4000)) {
         static uint64_t n = 0;
         if ((n++ % 100000) == 0)
             std::cout << "[IPC] irq pending but in_callback pc=0x" << std::hex
@@ -1039,27 +1241,38 @@ bool process_pending_callbacks(CPUContext &ctx) {
           vi_registered = true;
 
           
-          uint64_t vi_period = ctx.tb_freq / 60;
+          // NTSC field rate, 59.94 Hz (the movies are 29.97 fps: two fields each)
+          uint64_t vi_period = ctx.tb_freq * 1001 / 60000;
           if (vi_period == 0) vi_period = 500000;
           nwii::runtime::EventScheduler::get().schedule_recurring(
-              vi_period, [](CPUContext& c, uint64_t) {
-
-                  
-                  
-                  if ((nwii::runtime::hw::pi_intmr & 0x100) && !c.in_callback &&
-                      !(nwii::runtime::hw::pi_intsr & 0x100) &&
-                      (c.dispatch_saved_ctx == 0 || c.mmu.read32(0x800000E4) == 0)) {
-                      nwii::runtime::hw::vi_trigger_interrupt();
-                  }
-              });
+              vi_period, [](CPUContext&, uint64_t) { if (!g_vi_host_locked) s_vi_owed = true; });
       }
-      nwii::runtime::EventScheduler::get().advance(ctx, ctx.read_timebase());
+  }
+  // The clock-driven checks (retrace schedule, decrementer) run on every 8th
+  // poll: the poll runs on each dispatch, millions of times a second, and the
+  // clock reads were about a third of the game thread's time on the farm.
+  const bool check_timers = (++s_timer_polls & 7) == 0 || ctx.pc == 0 || idle;
+  {
+      if (check_timers) {
+          nwii::runtime::EventScheduler::get().advance(ctx, ctx.read_timebase());
+          GX_WGPIPE_Publish();  // staged FIFO bytes reach the renderer within a few microseconds
+      }
+      // Deliver a due retrace as soon as it can be taken. Ticks that arrived
+      // while another interrupt was being handled used to be dropped, and
+      // each one cost the game a field: frames ran at ~28.6 fps and the movie
+      // player skipped drawing frames it was late for (black frames).
+      if (s_vi_owed && (nwii::runtime::hw::pi_intmr & 0x100) && !ctx.in_callback &&
+          !(nwii::runtime::hw::pi_intsr & 0x100) &&
+          (ctx.dispatch_saved_ctx == 0 || ctx.mmu.read32(0x800000E4) == 0)) {
+          s_vi_owed = false;
+          nwii::runtime::hw::vi_trigger_interrupt();
+      }
   }
 
   
-  if (ctx.dec_expired() && (ctx.msr & 0x8000) && !ctx.in_callback) {
+  if (check_timers && ctx.dec_expired() && (ctx.msr & 0x8000) && !ctx.in_callback) {
       ctx.dec_irq_pending = false; 
-      if (std::getenv("NWII_SAMPLE")) {
+      if (NWII_ENV_FLAG("NWII_SAMPLE")) {
           static uint32_t df = 0;
           if (df++ < 12)
               std::cout << "[DECfire] #" << df << " pc=0x" << std::hex << ctx.pc
@@ -1082,9 +1295,15 @@ bool process_pending_callbacks(CPUContext &ctx) {
               dec_last_pc = ctx.pc;
           }
 
+          // Heuristic from another game: scan memory below r13 for anything
+          // shaped like an OSAlarm and force its fire time to now. On Animal
+          // Parade it overwrote small-data constants (the 2^52 int->float
+          // constant at 0x806B9F68, hanging NW4R's sin), so it is opt-in:
+          // NWII_DEC_FORCE=1.
+          static const bool dec_force = std::getenv("NWII_DEC_FORCE") != nullptr;
           if (dec_same_pc_count == 64) {
               dec_same_pc_count = 0;
-              if (ctx.gpr[13] != 0) {
+              if (dec_force && ctx.gpr[13] != 0) {
                   uint64_t now_tb = ctx.read_timebase();
                   uint32_t now_hi = (uint32_t)(now_tb >> 32);
                   uint32_t now_lo = (uint32_t)(now_tb & 0xFFFFFFFF);
@@ -1117,7 +1336,8 @@ bool process_pending_callbacks(CPUContext &ctx) {
       if ((dcount++ % 500) == 0) {
           uint32_t cur = ctx.mmu.read32(0x800000E4);
           uint32_t th = ctx.mmu.read32(0x800000DC);
-          std::cout << "[Sched] cur=0x" << std::hex << cur << std::dec << "\n";
+          std::cout << "[Sched] cur=0x" << std::hex << cur << " runq=0x"
+                    << (ctx.gpr[13] ? ctx.mmu.read32(ctx.gpr[13] - 0x6268) : 0) << std::dec << "\n";
           int guard = 0;
           while (th != 0 && guard++ < 24) {
               uint16_t state = ctx.mmu.read16(th + 0x2C8);
@@ -1125,14 +1345,15 @@ bool process_pending_callbacks(CPUContext &ctx) {
               uint32_t wq = ctx.mmu.read32(th + 0x2DC);
               uint32_t srr0 = ctx.mmu.read32(th + 0x198);
               std::cout << "  th=0x" << std::hex << th << (th==cur?"*":" ")
-                        << " state=" << std::dec << state << " prio=" << prio
+                        << " state=" << std::dec << state << " susp="
+                        << (int32_t)ctx.mmu.read32(th + 0x2CC) << " prio=" << prio
                         << " waitq=0x" << std::hex << wq << " srr0=0x" << srr0
                         << std::dec << "\n";
 
               
 
               if (wq >= 0x80000000u && wq < 0x81800000u &&
-                  std::getenv("NWII_SAMPLE")) {
+                  NWII_ENV_FLAG("NWII_SAMPLE")) {
                   std::cout << "    wq[-2..5]:" << std::hex;
                   for (int i = -2; i < 6; ++i)
                       std::cout << " " << ctx.mmu.read32(wq + i * 4);
@@ -1146,6 +1367,7 @@ bool process_pending_callbacks(CPUContext &ctx) {
       if (dec_handler != 0 && dec_handler != 0xFFFFFFFF && current_ctx != 0) {
           hle_save_context_to_guest(ctx, current_ctx);
           ctx.dispatch_saved_ctx = current_ctx;
+          ctx.dispatch_saved_is_thread = (current_ctx == ctx.mmu.read32(0x800000E4));
           ctx.srr0 = ctx.pc;
           ctx.srr1 = ctx.msr;
           ctx.msr &= ~0x8000;
@@ -1161,6 +1383,22 @@ bool process_pending_callbacks(CPUContext &ctx) {
   }
 
   uint32_t active_ints = nwii::runtime::hw::pi_intsr & nwii::runtime::hw::pi_intmr;
+  // NWII_IPCTRACE: follow a pending IPC interrupt through the dispatch checks
+  // (value = seconds after start to begin tracing)
+  static const char *ipc_trace_env = std::getenv("NWII_IPCTRACE");
+  static const double ipc_trace_from = ipc_trace_env ? std::atof(ipc_trace_env) : 0;
+  static const auto ipc_t0 = std::chrono::steady_clock::now();
+  if (ipc_trace_env && !nwii::runtime::hw::g_ipc_trace_on &&
+      std::chrono::duration<double>(std::chrono::steady_clock::now() - ipc_t0).count() > ipc_trace_from)
+      nwii::runtime::hw::g_ipc_trace_on = true;
+  if (nwii::runtime::hw::g_ipc_trace_on && (active_ints & 0x4000)) {
+      static int n = 0;
+      if (n++ < 4000)
+          std::cout << "[IPCTRACE] pending pc=0x" << std::hex << ctx.pc << " msr=0x" << ctx.msr
+                    << " inflight=0x" << ctx.dispatch_saved_ctx << " cur=0x"
+                    << ctx.mmu.read32(0x800000E4) << " d4=0x" << ctx.mmu.read32(0x800000D4)
+                    << std::dec << " incb=" << ctx.in_callback << "\n";
+  }
 
   
   if (active_ints != 0 && (ctx.msr & 0x8000)) {
@@ -1199,7 +1437,7 @@ bool process_pending_callbacks(CPUContext &ctx) {
 
       if (use_new_path && (handler_in_flight || (!idle && sched_disabled))) {
           
-          if (std::getenv("NWII_SAMPLE")) {
+          if (NWII_ENV_FLAG("NWII_SAMPLE")) {
               static uint64_t defer_count = 0;
               if ((++defer_count % 500000) == 0)
                   std::cout << "[HLE PI] int deferred: sched_disabled="
@@ -1266,7 +1504,7 @@ bool process_pending_callbacks(CPUContext &ctx) {
               ctx.lr = 0xFFFFFFFC;
               ctx.pc = s_dispatch_addr;
 
-              if (std::getenv("NWII_SAMPLE")) {
+              if (NWII_ENV_FLAG("NWII_SAMPLE")) {
                   static uint32_t dc = 0;
                   if ((dc++ % 1000) == 0)
                       std::cout << "[HLE PI] -> __OSDispatchInterrupt #" << std::dec
@@ -1299,7 +1537,7 @@ bool process_pending_callbacks(CPUContext &ctx) {
                   uint32_t handler = ctx.mmu.read32(0x80003040 + os_intr * 4);
 
                   if (handler != 0 && handler != 0xFFFFFFFF) {
-                      if (std::getenv("NWII_SAMPLE") && os_intr == 24) {
+                      if (NWII_ENV_FLAG("NWII_SAMPLE") && os_intr == 24) {
                           static int vn = 0;
                           if (vn++ < 5)
                               std::cout << "[VIdisp] #" << vn << " handler=0x"
@@ -1315,7 +1553,7 @@ bool process_pending_callbacks(CPUContext &ctx) {
                                     << ctx.gpr[1] << " pc=0x" << ctx.pc
                                     << std::dec << std::endl;
                       }
-                      if (std::getenv("NWII_SAMPLE")) {
+                      if (NWII_ENV_FLAG("NWII_SAMPLE")) {
                           static uint64_t census[32] = {0};
                           static uint64_t total = 0;
                           if (os_intr >= 0 && os_intr < 32) census[os_intr]++;
@@ -1331,7 +1569,7 @@ bool process_pending_callbacks(CPUContext &ctx) {
                       uint32_t current_ctx = ctx.mmu.read32(0x800000D4);
                       if (current_ctx == 0) {
                           
-                          if (std::getenv("NWII_SAMPLE")) {
+                          if (NWII_ENV_FLAG("NWII_SAMPLE")) {
                               static int n = 0;
                               if (n++ < 4)
                                   std::cout << "[HLE PI] int " << std::dec
@@ -1342,6 +1580,7 @@ bool process_pending_callbacks(CPUContext &ctx) {
                           nwii::runtime::hw::pi_intsr &= ~bit_to_clear;
                           hle_save_context_to_guest(ctx, current_ctx);
                           ctx.dispatch_saved_ctx = current_ctx;
+          ctx.dispatch_saved_is_thread = (current_ctx == ctx.mmu.read32(0x800000E4));
                           ctx.srr0 = ctx.pc;
                           ctx.srr1 = ctx.msr;
                           ctx.msr &= ~0x8000u; 
@@ -1427,6 +1666,7 @@ bool process_pending_callbacks(CPUContext &ctx) {
 
     hle_save_context_to_guest(ctx, current_ctx);
     ctx.dispatch_saved_ctx = current_ctx;
+          ctx.dispatch_saved_is_thread = (current_ctx == ctx.mmu.read32(0x800000E4));
 
     ctx.srr0 = ctx.pc;
     ctx.srr1 = ctx.msr;

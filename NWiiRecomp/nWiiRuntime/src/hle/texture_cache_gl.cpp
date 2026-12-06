@@ -1,4 +1,15 @@
+#include "runtime/gx/fifo_parser.h"
+#include <set>
+#include <cstring>
+#include <vector>
+#include <algorithm>
+#include <cstdio>
+#include <cstdlib>
 #include "runtime/texture_cache_gl.h"
+#include "runtime/hires_textures.h"
+#include "runtime/cpu_context.h"
+namespace nwii::runtime { extern MMU* g_mmu; }
+void nwii_forget_tex_mode(GLuint tex);  // gx/renderer_gl.cpp
 #include <iostream>
 #include <cstring>
 
@@ -9,7 +20,30 @@
 
 namespace nwii::runtime::hle {
 
+// Texel reads go through the batch's parse-time copy of the texture when there
+// is one (fifo_parser.h, FindTextureSnap), else live RAM.
+static const uint8_t* s_win_ptr = nullptr;
+static uint32_t s_win_addr = 0, s_win_len = 0;
+static inline uint8_t tr8(CPUContext& ctx, uint32_t a) {
+    const uint32_t o = a - s_win_addr;
+    return o < s_win_len ? s_win_ptr[o] : ctx.mmu.read8(a);
+}
+static inline uint16_t tr16(CPUContext& ctx, uint32_t a) {
+    const uint32_t o = a - s_win_addr;
+    return o + 1 < s_win_len ? (uint16_t)(s_win_ptr[o] << 8 | s_win_ptr[o + 1]) : ctx.mmu.read16(a);
+}
+static inline uint32_t tr32(CPUContext& ctx, uint32_t a) {
+    const uint32_t o = a - s_win_addr;
+    return o + 3 < s_win_len ? (uint32_t)s_win_ptr[o] << 24 | s_win_ptr[o + 1] << 16 |
+                                   s_win_ptr[o + 2] << 8 | s_win_ptr[o + 3]
+                             : ctx.mmu.read32(a);
+}
+
 using gx::g_state;
+
+// Counts texture creations and deletions here, so the renderer knows its record of which
+// texture each unit holds may be stale (renderer_gl.cpp GlsBindTex).
+uint64_t nwii_tex_objects_gen = 0;
 
 TextureCache& TextureCache::get() {
     static TextureCache instance;
@@ -18,20 +52,53 @@ TextureCache& TextureCache::get() {
 
 void TextureCache::clear() {
     for (auto& pair : cache) {
-        glDeleteTextures(1, &pair.second);
+        ++nwii_tex_objects_gen, glDeleteTextures(1, &pair.second.tex);
     }
     cache.clear();
+    last_use.clear();
     // efb_textures deliberately survive: their GL objects are owned by the
     // renderer's copy path and re-filled every EFB copy.
 }
 
-void TextureCache::register_efb_texture(uint32_t addr, GLuint tex) {
-    efb_textures[addr & 0x01FFFFFF] = tex;
+void TextureCache::begin_batch() {
+    ++batch_gen;
+    hires::Pump();
 }
 
-GLuint TextureCache::find_efb_texture(uint32_t addr) const {
+uint32_t TextureCache::ram_signature(uint32_t addr, uint32_t bytes) {
+    uint32_t hash = 2166136261u;
+    if (!g_mmu) return hash;
+    const uint32_t step = bytes > 32 * 1024 ? (bytes / 1024) & ~3u : 32;
+    for (uint32_t off = 0; off + 4 <= bytes; off += step)
+        hash = (hash ^ g_mmu->read32(addr + off)) * 16777619u;
+    return hash;
+}
+
+void TextureCache::register_efb_texture(uint32_t addr, GLuint tex, uint32_t bytes) {
+    efb_textures[addr & 0x01FFFFFF] = {tex, bytes, ram_signature(addr, bytes)};
+}
+
+GLuint TextureCache::efb_gl_object(uint32_t addr) const {
     auto it = efb_textures.find(addr & 0x01FFFFFF);
-    return it == efb_textures.end() ? 0 : it->second;
+    return it == efb_textures.end() ? 0 : it->second.tex;
+}
+
+GLuint TextureCache::find_efb_texture(uint32_t addr) {
+    auto it = efb_textures.find(addr & 0x01FFFFFF);
+    if (it == efb_textures.end()) return 0;
+    static const bool no_check = std::getenv("NWII_EFBNOCHECK") != nullptr;
+    if (!no_check && it->second.checked_gen != batch_gen &&
+        ram_signature(addr, it->second.bytes) != it->second.sig) {
+        static int n = 0;
+        if ((NWII_ENV_FLAG("NWII_BLACKLOG") || NWII_ENV_FLAG("NWII_EFBDROPLOG")) && n++ < 300)
+            std::printf("[EFBTEX] RAM at %08X changed since its copy; dropping it\n", addr);
+        // the game has put new data at this address since the copy
+        ++nwii_tex_objects_gen, glDeleteTextures(1, &it->second.tex);
+        efb_textures.erase(it);
+        return 0;
+    }
+    it->second.checked_gen = batch_gen;
+    return it->second.tex;
 }
 
 // 5/6/4/3-bit channel expansion, matching Dolphin's ConvertNTo8 tables.
@@ -61,6 +128,19 @@ uint32_t texture_data_size(uint32_t width, uint32_t height, uint32_t format) {
     return wt * ht * tw * th * bpp / 8;
 }
 
+std::string TextureCache::dolphin_name(CPUContext& ctx, const gx::TexStage& stage) {
+    if (!stage.base_addr || !stage.width || !stage.height) return "";
+    const uint32_t size = texture_data_size(stage.width, stage.height, stage.format);
+    const uint8_t* data = gx::FindTextureSnap(stage.base_addr, size);
+    if (!data) data = ctx.mmu.get_ptr(stage.base_addr);
+    if (!data) return "";
+    uint32_t entries = stage.format == 8 ? 16 : stage.format == 9 ? 256 : stage.format == 10 ? 16384 : 0;
+    const uint32_t tl_off = stage.tlut_offset;
+    if (entries && tl_off + entries * 2 > sizeof(gx::g_state.tlutMem))
+        entries = tl_off < sizeof(gx::g_state.tlutMem) ? ((uint32_t)sizeof(gx::g_state.tlutMem) - tl_off) / 2 : 0;
+    return hires::Name(stage.width, stage.height, stage.format, data, size, gx::g_state.tlutMem + tl_off, entries);
+}
+
 GLuint TextureCache::get_texture(CPUContext& ctx, const gx::TexStage& stage) {
     if (GLuint efb = find_efb_texture(stage.base_addr))
         return efb;
@@ -68,14 +148,24 @@ GLuint TextureCache::get_texture(CPUContext& ctx, const gx::TexStage& stage) {
     uint32_t stride = size > 32 * 4096 ? size / 4096 : 32;
     uint32_t hash = 2166136261u;
 
-    
-    
-    if (const uint8_t* p = ctx.mmu.get_ptr(stage.base_addr)) {
-        for (uint32_t off = 0; off + 4 <= size; off += stride) {
-            uint32_t w;
-            std::memcpy(&w, p + off, 4);
-            hash = (hash ^ w) * 16777619u;
+    // texel hash: once per texture per batch (the TLUT part below can change
+    // between draws, so it is always recomputed)
+    const uint64_t memo_key = (uint64_t)stage.base_addr << 32 ^ (uint64_t)stage.width << 20 ^
+                              (uint64_t)stage.height << 8 ^ stage.format;
+    TexelHash& memo = texel_hash_memo[memo_key];
+    if (memo.gen == batch_gen) {
+        hash = memo.hash;
+    } else {
+        const uint8_t* snap = gx::FindTextureSnap(stage.base_addr, size);
+        if (const uint8_t* p = snap ? snap : ctx.mmu.get_ptr(stage.base_addr)) {
+            for (uint32_t off = 0; off + 4 <= size; off += stride) {
+                uint32_t w;
+                std::memcpy(&w, p + off, 4);
+                hash = (hash ^ w) * 16777619u;
+            }
         }
+        memo = {batch_gen, hash};
+        if (texel_hash_memo.size() > 8192) texel_hash_memo.clear();
     }
 
     // hash exactly like the texel data (Dolphin XORs a TLUT hash into its
@@ -112,23 +202,86 @@ GLuint TextureCache::get_texture(CPUContext& ctx, const gx::TexStage& stage) {
                       stage.format, stage.tlut_offset, stage.tlut_format, hash};
     auto it = cache.find(key);
     if (it != cache.end()) {
-        return it->second;
+        last_use[it->second.tex] = ++use_clock;
+        if (it->second.hd >= 0)
+            if (GLuint hd = hires::Get(it->second.hd)) return hd;
+        return it->second.tex;
     }
 
+    // Was clear(): deleting every texture mid-batch also deleted ones already
+    // bound to other stages for the draw being set up, so that draw sampled
+    // nothing - textures flashed whenever the cache filled.
     if (cache.size() > 512)
-        clear();
+        evict_oldest_half();
 
+    s_win_ptr = gx::FindTextureSnap(stage.base_addr, size);
+    s_win_addr = stage.base_addr;
+    s_win_len = s_win_ptr ? size : 0;
     Image img = decode_texture(ctx, stage);
+    s_win_len = 0;
+    // NWII_TEXDUMP=<hex addr>: save that texture (decoded RGBA) as a PAM next to the run
+    if (const char* td = std::getenv("NWII_TEXDUMP")) {
+        // comma-separated list allowed; each address is dumped once
+        static std::set<uint32_t> dumped;
+        bool want = false;
+        for (const char* q = td; q && *q; q = std::strchr(q, ',') ? std::strchr(q, ',') + 1 : nullptr)
+            if ((uint32_t)std::strtoul(q, nullptr, 16) == stage.base_addr) want = true;
+        if (want && dumped.insert(stage.base_addr).second) {
+            char path[96];
+            std::snprintf(path, sizeof path, "texdump_%08X_f%u_t%u.pam", stage.base_addr,
+                          stage.format, stage.tlut_format);
+            if (FILE* f = std::fopen(path, "wb")) {
+                std::fprintf(f, "P7\nWIDTH %u\nHEIGHT %u\nDEPTH 4\nMAXVAL 255\nTUPLTYPE RGB_ALPHA\nENDHDR\n",
+                             stage.width, stage.height);
+                std::fwrite(img.data, 4, (size_t)stage.width * stage.height, f);
+                std::fclose(f);
+            }
+        }
+    }
     GLuint tex;
     glGenTextures(1, &tex);
+    ++nwii_tex_objects_gen;  // (binds it to the active unit)
     glBindTexture(GL_TEXTURE_2D, tex);
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, stage.width, stage.height, 0, GL_RGBA, GL_UNSIGNED_BYTE, img.data);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    nwii_forget_tex_mode(tex);  // a new texture (possibly a recycled id): no mode set yet
     UnloadImage(img);
 
-    cache[key] = tex;
+    // a replacement texture (texture packs, mods): looked up by a hash of all the texture's data
+    int hd = -1;
+    if (hires::Any()) {
+        const uint8_t* data = gx::FindTextureSnap(stage.base_addr, size);
+        if (!data) data = ctx.mmu.get_ptr(stage.base_addr);
+        const uint32_t tl_off = stage.tlut_offset;
+        uint32_t entries = palette_entries;
+        if (entries && tl_off + entries * 2 > sizeof(gx::g_state.tlutMem))
+            entries = tl_off < sizeof(gx::g_state.tlutMem) ? ((uint32_t)sizeof(gx::g_state.tlutMem) - tl_off) / 2 : 0;
+        if (palette_entries && !entries) data = nullptr;
+        hd = hires::Find(stage.width, stage.height, stage.format, data, size, gx::g_state.tlutMem + tl_off, entries);
+    }
+    cache[key] = {tex, hd};
+    last_use[tex] = ++use_clock;
+    if (hd >= 0)
+        if (GLuint t = hires::Get(hd)) return t;
     return tex;
+}
+
+void TextureCache::evict_oldest_half() {
+    std::vector<uint64_t> stamps;
+    stamps.reserve(cache.size());
+    for (auto& pair : cache) stamps.push_back(last_use[pair.second.tex]);
+    std::nth_element(stamps.begin(), stamps.begin() + stamps.size() / 2, stamps.end());
+    const uint64_t cutoff = stamps[stamps.size() / 2];
+    for (auto it = cache.begin(); it != cache.end();) {
+        if (last_use[it->second.tex] < cutoff) {
+            last_use.erase(it->second.tex);
+            ++nwii_tex_objects_gen, glDeleteTextures(1, &it->second.tex);
+            it = cache.erase(it);
+        } else {
+            ++it;
+        }
+    }
 }
 
 Image TextureCache::decode_texture(CPUContext& ctx, const gx::TexStage& stage) {
@@ -178,7 +331,7 @@ void TextureCache::decode_i4(CPUContext& ctx, uint32_t addr, uint32_t width, uin
     for (uint32_t y = 0; y < height; y++) {
         for (uint32_t x = 0; x < width; x+=2) {
             uint32_t offset = get_tile_address(x, y, 8, 8, 4, width);
-            uint8_t b = ctx.mmu.read8(addr + offset);
+            uint8_t b = tr8(ctx, addr + offset);
             uint8_t i1 = c4to8(b >> 4);
             uint8_t i2 = c4to8(b & 0x0F);
             out[y * width + x] = {i1, i1, i1, i1};
@@ -192,7 +345,7 @@ void TextureCache::decode_i8(CPUContext& ctx, uint32_t addr, uint32_t width, uin
     for (uint32_t y = 0; y < height; y++) {
         for (uint32_t x = 0; x < width; x++) {
             uint32_t offset = get_tile_address(x, y, 8, 4, 8, width);
-            uint8_t i = ctx.mmu.read8(addr + offset);
+            uint8_t i = tr8(ctx, addr + offset);
             out[y * width + x] = {i, i, i, i};
         }
     }
@@ -203,7 +356,7 @@ void TextureCache::decode_ia4(CPUContext& ctx, uint32_t addr, uint32_t width, ui
     for (uint32_t y = 0; y < height; y++) {
         for (uint32_t x = 0; x < width; x++) {
             uint32_t offset = get_tile_address(x, y, 8, 4, 8, width);
-            uint8_t b = ctx.mmu.read8(addr + offset);
+            uint8_t b = tr8(ctx, addr + offset);
             uint8_t a = c4to8(b >> 4);
             uint8_t i = c4to8(b & 0x0F);
             out[y * width + x] = {i, i, i, a};
@@ -216,8 +369,8 @@ void TextureCache::decode_ia8(CPUContext& ctx, uint32_t addr, uint32_t width, ui
     for (uint32_t y = 0; y < height; y++) {
         for (uint32_t x = 0; x < width; x++) {
             uint32_t offset = get_tile_address(x, y, 4, 4, 16, width);
-            uint8_t a = ctx.mmu.read8(addr + offset);
-            uint8_t i = ctx.mmu.read8(addr + offset + 1);
+            uint8_t a = tr8(ctx, addr + offset);
+            uint8_t i = tr8(ctx, addr + offset + 1);
             out[y * width + x] = {i, i, i, a};
         }
     }
@@ -240,7 +393,7 @@ void TextureCache::decode_rgb565(CPUContext& ctx, uint32_t addr, uint32_t width,
     for (uint32_t y = 0; y < height; y++) {
         for (uint32_t x = 0; x < width; x++) {
             uint32_t offset = get_tile_address(x, y, 4, 4, 16, width);
-            out[y * width + x] = unpack_rgb565(ctx.mmu.read16(addr + offset));
+            out[y * width + x] = unpack_rgb565(tr16(ctx, addr + offset));
         }
     }
 }
@@ -250,7 +403,7 @@ void TextureCache::decode_rgb5a3(CPUContext& ctx, uint32_t addr, uint32_t width,
     for (uint32_t y = 0; y < height; y++) {
         for (uint32_t x = 0; x < width; x++) {
             uint32_t offset = get_tile_address(x, y, 4, 4, 16, width);
-            out[y * width + x] = unpack_rgb5a3(ctx.mmu.read16(addr + offset));
+            out[y * width + x] = unpack_rgb5a3(tr16(ctx, addr + offset));
         }
     }
 }
@@ -269,8 +422,8 @@ void TextureCache::decode_rgba8(CPUContext& ctx, uint32_t addr, uint32_t width, 
             uint32_t in_tile_y = y % 4;
             uint32_t in_tile_offset = (in_tile_y * 4 + in_tile_x) * 2;
 
-            uint16_t ar = ctx.mmu.read16(addr + tile_offset + in_tile_offset);
-            uint16_t gb = ctx.mmu.read16(addr + tile_offset + 32 + in_tile_offset);
+            uint16_t ar = tr16(ctx, addr + tile_offset + in_tile_offset);
+            uint16_t gb = tr16(ctx, addr + tile_offset + 32 + in_tile_offset);
 
             out[y * width + x] = {
                 (uint8_t)(ar & 0xFF),
@@ -305,18 +458,18 @@ void TextureCache::decode_paletted(CPUContext& ctx, const gx::TexStage& stage, C
             switch ((TextureFormat)stage.format) {
                 case TextureFormat::C4: {
                     uint32_t offset = get_tile_address(x & ~1u, y, 8, 8, 4, width);
-                    uint8_t b = ctx.mmu.read8(addr + offset);
+                    uint8_t b = tr8(ctx, addr + offset);
                     index = (x & 1) ? (b & 0x0F) : (b >> 4);
                     break;
                 }
                 case TextureFormat::C8: {
                     uint32_t offset = get_tile_address(x, y, 8, 4, 8, width);
-                    index = ctx.mmu.read8(addr + offset);
+                    index = tr8(ctx, addr + offset);
                     break;
                 }
                 default: { 
                     uint32_t offset = get_tile_address(x, y, 4, 4, 16, width);
-                    index = ctx.mmu.read16(addr + offset) & 0x3FFF;
+                    index = tr16(ctx, addr + offset) & 0x3FFF;
                     break;
                 }
             }
@@ -338,9 +491,9 @@ void TextureCache::decode_cmpr(CPUContext& ctx, uint32_t addr, uint32_t width, u
             for (int by = 0; by < 2; by++) {
                 for (int bx = 0; bx < 2; bx++) {
                     uint32_t block_offset = tile_offset + (by * 2 + bx) * 8;
-                    uint16_t c0 = ctx.mmu.read16(addr + block_offset);
-                    uint16_t c1 = ctx.mmu.read16(addr + block_offset + 2);
-                    uint32_t indices = ctx.mmu.read32(addr + block_offset + 4);
+                    uint16_t c0 = tr16(ctx, addr + block_offset);
+                    uint16_t c1 = tr16(ctx, addr + block_offset + 2);
+                    uint32_t indices = tr32(ctx, addr + block_offset + 4);
 
                     Color pal[4];
                     pal[0] = unpack_rgb565(c0);

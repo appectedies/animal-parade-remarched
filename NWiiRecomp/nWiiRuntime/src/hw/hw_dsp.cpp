@@ -2,10 +2,13 @@
 #include "runtime/config.h"
 #include "runtime/cpu_context.h"
 #include <iostream>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <algorithm>
 #include <mutex>
 #include <vector>
+#include <deque>
 
 namespace nwii::runtime {
     extern MMU* g_mmu;
@@ -14,8 +17,11 @@ namespace nwii::runtime {
 }
 
 #include "runtime/event_scheduler.h"
+#include <chrono>
 
 namespace nwii::runtime::hw {
+
+bool ax_process_command_list(uint32_t addr);
 
 static uint16_t dsp_mbox_cpu_hi = 0;
 static uint16_t dsp_mbox_cpu_lo = 0;
@@ -37,6 +43,20 @@ static uint16_t ar_refresh = 0;
 
 
 static void dsp_update_pi();
+
+static std::deque<uint16_t> s_dsp_outbox;
+static void schedule_dsp_mail() {
+    EventScheduler::get().schedule_after(g_ctx_ptr->tb_freq / 4000, [](CPUContext&, uint64_t) {
+        if (s_dsp_outbox.empty()) return;
+        if (dsp_mbox_dsp_hi & 0x8000) { schedule_dsp_mail(); return; } // previous unread
+        dsp_mbox_dsp_hi = 0xDCD1;
+        dsp_mbox_dsp_lo = s_dsp_outbox.front();
+        s_dsp_outbox.pop_front();
+        dsp_control |= 0x0080;
+        dsp_update_pi();
+        if (!s_dsp_outbox.empty()) schedule_dsp_mail();
+    });
+}
 
 
 
@@ -80,18 +100,50 @@ static std::mutex adma_mutex;
 static std::vector<int16_t> adma_ring; 
 
 
-size_t dsp_audio_pull(int16_t* out, size_t frames) {
+size_t dsp_audio_backlog() {
+    std::lock_guard<std::mutex> lock(adma_mutex);
+    return adma_ring.size() / 2;
+}
+
+// pad: fill the rest of out with silence when fewer frames are ready (returns the frames taken)
+size_t dsp_audio_pull(int16_t* out, size_t frames, bool pad) {
     std::lock_guard<std::mutex> lock(adma_mutex);
     size_t have = adma_ring.size() / 2;
     size_t n = have < frames ? have : frames;
     std::memcpy(out, adma_ring.data(), n * 2 * sizeof(int16_t));
     adma_ring.erase(adma_ring.begin(), adma_ring.begin() + n * 2);
-    if (n < frames)
+    if (pad && n < frames)
         std::memset(out + n * 2, 0, (frames - n) * 2 * sizeof(int16_t));
     return n;
 }
 
 static void adma_event_cb(CPUContext& ctx, uint64_t late) {
+    // NWII_AUDIOLOG=1: audio DMA blocks and how many were lost to a late service (every 5 s)
+    static const bool alog = std::getenv("NWII_AUDIOLOG") != nullptr;
+    if (alog && g_ctx_ptr) {
+        // lost: blocks the elapsed time called for minus the blocks made (late ones made up for
+        // by the catch-up don't count)
+        static uint64_t blocks = 0, worst = 0, tb0 = 0;
+        static auto t0 = std::chrono::steady_clock::now();
+        const uint32_t b = adma_control & 0x7FFF;
+        const uint64_t period = b ? g_ctx_ptr->tb_freq * ((uint64_t)b * 8) / 32000 : 1;
+        const uint64_t tb = g_ctx_ptr->read_timebase();
+        if (!tb0) tb0 = tb;
+        ++blocks, worst = std::max(worst, late * 1000000 / g_ctx_ptr->tb_freq);
+        if (std::chrono::steady_clock::now() - t0 >= std::chrono::seconds(5)) {
+            const uint64_t due = (tb - tb0) / period;
+            std::printf("[AUDIO] %llu DMA blocks, %lld lost (worst %llu us late)\n", (unsigned long long)blocks,
+                        (long long)due - (long long)blocks, (unsigned long long)worst);
+            blocks = worst = 0, tb0 = tb, t0 = std::chrono::steady_clock::now();
+        }
+    }
+    if (NWII_ENV_FLAG("NWII_AXDBG") && g_mmu) {
+        static uint64_t n = 0;
+        if (++n % 333 == 0)
+            std::fprintf(stderr, "[ADMA] tick %llu ctl=%04X csr=%04X ax_state=%08X ax_busy=%08X intmr=%X\n",
+                         (unsigned long long)n, adma_control, dsp_control, g_mmu->read32(0x806B4730),
+                         g_mmu->read32(0x806B4724), (unsigned)pi_intmr.load()); if (n % 333 == 0) std::fprintf(stderr, "[ADMA]   ai_cb_busy(806B4644)=%08X ai_cb=%08X stackswitch=%08X\n", g_mmu->read32(0x806B4644), g_mmu->read32(0x806B4678), g_mmu->read32(0x806B4674));
+    }
     if (!(adma_control & 0x8000))
         return;
     uint32_t blocks = adma_control & 0x7FFF;
@@ -101,10 +153,18 @@ static void adma_event_cb(CPUContext& ctx, uint64_t late) {
         
         if (adma_ring.size() < 32000 * 2) {
             uint32_t va = adma_addr | 0x80000000;
+            // NWII_WAVOUT=<file>: also append the stream as raw s16 stereo 32 kHz
+            static FILE* wav = [] {
+                const char* p = std::getenv("NWII_WAVOUT");
+                return p ? std::fopen(p, "wb") : nullptr;
+            }();
             for (uint32_t i = 0; i + 3 < bytes; i += 4) {
-                adma_ring.push_back((int16_t)g_mmu->read16(va + i));
-                adma_ring.push_back((int16_t)g_mmu->read16(va + i + 2));
+                const int16_t l = (int16_t)g_mmu->read16(va + i), r = (int16_t)g_mmu->read16(va + i + 2);
+                adma_ring.push_back(l);
+                adma_ring.push_back(r);
+                if (wav) { std::fwrite(&l, 2, 1, wav); std::fwrite(&r, 2, 1, wav); }
             }
+            if (wav) std::fflush(wav);
         }
     }
     
@@ -147,7 +207,7 @@ void register_dsp(MMIODispatcher& dispatcher) {{
                 
                 dsp_control &= ~0x0080;
                 dsp_update_pi();
-                if (std::getenv("NWII_DSPTRACE"))
+                if (NWII_ENV_FLAG("NWII_DSPTRACE"))
                     std::cout << "[DSPm] mail read lo=0x" << std::hex << val
                               << " (hi was 0x" << (dsp_mbox_dsp_hi | 0x8000)
                               << ") csr=0x" << dsp_control << std::dec << "\n";
@@ -196,21 +256,35 @@ void register_dsp(MMIODispatcher& dispatcher) {{
                 dsp_mbox_cpu_hi &= ~0x8000;
                 if (completed && (dsp_control & 0x0100)) {
                     uint32_t mail = ((uint32_t)s_cpu_mail_hi << 16) | (val & 0xFFFF);
+                    // The DSP->CPU mailbox holds one mail; a new one must wait until
+                    // the CPU has read the last (bit 15 of the high half clears on
+                    // the read). Two replies scheduled close together used to
+                    // overwrite each other and deadlock the AX frame handshake.
                     auto reply = [](uint16_t lo) {
-                        EventScheduler::get().schedule_after(
-                            g_ctx_ptr->tb_freq / 1000, [lo](CPUContext&, uint64_t) {
-                                dsp_mbox_dsp_hi = 0xDCD1;
-                                dsp_mbox_dsp_lo = lo;
-                                dsp_control |= 0x0080;
-                                dsp_update_pi();
-                            });
+                        s_dsp_outbox.push_back(lo);
+                        if (s_dsp_outbox.size() == 1) schedule_dsp_mail();
                     };
                     if (s_ax_state == 1) {
-                        
+                        if (NWII_ENV_FLAG("NWII_AXDUMP") && g_mmu) {
+                            static int dumped = 0;
+                            if (dumped++ < 6) {
+                                std::cout << "[AXCL] list @0x" << std::hex << mail << ":";
+                                for (int k = 0; k < 64; k++)
+                                    std::cout << " " << g_mmu->read16(mail + k * 2);
+                                std::cout << std::dec << "\n";
+                            }
+                        }
+                        ax_process_command_list(mail); // mix this frame (ax_dsp.cpp)
                         reply(0x0002); 
                         s_ax_state = 2;
                     } else if ((mail & 0xFFFF0000u) == 0xBABE0000u) {
                         s_ax_state = 1;
+                    } else if (mail == 0xCDD10003u) {
+                        // "continue" after our yield (0xDCD10002): answer "resume"
+                        // (0xDCD10001); the task's resume callback queues the next
+                        // AX frame. Answering 0xDCD10000 stalled the frame loop.
+                        reply(0x0001);
+                        s_ax_state = 0;
                     } else if (mail == 0xCDD10001u) {
                         reply(0x0001); 
                         s_ax_state = 0;
@@ -222,7 +296,7 @@ void register_dsp(MMIODispatcher& dispatcher) {{
                         reply(0x0000);
                     }
                 }
-                if (std::getenv("NWII_DSPTRACE"))
+                if (NWII_ENV_FLAG("NWII_DSPTRACE"))
                     std::cout << "[DSPm] cpu mail write @" << std::hex
                               << (addr & 0xFFFF) << " val=0x" << val
                               << " csr=0x" << dsp_control << std::dec << "\n";
@@ -230,7 +304,7 @@ void register_dsp(MMIODispatcher& dispatcher) {{
                 if (val & 0x8000) dsp_mbox_dsp_hi &= ~0x8000;
             } else if (addr == 0xCC005008 || addr == 0xCC00500A) {
                 uint16_t val16 = val & 0xFFFF;
-                if (std::getenv("NWII_DSPTRACE"))
+                if (NWII_ENV_FLAG("NWII_DSPTRACE"))
                     std::cout << "[DSPm] csr write val=0x" << std::hex
                               << (val & 0xFFFF) << " csr=0x" << dsp_control
                               << std::dec << "\n";
@@ -267,7 +341,16 @@ void register_dsp(MMIODispatcher& dispatcher) {{
                     if (s_adma_event_id != 0) {
                         EventScheduler::get().cancel(s_adma_event_id);
                     }
-                    s_adma_event_id = EventScheduler::get().schedule_recurring(g_ctx_ptr->tb_freq / 200, adma_event_cb);
+                    // one block every (bytes / 4) samples at 32 kHz; was a fixed 5 ms,
+                    // while the AX library queues 3 ms blocks
+                    const uint64_t frames = (uint64_t)(adma_control & 0x7FFF) * 32 / 4;
+                    const uint64_t period = frames ? g_ctx_ptr->tb_freq * frames / 32000
+                                                   : g_ctx_ptr->tb_freq / 200;
+                    // (catching up to ~50 ms owed: the device keeps that much queued, FeedAudio;
+                    // NWII_NOCATCHUP=1: skip late blocks as before)
+                    static const bool no_catch_up = std::getenv("NWII_NOCATCHUP") != nullptr;
+                    s_adma_event_id = EventScheduler::get().schedule_recurring(period, adma_event_cb,
+                                                                               no_catch_up ? 0 : 16 * period);
                 } else if (was_on && !(adma_control & 0x8000)) {
                     if (s_adma_event_id != 0) {
                         EventScheduler::get().cancel(s_adma_event_id);

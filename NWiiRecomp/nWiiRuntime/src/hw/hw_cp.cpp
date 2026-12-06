@@ -2,6 +2,7 @@
 #include "runtime/cpu_context.h"
 #include <iostream>
 
+namespace nwii::runtime { void GX_WGPIPE_RegsChanged(); }  // hle/gx.cpp: the CPU or GPU FIFO base moved
 namespace nwii::runtime {
 extern CPUContext *g_ctx_ptr;
 void GX_WGPIPE_Write8(uint8_t val);
@@ -58,7 +59,7 @@ static void process_cp_fifo() {
         }
     }
     g_cp_fifo_rp = rp;
-    if (count > 0 && std::getenv("NWII_CPTRACE"))
+    if (count > 0 && NWII_ENV_FLAG("NWII_CPTRACE"))
         std::cout << "[CPFIFO] drained " << std::dec << count << " bytes rp=0x"
                   << std::hex << rp0 << "->0x" << rp << " wp=0x" << wp
                   << " base=0x" << base << " end=0x" << end << std::dec << "\n";
@@ -99,7 +100,7 @@ void register_cp(MMIODispatcher &dispatcher) {
                 process_cp_fifo(); 
             }
             else if (addr == 0xCC000004) { g_cp_clear = val; }
-            else if (addr >= 0xCC000020 && addr <= 0xCC000022) { write_reg32(addr, val, g_cp_fifo_base); }
+            else if (addr >= 0xCC000020 && addr <= 0xCC000022) { write_reg32(addr, val, g_cp_fifo_base); nwii::runtime::GX_WGPIPE_RegsChanged(); }
             else if (addr >= 0xCC000024 && addr <= 0xCC000026) { write_reg32(addr, val, g_cp_fifo_end); }
             else if (addr >= 0xCC000028 && addr <= 0xCC00002A) { write_reg32(addr, val, g_cp_fifo_hi); }
             else if (addr >= 0xCC00002C && addr <= 0xCC00002E) { write_reg32(addr, val, g_cp_fifo_lo); }

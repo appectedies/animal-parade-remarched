@@ -11,10 +11,14 @@
 namespace nwii {
 namespace recomp {
 
+static std::unordered_set<std::string> g_hle_disabled;
+
 Recompiler::Recompiler(const analyzer::Analyzer &analyzer,
                        const SymbolTable *symbols,
                        const RecompilerConfig &config)
-    : analyzer_(analyzer), symbols_(symbols), config_(config) {}
+    : analyzer_(analyzer), symbols_(symbols), config_(config) {
+  g_hle_disabled.insert(config.hle_disable.begin(), config.hle_disable.end());
+}
 
 static const std::unordered_set<std::string> &hle_handlers() {
   // Native handlers that actually exist in nWiiRuntime. Binding is by symbol
@@ -77,7 +81,8 @@ static std::string bare_symbol(const std::string &name) {
 }
 
 static bool is_hle_function(const std::string &name) {
-  return hle_handlers().count(bare_symbol(name)) != 0;
+  const std::string bare = bare_symbol(name);
+  return hle_handlers().count(bare) != 0 && g_hle_disabled.count(bare) == 0;
 }
 
 
@@ -99,6 +104,9 @@ std::vector<std::string> Recompiler::generate_cpp(uint32_t entry_point) {
     out << "#include <iostream>\n";
     out << "#include <cstdlib>\n\n";
     out << "using namespace nwii::runtime;\n\n";
+    // run-time hooks at function entries (nWiiRuntime src/core/script.cpp: mods' scripts)
+    out << "extern \"C\" uint8_t nwii_hook_flags[];\n";
+    out << "extern \"C\" bool nwii_run_hook(nwii::runtime::CPUContext& ctx, uint32_t addr);\n\n";
   };
 
   if (config_.split_output) {
@@ -192,6 +200,11 @@ std::vector<std::string> Recompiler::generate_cpp(uint32_t entry_point) {
     hout << "void WPADInit(nwii::runtime::CPUContext& ctx);\n";
     hout << "void WPADRead(nwii::runtime::CPUContext& ctx);\n";
     hout << "void KPADInit(nwii::runtime::CPUContext& ctx);\n";
+    // [hle_hooks] targets from the config (local patch): declared like the built-in handlers
+    for (const auto &h : config_.hle_hooks)
+      hout << "void " << h.second << "(nwii::runtime::CPUContext& ctx);\n";
+    for (const auto &h : config_.hle_prehooks)
+      hout << "void " << h.second << "(nwii::runtime::CPUContext& ctx);\n";
     hout << "void OSInitAlloc(nwii::runtime::CPUContext& ctx);\n";
     hout << "void OSCreateHeap(nwii::runtime::CPUContext& ctx);\n";
     hout << "void OSAllocFromHeap(nwii::runtime::CPUContext& ctx);\n";
@@ -319,13 +332,24 @@ std::vector<std::string> Recompiler::generate_cpp(uint32_t entry_point) {
     out << "    {0, 0, nullptr}\n";
     out << "};\n\n";
 
+    out << "struct DispatchEntry { uint32_t addr; void (*f)(CPUContext&); uint8_t hle; };\n";
+    out << "static int g_jump_depth = 0;  // nesting of nwii_jump_indirect (reset by the dispatcher)\n";
+    out << "extern const DispatchEntry g_dispatch_entries[];\n";
+    out << "extern const size_t g_dispatch_count;\n\n";
+    struct DispatchRec { uint32_t addr; std::string fn; bool hle; bool start = false; };
+    std::vector<DispatchRec> dispatch_entries;
     out << "// --- Entry Point Wrapper ---\n";
     out << "extern \"C\" void run_game(nwii::runtime::CPUContext& ctx) {\n";
     out << "    static uint32_t pc_history[10] = {0};\n";
     out << "    static int pc_history_idx = 0;\n";
     out << "    if (ctx.pc == 0) ctx.pc = 0x" << std::hex << std::uppercase
         << entry_point << std::dec << ";\n";
+    // The exception jump buffer is armed once and again after each exception, not before every
+    // dispatch (a _setjmp per dispatch was a few percent of the game thread): the buffer stays
+    // valid while run_game runs, and nothing else arms it.
     out << "    while (ctx.is_running) {\n"
+           "     if (_setjmp(ctx.exception_jmp_buf) != 0) continue;  // (an exception: arm it again)\n"
+           "     while (ctx.is_running) {\n"
            "      pc_history[pc_history_idx] = ctx.pc;\n"
            "      pc_history_idx = (pc_history_idx + 1) % 10;\n"
            "      if (ctx.pc == 0) {\n"
@@ -346,7 +370,8 @@ std::vector<std::string> Recompiler::generate_cpp(uint32_t entry_point) {
            "          }\n"
            "          continue;\n"
            "      }\n";
-    out << "      if (_setjmp(ctx.exception_jmp_buf) == 0) {\n";
+    out << "      {\n";
+    out << "        g_jump_depth = 0;\n";
     out << "        process_pending_callbacks(ctx);\n";
     out << "        if (ctx.pc == 0xFFFFFFFC) {\n";
     out << "            if (!ctx.backup_stack.empty()) {\n";
@@ -373,9 +398,30 @@ std::vector<std::string> Recompiler::generate_cpp(uint32_t entry_point) {
     out << "        else if ((ctx.pc & 0xF0000000) == 0xD0000000) ctx.pc = "
            "(ctx.pc & 0x0FFFFFFF) | 0x90000000;\n";
     out << "        else if (ctx.pc < 0x80000000) ctx.pc |= 0x80000000;\n";
-    out << "        uint32_t target = ctx.pc;\n        if ((++ctx.inst_count % "
-           "100000) == 0) std::cout << \"Dispatcher PC: 0x\" << std::hex << "
-           "target << std::endl;\n";
+    out << "        uint32_t target = ctx.pc;\n        ++ctx.inst_count;\n";
+    // Fast path: O(1) dispatch through a table indexed by address, filled
+    // from the same entries as the switch below. main_output.cpp is compiled
+    // at -O0 (the switch is too large to optimise), where a 100k-case switch
+    // over sparse addresses becomes a long compare chain: dispatch alone kept
+    // the game near 10 guest MIPS.
+    out << "        {\n";
+    out << "            using DispFn = void (*)(CPUContext&);\n";
+    out << "            static DispFn *tbl = nullptr;\n";
+    out << "            static uint8_t *hle = nullptr;\n";
+    out << "            if (!tbl) {\n";
+    out << "                tbl = new DispFn[0x100000]();\n";
+    out << "                hle = new uint8_t[0x100000]();\n";
+    out << "                for (size_t di = 0; di < g_dispatch_count; ++di) { const auto& e = g_dispatch_entries[di];\n";
+    out << "                    if (e.addr >= 0x80000000u && e.addr < 0x80400000u) {\n";
+    out << "                        tbl[(e.addr - 0x80000000u) >> 2] = e.f; hle[(e.addr - 0x80000000u) >> 2] = e.hle;\n";
+    out << "                    }\n";
+    out << "                }\n";
+    out << "            }\n";
+    out << "            if (target >= 0x80000000u && target < 0x80400000u) {\n";
+    out << "                const uint32_t ix = (target - 0x80000000u) >> 2;\n";
+    out << "                if (tbl[ix]) { tbl[ix](ctx); if (hle[ix]) ctx.pc = ctx.lr; continue; }\n";
+    out << "            }\n";
+    out << "        }\n";
     out << "        switch (target) {\n";
 
     std::set<uint32_t> emitted_cases;
@@ -394,10 +440,12 @@ std::vector<std::string> Recompiler::generate_cpp(uint32_t entry_point) {
           out << "            case 0x" << std::hex << std::uppercase
               << start_addr << std::dec << ": " << hle_target
               << "(ctx); ctx.pc = ctx.lr; break;\n";
+          dispatch_entries.push_back({start_addr, hle_target, true, true});
         } else {
           out << "            case 0x" << std::hex << std::uppercase
               << start_addr << std::dec << ": " << func_name
               << "(ctx); break;\n";
+          dispatch_entries.push_back({start_addr, func_name, false, true});
         }
       }
 
@@ -410,6 +458,7 @@ std::vector<std::string> Recompiler::generate_cpp(uint32_t entry_point) {
               out << "            case 0x" << std::hex << std::uppercase
                   << ret_addr << std::dec << ": " << func_name
                   << "(ctx); break;\n";
+            dispatch_entries.push_back({ret_addr, func_name, false});
             }
           }
           if (ppc_inst.opcode() == 16 || ppc_inst.opcode() == 18) {
@@ -424,6 +473,7 @@ std::vector<std::string> Recompiler::generate_cpp(uint32_t entry_point) {
                 out << "            case 0x" << std::hex << std::uppercase
                     << inst.address << std::dec << ": " << func_name
                     << "(ctx); break;\n";
+            dispatch_entries.push_back({inst.address, func_name, false});
               }
             }
           }
@@ -433,6 +483,7 @@ std::vector<std::string> Recompiler::generate_cpp(uint32_t entry_point) {
             out << "            case 0x" << std::hex << std::uppercase
                 << jump_target << std::dec << ": " << func_name
                 << "(ctx); break;\n";
+            dispatch_entries.push_back({jump_target, func_name, false});
           }
         }
       }
@@ -456,16 +507,62 @@ std::vector<std::string> Recompiler::generate_cpp(uint32_t entry_point) {
     out << "                }\n";
     out << "            }\n";
     out << "        }\n";
-    out << "      } else {\n";
-    out << "          continue;\n";
     out << "      }\n";
+    out << "     }\n";
     out << "    }\n";
     out << "    std::cout << \"[DEBUG] PC History before 0x0:\\n\";\n";
     out << "    for (int i=0; i<10; ++i) {\n";
     out << "        std::cout << \"  0x\" << std::hex << "
            "pc_history[(pc_history_idx + i) % 10] << \"\\n\";\n";
     out << "    }\n";
-    out << "}\n";
+    out << "}\n\n";
+    out << "const DispatchEntry g_dispatch_entries[] = {\n";
+    for (const auto &e : dispatch_entries)
+      out << "    {0x" << std::hex << std::uppercase << e.addr << std::dec << ", " << e.fn
+          << ", " << (e.hle ? 1 : 0) << "},\n";
+    out << "    {0, nullptr, 0}\n};\n";
+    out << "const size_t g_dispatch_count = " << dispatch_entries.size() << ";\n\n";
+    // function starts only, for indirect calls (generated code's bctrl)
+    // the mods' code patches translated into this build (runtime/mods.h compares them)
+    out << "extern \"C\" const char* nwii_baked_code_patches() { return \"" << config_.code_patches_key << "\"; }\n\n";
+    out << "static const DispatchEntry g_start_entries[] = {\n";
+    size_t n_starts = 0;
+    for (const auto &e : dispatch_entries)
+      if (e.start) {
+        out << "    {0x" << std::hex << std::uppercase << e.addr << std::dec << ", " << e.fn
+            << ", " << (e.hle ? 1 : 0) << "},\n";
+        ++n_starts;
+      }
+    out << "    {0, nullptr, 0}\n};\n";
+    out << "extern \"C\" bool nwii_call_indirect(CPUContext& ctx) {\n"
+           "    using DispFn = void (*)(CPUContext&);\n"
+           "    static DispFn *tbl = nullptr;\n"
+           "    static uint8_t *hle = nullptr;\n"
+           "    if (!tbl) {\n"
+           "        tbl = new DispFn[0x100000]();\n"
+           "        hle = new uint8_t[0x100000]();\n"
+           "        for (size_t i = 0; i < " << std::dec << n_starts << "; ++i) {\n"
+           "            const auto& e = g_start_entries[i];\n"
+           "            if (e.addr >= 0x80000000u && e.addr < 0x80400000u) {\n"
+           "                tbl[(e.addr - 0x80000000u) >> 2] = e.f; hle[(e.addr - 0x80000000u) >> 2] = e.hle;\n"
+           "            }\n"
+           "        }\n"
+           "    }\n"
+           "    const uint32_t t = ctx.pc;\n"
+           "    if (t < 0x80000000u || t >= 0x80400000u) return false;\n"
+           "    const uint32_t ix = (t - 0x80000000u) >> 2;\n"
+           "    if (!tbl[ix]) return false;\n"
+           "    tbl[ix](ctx);\n"
+           "    if (hle[ix]) ctx.pc = ctx.lr;\n"
+           "    return true;\n"
+           "}\n"
+           "extern \"C\" bool nwii_jump_indirect(CPUContext& ctx) {\n"
+           "    if (g_jump_depth >= 64) return false;\n"
+           "    ++g_jump_depth;\n"
+           "    const bool ok = nwii_call_indirect(ctx);\n"
+           "    --g_jump_depth;\n"
+           "    return ok;\n"
+           "}\n";
     out.close();
     std::cout << "[Recompiler] Generated " << main_name << "\n";
   } else {
@@ -561,6 +658,11 @@ std::vector<std::string> Recompiler::generate_cpp(uint32_t entry_point) {
     out << "void WPADInit(nwii::runtime::CPUContext& ctx);\n";
     out << "void WPADRead(nwii::runtime::CPUContext& ctx);\n";
     out << "void KPADInit(nwii::runtime::CPUContext& ctx);\n";
+    // [hle_hooks] targets from the config (local patch): declared like the built-in handlers
+    for (const auto &h : config_.hle_hooks)
+      out << "void " << h.second << "(nwii::runtime::CPUContext& ctx);\n";
+    for (const auto &h : config_.hle_prehooks)
+      out << "void " << h.second << "(nwii::runtime::CPUContext& ctx);\n";
     out << "void OSInitAlloc(nwii::runtime::CPUContext& ctx);\n";
     out << "void OSCreateHeap(nwii::runtime::CPUContext& ctx);\n";
     out << "void OSAllocFromHeap(nwii::runtime::CPUContext& ctx);\n";
@@ -684,9 +786,7 @@ std::vector<std::string> Recompiler::generate_cpp(uint32_t entry_point) {
     out << "        else if ((ctx.pc & 0xF0000000) == 0xD0000000) ctx.pc = "
            "(ctx.pc & 0x0FFFFFFF) | 0x90000000;\n";
     out << "        else if (ctx.pc < 0x80000000) ctx.pc |= 0x80000000;\n";
-    out << "        uint32_t target = ctx.pc;\n        if ((++ctx.inst_count % "
-           "100000) == 0) std::cout << \"Dispatcher PC: 0x\" << std::hex << "
-           "target << std::endl;\n";
+    out << "        uint32_t target = ctx.pc;\n        ++ctx.inst_count;\n";
     out << "        switch (target) {\n";
 
     std::set<uint32_t> emitted_cases;
@@ -862,7 +962,17 @@ bool Recompiler::generate_cmake_project(uint32_t entry_point) {
   out << "    GIT_TAG        release-2.28.5\n";
   out << ")\n";
   out << "set(SDL2_DISABLE_INSTALL ON CACHE BOOL \"\" FORCE)\n";
-  out << "FetchContent_MakeAvailable(SDL2)\n\n";
+  out << "FetchContent_MakeAvailable(SDL2)\n";
+  out << "# SDL 2.28's PipeWire code passes a pw_proxy where newer PipeWire headers want a pw_node: GCC 14+\n";
+  out << "# makes that an error by default. Only SDL's own C files get it back as a warning.\n";
+  out << "if(CMAKE_C_COMPILER_ID MATCHES \"GNU|Clang\")\n";
+  out << "    foreach(_sdl_target SDL2 SDL2-static)\n";
+  out << "        if(TARGET ${_sdl_target})\n";
+  out << "            target_compile_options(${_sdl_target} PRIVATE $<$<COMPILE_LANGUAGE:C>:-Wno-error=incompatible-pointer-types>)\n";
+  out << "        endif()\n";
+  out << "    endforeach()\n";
+  out << "endif()\n";
+  out << "\n";
 
   
 
@@ -882,6 +992,22 @@ bool Recompiler::generate_cmake_project(uint32_t entry_point) {
   out << "    endif()\n";
   out << "endif()\n\n";
 
+  // Profile-guided optimisation for the runtime and the translated code (not the fetched
+  // libraries): -DNWII_PGO=gen builds a binary that records how the code runs into NWII_PGO_DIR
+  // (play it, then quit normally), -DNWII_PGO=use builds with those counts. Both builds must use
+  // the same build folder (the counts are filed by object path); code the recording never ran is
+  // optimised as usual.
+  out << "set(NWII_PGO \"\" CACHE STRING \"profile-guided optimisation: gen, use or empty\")\n"
+         "set(NWII_PGO_DIR \"${CMAKE_BINARY_DIR}/pgo\" CACHE PATH \"where the profile counts go\")\n"
+         "if(NWII_PGO STREQUAL \"gen\")\n"
+         "    add_compile_options(-fprofile-generate=${NWII_PGO_DIR} -fprofile-update=atomic)\n"
+         "    add_link_options(-fprofile-generate=${NWII_PGO_DIR})\n"
+         "elseif(NWII_PGO STREQUAL \"use\")\n"
+         "    # (a file edited since the recording uses no counts instead of failing)\n"
+         "    add_compile_options(-fprofile-use=${NWII_PGO_DIR} -fprofile-partial-training -Wno-missing-profile\n"
+         "                        -Wno-coverage-mismatch -Wno-error=coverage-mismatch)\n"
+         "    add_link_options(-fprofile-use=${NWII_PGO_DIR})\n"
+         "endif()\n\n";
   out << "add_subdirectory(nWiiRuntime)\n\n";
 
   out << "add_executable(" << config_.project_name
@@ -921,7 +1047,12 @@ std::string Recompiler::generate_function_cpp(const analyzer::Function &func) {
 void Recompiler::emit_function(std::ostream &out,
                                const analyzer::Function &func,
                                const std::string &func_name) {
-  out << "void " << func_name << "(CPUContext& ctx) {\n";
+  // __restrict: guest RAM never overlaps the context, but RAM writes go through byte pointers,
+  // which may alias anything - without it the compiler reloads and re-stores the guest registers
+  // (and the instruction counter) around every memory write. Calls still hand it the context, so
+  // everything is stored before a call. NWII_NORESTRICT=1 when translating: the old form.
+  static const bool restrict_ctx = std::getenv("NWII_NORESTRICT") == nullptr;
+  out << "void " << func_name << (restrict_ctx ? "(CPUContext& __restrict ctx) {\n" : "(CPUContext& ctx) {\n");
 
   
   
@@ -956,10 +1087,54 @@ void Recompiler::emit_function(std::ostream &out,
       << std::uppercase << func.start_address << std::dec
       << ") nwii::runtime::trace_call(0x" << std::hex << std::uppercase
       << func.start_address << std::dec << ", ctx);\n";
+  // A run-time hook (a mod's script) may take over the function: one byte of a flag table, set
+  // only for hooked functions, is checked on entry (not on resuming inside the function).
+  // NWII_NOHOOKS=1 when translating: no checks.
+  static const bool hooks = std::getenv("NWII_NOHOOKS") == nullptr;
+  if (hooks && func.start_address >= 0x80000000u && func.start_address < 0x80800000u)
+    out << "    if (__builtin_expect(nwii_hook_flags[0x" << std::hex << std::uppercase
+        << ((func.start_address - 0x80000000u) >> 2) << "], 0) && ctx.pc == 0x" << func.start_address
+        << " && nwii_run_hook(ctx, 0x" << func.start_address << std::dec << ")) return;\n";
+  if (auto ph = config_.hle_prehooks.find(func.start_address); ph != config_.hle_prehooks.end())
+    out << "    if (ctx.pc == 0x" << std::hex << std::uppercase << func.start_address << std::dec
+        << ") " << ph->second << "(ctx);\n";
 
   std::set<uint32_t> valid_addrs;
   for (const auto &inst : func.instructions) {
     valid_addrs.insert(inst.address);
+  }
+
+  // Where execution can come back into the middle of the function: after a call or sc (its
+  // return address), at a loop's back-edge (the interrupt poll there may return to the
+  // dispatcher), and at jump-table targets - the same places the dispatcher lists. The entry
+  // switch used to list every instruction, which made each one a possible way in and kept the
+  // compiler from carrying values from one instruction to the next. Anything else (rare) still
+  // works: the default case interprets from there until it reaches one of these.
+  // NWII_ALLENTRIES=1 when translating: every instruction, as before.
+  static const bool all_entries = std::getenv("NWII_ALLENTRIES") != nullptr;
+  std::set<uint32_t> entries;
+  for (const auto &inst : func.instructions) {
+    ppc::Instruction pi(inst.opcode);
+    if (pi.is_branch_link() || pi.opcode() == 17) entries.insert(inst.address + 4);
+    if (pi.opcode() == 16 || pi.opcode() == 18) {
+      const uint32_t target = pi.branch_target(inst.address);
+      if (target <= inst.address && valid_addrs.count(target)) entries.insert(inst.address);
+    }
+  }
+  for (uint32_t t : func.jump_table_targets) entries.insert(t);
+  // and whatever follows an unconditional branch or return (b, blr, bctr, rfi): nothing falls
+  // through to it, so it is reached by a jump - often from outside, e.g. a method only called
+  // through a pointer that the analyzer folded into the function before it. (Listing these costs
+  // little: they are already places where control comes together.)
+  for (size_t i = 1; i < func.instructions.size(); ++i) {
+    const uint32_t raw = func.instructions[i - 1].opcode, op = raw >> 26;
+    const uint32_t xo = (raw >> 1) & 0x3FF, bo = (raw >> 21) & 31;
+    const bool uncond = (op == 18 && !(raw & 1)) ||
+                        (op == 19 && !(raw & 1) && (xo == 16 || xo == 528) && (bo & 0x14) == 0x14) ||
+                        (op == 19 && xo == 50);
+    // (also after mtmsr: turning interrupts back on delivers a pending one right there)
+    const bool mtmsr = op == 31 && xo == 146;
+    if (uncond || mtmsr) entries.insert(func.instructions[i].address);
   }
 
   if (valid_addrs.size() > 1) {
@@ -967,7 +1142,7 @@ void Recompiler::emit_function(std::ostream &out,
         << func.start_address << std::dec << ") {\n";
     out << "        switch (ctx.pc) {\n";
     for (uint32_t addr : valid_addrs) {
-      if (addr != func.start_address) {
+      if (addr != func.start_address && (all_entries || entries.count(addr))) {
         out << "            case 0x" << std::hex << std::uppercase << addr
             << std::dec << ": goto loc_" << std::hex << std::uppercase << addr
             << std::dec << ";\n";
@@ -989,6 +1164,16 @@ void Recompiler::emit_function(std::ostream &out,
     
     out << "    ++ctx.inst_count;\n";
     emit_instruction(out, inst, func);
+    // Gekko: single-precision results (every primary-opcode-59 instruction,
+    // and frsp) are written to both halves of the paired-single register.
+    // Code mixing scalar and paired maths (CPU skinning, animation blending)
+    // reads ps1 afterwards.
+    {
+      const uint32_t raw = inst.opcode, op = raw >> 26;
+      if (op == 59 || (op == 63 && ((raw >> 1) & 0x3FF) == 12))
+        out << "    ctx.ps1[" << ((raw >> 21) & 31) << "] = ctx.fpr[" << ((raw >> 21) & 31)
+            << "]; // single result fills ps1\n";
+    }
   }
 
   out << "}\n\n";
@@ -1059,6 +1244,12 @@ void Recompiler::emit_instruction(std::ostream &out,
           << "]; // mfgqr" << (spr - 912) << " r" << rD << "\n";
     } else if (spr == 1) {
       out << "    ctx.gpr[" << rD << "] = ctx.xer; // mfxer r" << rD << "\n";
+    } else if (spr == 920) {
+      out << "    ctx.gpr[" << rD << "] = ctx.hid2; // mfspr HID2\n";
+    } else if (spr == 922) {
+      out << "    ctx.gpr[" << rD << "] = ctx.dma_u; // mfspr DMA_U\n";
+    } else if (spr == 923) {
+      out << "    ctx.gpr[" << rD << "] = ctx.dma_l; // mfspr DMA_L\n";
     } else if (spr >= 920 && spr <= 924) {
       out << "    ctx.gpr[" << rD << "] = 0; // mfspr HID " << spr << "\n";
     } else if (spr == 1008) {
@@ -1096,6 +1287,13 @@ void Recompiler::emit_instruction(std::ostream &out,
           << "]; // mtgqr" << (spr - 912) << " r" << rS << "\n";
     } else if (spr == 1) {
       out << "    ctx.xer = ctx.gpr[" << rS << "]; // mtxer r" << rS << "\n";
+    } else if (spr == 920) {
+      out << "    ctx.hid2 = ctx.gpr[" << rS << "]; // mtspr HID2\n";
+    } else if (spr == 922) {
+      out << "    ctx.dma_u = ctx.gpr[" << rS << "]; // mtspr DMA_U\n";
+    } else if (spr == 923) {
+      // locked-cache DMA (local patch): the THP video decoder depends on it
+      out << "    ctx.lc_dma(ctx.gpr[" << rS << "]); // mtspr DMA_L\n";
     } else {
       out << "    // unhandled mtspr " << spr
           << "\n"; 
@@ -1242,12 +1440,9 @@ void Recompiler::emit_instruction(std::ostream &out,
 
       out << "    ctx.pc = 0x" << std::hex << std::uppercase << inst.address
           << std::dec << ";\n";
-      out << "    if (process_pending_callbacks(ctx)) return;\n";
-      out << "    if ((ctx.inst_count % 10000000) == 0) { std::cout << "
-             "\"Spinning at PC: 0x\" << std::hex << 0x"
-          << std::uppercase << std::hex << inst.address << std::dec
-          << " << \" LR: 0x\" << std::hex << ctx.lr << std::dec << std::endl; "
-             "}\n";
+      // (the poll runs on every 8th back-edge: it ran ~32 million times a second, ~5% of
+      // the game thread in Harmonica Town)
+      out << "    if (--ctx.poll_countdown < 0) { ctx.poll_countdown = 7; if (process_pending_callbacks(ctx)) return; }\n";
     }
 
     std::string ext_name;
@@ -1351,12 +1546,9 @@ void Recompiler::emit_instruction(std::ostream &out,
 
       out << "    ctx.pc = 0x" << std::hex << std::uppercase << inst.address
           << std::dec << ";\n";
-      out << "    if (process_pending_callbacks(ctx)) return;\n";
-      out << "    if ((ctx.inst_count % 10000000) == 0) { std::cout << "
-             "\"Spinning at PC: 0x\" << std::hex << 0x"
-          << std::uppercase << std::hex << inst.address << std::dec
-          << " << \" LR: 0x\" << std::hex << ctx.lr << std::dec << std::endl; "
-             "}\n";
+      // (the poll runs on every 8th back-edge: it ran ~32 million times a second, ~5% of
+      // the game thread in Harmonica Town)
+      out << "    if (--ctx.poll_countdown < 0) { ctx.poll_countdown = 7; if (process_pending_callbacks(ctx)) return; }\n";
     }
 
     if (symbols_ && symbols_->has_symbol(target)) {
@@ -1427,6 +1619,7 @@ void Recompiler::emit_instruction(std::ostream &out,
         out << "        uint32_t ee_was = ctx.msr & 0x8000;\n";
         out << "        ctx.msr = ctx.srr1; // rfi: restore MSR from SRR1\n";
         out << "        ctx.pc = ctx.srr0;  // rfi: jump to SRR0\n";
+        out << "        nwii::runtime::fpu_lazy_switch(ctx); // FP-unavailable trap, done eagerly\n";
         out << "        ctx.dispatch_saved_ctx = 0; // exit ISR\n";
         out << "        if (!ee_was && (ctx.msr & 0x8000)) {\n";
         out << "            if (process_pending_callbacks(ctx)) return;\n";
@@ -1508,13 +1701,29 @@ void Recompiler::emit_instruction(std::ostream &out,
         
         bool null_guard = ppc_inst.lk() && target_reg == "ctx.ctr";
         if (cond_expr == "true") {
+          // an indirect call to a function's start is called natively, as direct calls are
+          // (returning to the dispatcher unwound the whole native call stack, and every
+          // caller above then returned through the dispatcher); anything else, and a
+          // callee that does not come back here, still goes through the dispatcher
           if (null_guard)
             out << "    if (" << target_reg << ") { ctx.pc = " << target_reg
-                << "; return; } else nwii::runtime::note_null_call(0x"
+                << "; if (!nwii_call_indirect(ctx) || ctx.pc != 0x" << std::hex
+                << std::uppercase << (inst.address + 4) << std::dec
+                << ") return; } else nwii::runtime::note_null_call(0x"
                 << std::hex << std::uppercase << inst.address << std::dec
                 << ", ctx.lr);\n";
-          else
+          else {
+            // a jump through ctr (a switch: the analyzer makes each case its own function) to
+            // a function's start runs it natively, then returns as before: returning to the
+            // dispatcher for it unwound the native call stack, so every caller above then
+            // returned through the dispatcher too (~20 million dispatches a second in Harmonica
+            // Town, mostly GX's vertex format switches). Nesting is capped (a switch in a loop
+            // nests a level per pass), past that the dispatcher takes it as before.
+            if (target_reg == "ctx.ctr" && !ppc_inst.lk()) {
+              out << "    ctx.pc = ctx.ctr; nwii_jump_indirect(ctx); return;\n";
+            } else
             out << "    ctx.pc = " << target_reg << "; return;\n";
+          }
         } else {
           if (null_guard)
             out << "    if ((" << cond_expr << ") && " << target_reg
@@ -2342,7 +2551,13 @@ void Recompiler::emit_instruction(std::ostream &out,
           << "], __builtin_bswap32(ctx.gpr[" << ppc_inst.rs()
           << "])); // stwbrx\n";
     } else if (xo == 1014) { 
-      out << "    // dcbz (data cache block zero) - stub\n";
+      // dcbz zeroes the 32-byte block holding EA = (rA|0) + rB. It is not just a
+      // cache hint: DCZeroRange and memset-style clears rely on it.
+      {
+        const uint32_t rA = (ppc_inst.value() >> 16) & 31, rB = (ppc_inst.value() >> 11) & 31;
+        out << "    { uint32_t ea = (" << (rA ? "ctx.gpr[" + std::to_string(rA) + "] + " : std::string(""))
+            << "ctx.gpr[" << rB << "]) & ~31u; for (int k = 0; k < 32; k += 4) ctx.mmu.write32(ea + k, 0); } // dcbz\n";
+      }
     } else if (xo == 55) { 
       out << "    { uint32_t ea = ctx.gpr[" << rA << "] + ctx.gpr[" << rB
           << "]; ";
@@ -2416,8 +2631,14 @@ void Recompiler::emit_instruction(std::ostream &out,
     out << "    ctx.cr[0].gt = ((int32_t)ctx.gpr[" << rA << "] > 0);\n";
     out << "    ctx.cr[0].eq = (ctx.gpr[" << rA << "] == 0);\n";
   } else if (ppc_inst.opcode() == 29) { 
-    out << "    ctx.gpr[" << ppc_inst.ra() << "] = ctx.gpr[" << ppc_inst.rs()
-        << "] & " << (ppc_inst.uimm() << 16) << "; // andis.\n";
+    // andis. always records into CR0, like andi. (GX's __GXSetDirtyState
+    // branches on it; without CR0 the texgen flush was skipped every time).
+    uint32_t rA = ppc_inst.ra();
+    out << "    ctx.gpr[" << rA << "] = ctx.gpr[" << ppc_inst.rs()
+        << "] & " << ((uint32_t)ppc_inst.uimm() << 16) << "u; // andis.\n";
+    out << "    ctx.cr[0].lt = ((int32_t)ctx.gpr[" << rA << "] < 0);\n";
+    out << "    ctx.cr[0].gt = ((int32_t)ctx.gpr[" << rA << "] > 0);\n";
+    out << "    ctx.cr[0].eq = (ctx.gpr[" << rA << "] == 0);\n";
   } else if (ppc_inst.opcode() == 7) { 
     out << "    ctx.gpr[" << ppc_inst.rd() << "] = (uint32_t)((int32_t)ctx.gpr["
         << ppc_inst.ra() << "] * " << ppc_inst.simm() << "); // mulli\n";
@@ -2542,7 +2763,21 @@ void Recompiler::emit_instruction(std::ostream &out,
       out << "    ctx.ps_cmpo1(" << (frD >> 2) << ", " << frA << ", " << frB
           << ");\n";
     } else if (xo_10 == 1014) {
-      out << "    // dcbz_l (no-op)\n";
+      // dcbz_l (local patch): zero a 32-byte line, normally in the locked cache
+      out << "    { uint32_t ea = (" << (frA == 0 ? std::string("0") : "ctx.gpr[" + std::to_string(frA) + "]")
+          << " + ctx.gpr[" << frB << "]) & ~31u;\n"
+          << "      for (int i = 0; i < 32; i += 4) ctx.mmu.write32(ea + i, 0); } // dcbz_l\n";
+    } else if (((inst.opcode >> 1) & 0x3F) == 6 || ((inst.opcode >> 1) & 0x3F) == 7) {
+      // psq_lx / psq_stx (local patch): indexed quantized load/store, EA = (rA|0) + rB,
+      // W = bit 21 (0x400), I = bits 22-24
+      uint32_t W = (inst.opcode >> 10) & 0x1;
+      uint32_t I = (inst.opcode >> 7) & 0x7;
+      std::string ea = (frA == 0 ? std::string("0") : "ctx.gpr[" + std::to_string(frA) + "]") +
+                       " + ctx.gpr[" + std::to_string(frB) + "]";
+      if (((inst.opcode >> 1) & 0x3F) == 6)
+        out << "    ctx.psq_load(" << frD << ", " << ea << ", " << W << ", " << I << "); // psq_lx\n";
+      else
+        out << "    ctx.psq_store(" << frD << ", " << ea << ", " << W << ", " << I << "); // psq_stx\n";
     } else {
       out << "    std::cerr << \"UNIMPLEMENTED Opcode 4 (ps_*) XO \" << " << xo
           << " << \" XO_10 \" << " << xo_10

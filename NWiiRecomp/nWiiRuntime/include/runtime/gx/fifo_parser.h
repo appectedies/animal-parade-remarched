@@ -1,8 +1,10 @@
 #pragma once
 #include <vector>
+#include <memory>
 #include <cstdint>
 #include "runtime/gx_command.h"
 #include "runtime/gx_state.h"
+#include "runtime/gx/vertex_emit.h"
 
 namespace nwii::runtime::gx {
 
@@ -12,6 +14,25 @@ void ApplyBPRegister(uint8_t reg, uint32_t val);
 extern uint64_t g_prof_draws, g_prof_draw_bytes, g_prof_dl_calls,
     g_prof_dl_bytes, g_prof_cmds, g_prof_unknown, g_prof_dl_us, g_prof_snap_us, g_prof_dl_loadindx, g_prof_dl_hits;
 
+
+// Guest memory as the GPU saw it at a cache flush: the game writes vertex data
+// (CPU-skinned characters) into the CPU cache and flushes it before drawing, and
+// writes the next frame's data into the same buffer while the GPU may still be
+// drawing this one. The renderer runs up to a frame behind, so reading RAM
+// directly gave it the next frame's vertices. A chunk records the flushed bytes
+// and the FIFO byte count at the flush; the parser applies it at that stream
+// position. Empty data drops the range (DCInvalidateRange).
+struct FlushChunk {
+    uint32_t addr = 0, len = 0;   // physical (addr & 0x3FFFFFFF)
+    std::vector<uint8_t> data;
+    // guided in-between pictures (GX_MidSnapshot): the range's halfway values, read only for the
+    // in-between picture's positions; dropped by the next real flush of the range
+    bool mid = false;
+};
+struct FlushRecord {
+    uint64_t pos;                 // FIFO bytes pushed before the flush
+    std::shared_ptr<const FlushChunk> chunk;
+};
 
 // Parse-time snapshot of everything needed to decode a draw's raw vertex
 // bytes later (after frame-skip decides the draw survives).
@@ -36,6 +57,19 @@ struct DrawRaw {
     std::vector<float> snap_nrm_bank;   // 96 floats  = 32 slots of 3x3
     uint16_t count;
     std::vector<uint8_t> bytes;
+    // XF state as of this draw's stream position, for finishing its vertices in the decode
+    // workers (vertex_emit.h): texgen registers, and the matrix banks (shared between draws
+    // until the game changes a matrix)
+    // posmid: guided in-between pictures - each position matrix's halfway value (the matrix
+    // itself when the game sent none)
+    struct XFMatrices { float pos[256], nrm[96], post[256], posmid[256]; };
+    std::shared_ptr<const XFMatrices> mtx;
+    uint32_t num_texgens = 0, texgen[8] = {}, post[8] = {};
+    bool dual = false;
+    // flushed chunks covering this draw's vertex arrays at its stream position (kept alive until
+    // the batch is decoded: OverlayRetiredClear)
+    const FlushChunk* chunks[12] = {};
+    const FlushChunk* mid_pos = nullptr;  // halfway copy of the position array (guided), if any
 };
 
 class FifoParser {
@@ -43,10 +77,33 @@ public:
 
 
     static void Parse(std::vector<uint8_t>& fifo, std::vector<GXCommand>& commands);
+    // FIFO byte count at fifo[0] for the next Parse (flush records are applied by position)
+    static void SetStreamBase(uint64_t base);
 
     // Decode a deferred draw's raw bytes into cmd.vertices using the state
     // snapshotted at parse time. No-op if already decoded or not a draw.
     static void DecodeDraw(GXCommand& cmd);
+    // the batch's draws are decoded (and none carried to the next): the flushed chunks replaced
+    // while it was parsed, which its draws may still point to, can go
+    static void OverlayRetiredClear();
 };
+
+// Guest RAM the draw phase reads - texels and palette (TLUT) loads - copied
+// when the batch is parsed, so the game can be released before the batch is
+// drawn (ProcessGXFifo) without its next frame's writes showing up. Each
+// Parse starts a new set; the draw phase of that batch reads from it.
+// The texture whose bytes start at addr, if this batch copied at least `bytes`
+// of it (else nullptr: read live RAM)
+// NWII_EARLYRELEASE=1: snapshots are taken and the game is released early
+bool EarlyReleaseOn();
+bool EmitInWorkers();
+const uint8_t* FindTextureSnap(uint32_t addr, uint32_t bytes);
+// The snapshot set the last Parse filled, and the one the draw phase reads (the batch being
+// drawn may be older than the one being parsed)
+std::shared_ptr<void> TakeParseSnaps();
+void UseRenderSnaps(std::shared_ptr<void> set);
+// A palette load's bytes as of parse time, consumed in load order; false if
+// none was copied for this (src, dst, bytes)
+bool TakeTlutSnap(uint32_t src, uint32_t dst, uint32_t bytes, uint8_t* out);
 
 } 

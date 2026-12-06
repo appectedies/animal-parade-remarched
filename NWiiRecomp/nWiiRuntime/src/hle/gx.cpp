@@ -1,5 +1,17 @@
+#include <algorithm>
+#ifdef __linux__
+#include <sys/resource.h>
+#include <unistd.h>
+#endif
+#include <memory>
+#include <vector>
+#include <functional>
+#include <atomic>
+#include <condition_variable>
 
 #include <map>
+#include <deque>
+#include <unordered_map>
 #include "runtime/cpu_context.h"
 
 namespace nwii::runtime { extern CPUContext *g_ctx_ptr; }
@@ -12,7 +24,9 @@ namespace nwii::runtime { extern CPUContext *g_ctx_ptr; }
 #include <iostream>
 #include <cstdlib>
 #include <vector>
+#include <memory>
 #include <mutex>
+#include <thread>
 #include <iterator>
 #include <chrono>
 #include <cstring>
@@ -39,34 +53,134 @@ namespace nwii::runtime {
 std::mutex g_fifo_mutex;
 std::vector<uint8_t> g_hw_fifo;
 
+// Frame pacing between the game (CPU thread) and the renderer. The renderer
+// reads vertex arrays and textures from RAM as it draws, and the game writes
+// the next frame's data (CPU-skinned vertex buffers among them) as soon as it
+// moves on; a real GPU has finished the frame by then. When the game hands
+// the video interface a new frame buffer (hw_vi.cpp), it waits until the
+// renderer has drawn every command sent so far. Before this, late frames
+// picked up the next frame's vertices: stray polygons and wrong textures for
+// a frame. NWII_NOFRAMESYNC=1 turns it off.
+static std::atomic<uint64_t> g_fifo_in{0}, g_fifo_done{0};
+namespace nwii::runtime { void GX_WGPIPE_Publish(); }
+static std::atomic<uint64_t> g_xfb_waits{0};
+static std::mutex s_sync_mutex;
+static std::condition_variable s_sync_cv;
+
+extern "C" void nwii_idle_add(uint64_t ns);  // hle/ios.cpp
+
+void gx_wait_for_renderer() {
+    static const bool off = std::getenv("NWII_NOFRAMESYNC") != nullptr;
+    if (off || !g_window) return;
+    nwii::runtime::GX_WGPIPE_Publish();
+    const uint64_t target = g_fifo_in.load();
+    if (g_fifo_done.load() >= target) return;
+    g_xfb_waits++;
+    const auto t0 = std::chrono::steady_clock::now();
+    {
+        std::unique_lock<std::mutex> lk(s_sync_mutex);
+        s_sync_cv.wait_for(lk, std::chrono::milliseconds(100),
+                           [&] { return g_fifo_done.load() >= target; });
+    }
+    // (time the game had to spare: hle/ap_gameinterp.cpp's automatic smoothing counts it)
+    nwii_idle_add((uint64_t)std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - t0).count());
+}
+
 // Display lists are read out of guest RAM when the FIFO is parsed, which is
 // long after the game issued the call -- and the game double-buffers those
 // buffers, so by then the bytes can already belong to the next frame. The
 // GXCallDisplayList seam copies them at the moment of the call; the parser
 // takes the copy when one exists.
+// Each call queues its own copy under (address, size); the parser takes them in
+// the same order. Note: no seam calls GX_DL_Snapshot at present -- display
+// lists are served from cache-flush copies instead (fifo_parser.cpp,
+// ExpandDisplayList), since the game flushes each list after building it.
 static std::mutex g_dl_snap_mtx;
-static std::map<uint64_t, std::vector<uint8_t>> g_dl_snap;
+static std::unordered_map<uint64_t, std::deque<std::vector<uint8_t>>> g_dl_snap;
 
 namespace nwii::runtime {
 void GX_DL_Snapshot(uint32_t addr, uint32_t size) {
     if (!nwii::runtime::g_mmu || size == 0 || size > (8u << 20)) return;
     std::vector<uint8_t> buf(size);
-    if (const uint8_t* p = nwii::runtime::g_mmu->get_ptr(0x80000000u | (addr & 0x03FFFFFF)))
+    if (const uint8_t* p = nwii::runtime::g_mmu->get_ptr(0x80000000u | (addr & 0x1FFFFFFF)))
         std::memcpy(buf.data(), p, size);
     else
         for (uint32_t i = 0; i < size; ++i) buf[i] = nwii::runtime::g_mmu->read8(addr + i);
     std::lock_guard<std::mutex> lk(g_dl_snap_mtx);
-    if (g_dl_snap.size() > 1024) g_dl_snap.clear();
-    g_dl_snap[((uint64_t)(addr & 0x03FFFFFF) << 24) ^ size] = std::move(buf);
+    auto& q = g_dl_snap[((uint64_t)(addr & 0x1FFFFFFF) << 24) ^ size];
+    if (q.size() >= 64) q.pop_front();  // calls the parser never saw (e.g. recorded into a list)
+    q.push_back(std::move(buf));
 }
 
 bool GX_DL_Fetch(uint32_t addr, uint32_t size, std::vector<uint8_t>& out) {
     std::lock_guard<std::mutex> lk(g_dl_snap_mtx);
-    auto it = g_dl_snap.find(((uint64_t)(addr & 0x03FFFFFF) << 24) ^ size);
-    if (it == g_dl_snap.end() || it->second.size() != size) return false;
-    out = it->second;
-    return true;
+    auto it = g_dl_snap.find(((uint64_t)(addr & 0x1FFFFFFF) << 24) ^ size);
+    if (it == g_dl_snap.end() || it->second.empty()) return false;
+    out = std::move(it->second.front());
+    it->second.pop_front();
+    return out.size() == size;
 }
+
+// Cache flush records, in push order (see FlushChunk). NWII_NOFLUSHSNAP=1 turns
+// them off: the renderer then reads guest RAM whenever it gets to a draw.
+static std::mutex g_flush_mtx;
+static std::vector<nwii::runtime::gx::FlushRecord> g_flush_pending;
+void GX_FlushSnapshot(uint32_t addr, uint32_t len, bool drop) {
+    static const bool off = std::getenv("NWII_NOFLUSHSNAP") != nullptr;
+    if (off || !nwii::runtime::g_mmu || len == 0 || len > (64u << 20)) return;
+    auto chunk = std::make_shared<nwii::runtime::gx::FlushChunk>();
+    chunk->addr = addr & 0x3FFFFFFF;
+    chunk->len = len;
+    // big flushes (textures, loaded files) are written once: just drop any
+    // older copy so the renderer reads RAM for them
+    if (!drop && len <= (256u << 10)) {
+        chunk->data.resize(len);
+        if (const uint8_t* p = nwii::runtime::g_mmu->get_ptr(addr);
+            p && nwii::runtime::g_mmu->get_ptr(addr + len - 1) == p + len - 1)
+            std::memcpy(chunk->data.data(), p, len);
+        else
+            for (uint32_t i = 0; i < len; ++i) chunk->data[i] = nwii::runtime::g_mmu->read8(addr + i);
+    }
+    uint64_t pos;
+    nwii::runtime::GX_WGPIPE_Publish();  // the flush applies after every byte written so far
+    {
+        std::lock_guard<std::mutex> lk(g_fifo_mutex);
+        pos = g_fifo_in.load();
+    }
+    std::lock_guard<std::mutex> lk(g_flush_mtx);
+    if (g_flush_pending.size() > 200000) g_flush_pending.clear();
+    g_flush_pending.push_back({pos, std::move(chunk)});
+}
+
+// Guided in-between pictures (hle/ap_gameinterp.cpp): the halfway values of a CPU-skinned vertex
+// array, read from addr now (the game puts the array back right after). The parser keeps them
+// beside the array's flushed copy, for the in-between picture's positions. data: those bytes
+// instead (the array may hold its real values again).
+void GX_MidSnapshot(uint32_t addr, uint32_t len, const uint8_t* data) {
+    if (!nwii::runtime::g_mmu || len == 0 || len > (256u << 10)) return;
+    auto chunk = std::make_shared<nwii::runtime::gx::FlushChunk>();
+    chunk->addr = addr & 0x3FFFFFFF;
+    chunk->len = len;
+    chunk->mid = true;
+    chunk->data.resize(len);
+    for (uint32_t i = 0; i < len; ++i) chunk->data[i] = data ? data[i] : nwii::runtime::g_mmu->read8(addr + i);
+    uint64_t pos;
+    nwii::runtime::GX_WGPIPE_Publish();
+    {
+        std::lock_guard<std::mutex> lk(g_fifo_mutex);
+        pos = g_fifo_in.load();
+    }
+    std::lock_guard<std::mutex> lk(g_flush_mtx);
+    g_flush_pending.push_back({pos, std::move(chunk)});
+}
+
+void GX_FlushTakeAll(std::vector<nwii::runtime::gx::FlushRecord>& out) {
+    std::lock_guard<std::mutex> lk(g_flush_mtx);
+    out.insert(out.end(), std::make_move_iterator(g_flush_pending.begin()),
+               std::make_move_iterator(g_flush_pending.end()));
+    g_flush_pending.clear();
+}
+
 } // namespace nwii::runtime
 
 
@@ -93,24 +207,194 @@ void GX_GetXfb(uint32_t* addr, unsigned* w, unsigned* h, unsigned* stride) {
     *stride = g_state.xfbStride;
 }
 
-void ProcessGXFifo() {
+// NWII_RENDERNICE=<n>: run the renderer's worker threads (parse thread, decode helpers) at a lower
+// priority than the game thread. (Tried on a Steam Deck-like 4-core CPU to speed up the game
+// thread's in-between picture: no effect at 5 or 10 - its time there is its own work, not being
+// pushed aside - so it is off by default.)
+static void RendererThreadPriority() {
+#ifdef __linux__
+    static const int nice = [] { const char* e = std::getenv("NWII_RENDERNICE"); return e ? std::atoi(e) : 0; }();
+    if (nice) setpriority(PRIO_PROCESS, (id_t)gettid(), nice);
+#endif
+}
 
-    
-    
+// Worker threads for decoding a batch's draws (ProcessGXFifo). NWII_DECODETHREADS=N sets
+// the thread count including the caller (default: up to 6 on this machine's cores; 1 = no
+// workers). Small batches and NWII_SKINDBG (shared debug counters) decode on the caller.
+class DecodePool {
+public:
+    // never destroyed: tearing it down at exit while workers wait on it hung the process
+    static DecodePool& get() { static DecodePool* p = new DecodePool; return *p; }
+
+    template <class F> void run(size_t n, F fn) {
+        if (workers_.empty() || n < 64 || std::getenv("NWII_SKINDBG")) {
+            for (size_t i = 0; i < n; ++i) fn(i);
+            return;
+        }
+        {
+            std::lock_guard<std::mutex> lk(m_);
+            job_ = [&fn](size_t i) { fn(i); };
+            n_ = n;
+            next_.store(0);
+            busy_ = workers_.size();
+            ++gen_;
+        }
+        cv_.notify_all();
+        work();
+        std::unique_lock<std::mutex> lk(m_);
+        done_cv_.wait(lk, [&] { return busy_ == 0; });
+        job_ = nullptr;
+    }
+
+private:
+    DecodePool() {
+        const char* e = std::getenv("NWII_DECODETHREADS");
+        unsigned hw = std::thread::hardware_concurrency();
+        unsigned total = e ? (unsigned)std::max(1, std::atoi(e)) : std::max(1u, std::min(6u, hw > 4 ? hw - 4 : 1u));
+        for (unsigned i = 1; i < total; ++i)
+            workers_.emplace_back([this] { loop(); });
+        for (auto& t : workers_) t.detach();
+    }
+    void work() {
+        for (size_t i; (i = next_.fetch_add(1)) < n_;) job_(i);
+    }
+    void loop() {
+        RendererThreadPriority();
+        uint64_t seen = 0;
+        for (;;) {
+            {
+                std::unique_lock<std::mutex> lk(m_);
+                cv_.wait(lk, [&] { return gen_ != seen; });
+                seen = gen_;
+            }
+            work();
+            std::lock_guard<std::mutex> lk(m_);
+            if (--busy_ == 0) done_cv_.notify_one();
+        }
+    }
+    std::vector<std::thread> workers_;
+    std::mutex m_;
+    std::condition_variable cv_, done_cv_;
+    std::function<void(size_t)> job_;
+    size_t n_ = 0, busy_ = 0;
+    uint64_t gen_ = 0;
+    std::atomic<size_t> next_{0};
+};
+
+// FIFO bytes taken count as drawn once released (gx_wait_for_renderer)
+struct DoneGuard {
+    uint64_t n;
+    void release() {
+        if (!n) return;
+        { std::lock_guard<std::mutex> lk(s_sync_mutex); g_fifo_done += n; }
+        s_sync_cv.notify_all();
+        n = 0;
+    }
+    ~DoneGuard() { release(); }
+};
+// Holds the parser's draw-done/token signals until the batch is decoded (and, without early
+// release, drawn); the destructor raises them on every path.
+struct DeferGuard {
+    bool on = true;
+    DeferGuard() { nwii::runtime::hw::pe_defer_signals(true); }
+    void release() { if (on) nwii::runtime::hw::pe_defer_signals(false); on = false; }
+    ~DeferGuard() { release(); }
+};
+
+namespace {
+// A block of finished vertices for one batch's draws. With frame interpolation the renderer also
+// reads last frame's vertices (matching draws and blending them), so blocks come from a pool and
+// are reused only once the frame after the one they were drawn in has been copied out.
+struct EmitBlock {
+    std::vector<nwii::runtime::gx::GPUVertex> v;
+    std::atomic<uint64_t> free_at{0};  // reusable once nwii_xfb_copies() reaches this
+};
+// One parsed and decoded batch, waiting to be drawn
+struct Batch {
+    std::vector<nwii::runtime::gx::GXCommand> frame;
+    EmitBlock *blk = nullptr;
+    std::shared_ptr<void> snaps;  // its texture/palette snapshots (fifo_parser.h)
+    unsigned xfb = 0;             // XFB copies in it
+};
+std::atomic<uint64_t> s_copies_drawn{0};  // nwii_xfb_copies() after the last drawn batch
+}  // namespace
+
+// Command vectors are reused: a batch's vector is cleared once drawn and handed to the next
+// parse, keeping its capacity. A new vector each batch (megabytes in town) was fresh memory to
+// fault in and fill every time, most of the parser's command-building time.
+// Clearing one (freeing each draw's bytes and matrices and releasing its shared flush chunks) was
+// ~8% of the renderer's thread, and ~15% of the parse thread's when moved there - the parser
+// limits the busiest town views - so a thread of its own does it between batches.
+// (Never destroyed: at exit, destroying a condition variable the cleaner still waits on blocks
+// forever in glibc, and the process hung after "CPU Core exited".)
+static std::mutex &s_cmd_pool_m = *new std::mutex;
+static std::condition_variable &s_cmd_pool_cv = *new std::condition_variable;
+static auto &s_cmd_pool = *new std::vector<std::vector<nwii::runtime::gx::GXCommand>>;
+static auto &s_cmd_dirty = *new std::vector<std::vector<nwii::runtime::gx::GXCommand>>;
+static void CommandCleaner() {
+    for (;;) {
+        std::vector<nwii::runtime::gx::GXCommand> v;
+        {
+            std::unique_lock<std::mutex> lk(s_cmd_pool_m);
+            s_cmd_pool_cv.wait(lk, [] { return !s_cmd_dirty.empty(); });
+            v = std::move(s_cmd_dirty.back());
+            s_cmd_dirty.pop_back();
+        }
+        v.clear();
+        std::lock_guard<std::mutex> lk(s_cmd_pool_m);
+        s_cmd_pool.push_back(std::move(v));
+    }
+}
+static std::vector<nwii::runtime::gx::GXCommand> TakeCommandVector() {
+    std::lock_guard<std::mutex> lk(s_cmd_pool_m);
+    if (s_cmd_pool.empty()) return {};
+    auto v = std::move(s_cmd_pool.back());
+    s_cmd_pool.pop_back();
+    return v;
+}
+static void RecycleCommandVector(std::vector<nwii::runtime::gx::GXCommand> &&v) {
+    static std::once_flag started;
+    std::call_once(started, [] { std::thread(CommandCleaner).detach(); });
+    std::unique_lock<std::mutex> lk(s_cmd_pool_m);
+    if (s_cmd_pool.size() + s_cmd_dirty.size() >= 4) {
+        lk.unlock();
+        return;  // (v is destroyed here)
+    }
+    s_cmd_dirty.push_back(std::move(v));
+    s_cmd_pool_cv.notify_one();
+}
+
+// Takes the FIFO, parses and decodes it into b (false: nothing to draw). With early release the
+// game is let go here; otherwise the guards are held until the caller has drawn the batch.
+static bool ParseBatch(Batch &b, DoneGuard &done_guard, std::unique_ptr<DeferGuard> &defer) {
     static std::vector<uint8_t> s_parse_buf;
+    // NWII_RENDERDELAY_MS=<n> (testing): stall the renderer before each drain so
+    // it runs further behind the game, to provoke CPU/GPU memory races
+    static const int s_delay_ms = std::getenv("NWII_RENDERDELAY_MS") ? std::atoi(std::getenv("NWII_RENDERDELAY_MS")) : 0;
+    if (s_delay_ms > 0) std::this_thread::sleep_for(std::chrono::milliseconds(s_delay_ms));
+    uint64_t taken = 0;
+    static uint64_t s_taken_total = 0;  // FIFO bytes moved into s_parse_buf so far
     {
         std::lock_guard<std::mutex> lock(g_fifo_mutex);
         if (!g_hw_fifo.empty()) {
+            taken = g_hw_fifo.size();
             s_parse_buf.insert(s_parse_buf.end(), g_hw_fifo.begin(),
                                g_hw_fifo.end());
             g_hw_fifo.clear();
         }
     }
-    if (s_parse_buf.empty()) return;
+    s_taken_total += taken;
+    done_guard.n = taken;
+    if (s_parse_buf.empty()) return false;
+    defer = std::make_unique<DeferGuard>();
 
     auto t0 = std::chrono::steady_clock::now();
-    std::vector<nwii::runtime::gx::GXCommand> commands;
+    std::vector<nwii::runtime::gx::GXCommand> commands = TakeCommandVector();
+    static size_t s_cmd_hint = 0;  // last batch's size: avoids regrowing (moving) every command
+    commands.reserve(s_cmd_hint);
+    nwii::runtime::gx::FifoParser::SetStreamBase(s_taken_total - s_parse_buf.size());
     nwii::runtime::gx::FifoParser::Parse(s_parse_buf, commands);
+    b.snaps = nwii::runtime::gx::TakeParseSnaps();
     auto t1 = std::chrono::steady_clock::now();
     g_stat_parse_us +=
         std::chrono::duration_cast<std::chrono::microseconds>(t1 - t0).count();
@@ -144,12 +428,27 @@ void ProcessGXFifo() {
 
     
     
-    s_carry.insert(s_carry.end(), std::make_move_iterator(commands.begin()),
-                   std::make_move_iterator(commands.end()));
+    s_cmd_hint = std::max(s_cmd_hint, commands.size() + commands.size() / 4);
+    // carry the batch by moving the whole vector when nothing is held over
+    // (always, unless NWII_FRAMEBATCH): moving each command twice was ~10% of
+    // the render thread
+    if (s_carry.empty())
+        s_carry = std::move(commands);
+    else
+        s_carry.insert(s_carry.end(), std::make_move_iterator(commands.begin()),
+                       std::make_move_iterator(commands.end()));
 
     int last_frame_end = -1;
     int prev_frame_end = -1; 
-    for (size_t i = 0; i < s_carry.size(); ++i) {
+    // The window shows the last XFB copy (captured by the renderer), so a
+    // partly drawn EFB never reaches the screen and everything parsed can be
+    // drawn right away. Drawing every frame matters: skipping an older
+    // frame's draws also skipped its render-to-texture passes, leaving stale
+    // or blank textures for a frame. NWII_FRAMEBATCH=1 restores the old
+    // hold-until-XFB-copy batching that drops all but the newest frame.
+    static const bool frame_batch = std::getenv("NWII_FRAMEBATCH") != nullptr;
+    if (!frame_batch) last_frame_end = (int)s_carry.size() - 1;
+    for (size_t i = 0; frame_batch && i < s_carry.size(); ++i) {
         const auto &c = s_carry[i];
         if (c.type == nwii::runtime::gx::GXCommandType::BPRegister &&
             c.reg == 0x52 && (c.val & 0x4000)) {
@@ -158,7 +457,7 @@ void ProcessGXFifo() {
         }
     }
     if (last_frame_end < 0)
-        return; 
+        return false;
 
     
 
@@ -166,16 +465,21 @@ void ProcessGXFifo() {
 
     
 
-    std::vector<nwii::runtime::gx::GXCommand> frame;
-    frame.reserve(s_carry.size());
-    for (int i = 0; i <= last_frame_end; ++i) {
-        auto &c = s_carry[i];
-        if (i <= prev_frame_end &&
-            c.type == nwii::runtime::gx::GXCommandType::DrawPrimitive)
-            continue; 
-        frame.push_back(std::move(c));
+    std::vector<nwii::runtime::gx::GXCommand> &frame = b.frame;
+    if (last_frame_end == (int)s_carry.size() - 1 && prev_frame_end < 0) {
+        frame = std::move(s_carry);
+        s_carry.clear();
+    } else {
+        frame.reserve(s_carry.size());
+        for (int i = 0; i <= last_frame_end; ++i) {
+            auto &c = s_carry[i];
+            if (i <= prev_frame_end &&
+                c.type == nwii::runtime::gx::GXCommandType::DrawPrimitive)
+                continue;
+            frame.push_back(std::move(c));
+        }
+        s_carry.erase(s_carry.begin(), s_carry.begin() + last_frame_end + 1);
     }
-    s_carry.erase(s_carry.begin(), s_carry.begin() + last_frame_end + 1);
 
     // NWII_FRAMESIG: per-frame signature (draw count + TEV colour/konst regs
     // + alpha test). If the WARNING "press" blink exists in our command
@@ -186,7 +490,7 @@ void ProcessGXFifo() {
         for (const auto &c : frame)
             if (c.type == nwii::runtime::gx::GXCommandType::DrawPrimitive) {
                 draws++;
-                verts += c.raw ? c.raw->count : c.vertices.size();
+                verts += c.raw ? c.raw->count : (c.emitted_n ? c.emitted_n : c.vertices.size());
             }
         // Sampled hash of guest MEM1: distinguishes "game logic frozen" from
         // "logic running but the screen is legitimately static".
@@ -218,15 +522,44 @@ void ProcessGXFifo() {
                   << std::dec << "\n";
     }
 
-    ++g_stat_frames;
+    for (const auto &c : frame)
+        if (c.type == nwii::runtime::gx::GXCommandType::BPRegister &&
+            c.reg == 0x52 && (c.val & 0x4000))
+            ++g_stat_frames, ++b.xfb;
     // Decode only the surviving frame's draws (stale frames' draws were
-    // dropped above and their vertices are never built).
+    // dropped above and their vertices are never built). Each draw decodes
+    // from its own parse-time snapshot, so they are spread over worker threads.
     auto d0 = std::chrono::steady_clock::now();
-    for (auto &c : frame) {
-        if (c.type == nwii::runtime::gx::GXCommandType::DrawPrimitive) {
-            nwii::runtime::gx::FifoParser::DecodeDraw(c);
-            ++g_stat_draws;
+    {
+        static std::vector<nwii::runtime::gx::GXCommand *> draws;
+        draws.clear();
+        for (auto &c : frame)
+            if (c.type == nwii::runtime::gx::GXCommandType::DrawPrimitive) draws.push_back(&c);
+        g_stat_draws += draws.size();
+        // one block for the batch's finished vertices, each draw a slot of its vertex count
+        // (a free one from the pool; DrawBatch marks when it can be reused)
+        static std::vector<std::unique_ptr<EmitBlock>> pool;
+        const uint64_t copies = s_copies_drawn.load();
+        EmitBlock *blk = nullptr;
+        for (auto &p : pool)
+            if (p->free_at.load() <= copies && (!blk || p->v.capacity() > blk->v.capacity())) blk = p.get();
+        if (!blk) { pool.push_back(std::make_unique<EmitBlock>()); blk = pool.back().get(); }
+        blk->free_at.store(~0ull);
+        b.blk = blk;
+        auto &emit_block = blk->v;
+        size_t total = 0;
+        for (auto *c : draws) total += c->raw ? c->raw->count : 0;
+        if (emit_block.size() < total) emit_block.resize(total + total / 4);
+        size_t at = 0;
+        for (auto *c : draws) {
+            if (!c->raw) continue;
+            c->emit_dst = emit_block.data() + at;
+            at += c->raw->count;
         }
+        DecodePool::get().run(draws.size(), [](size_t i) {
+            nwii::runtime::gx::FifoParser::DecodeDraw(*draws[i]);
+        });
+        if (s_carry.empty()) nwii::runtime::gx::FifoParser::OverlayRetiredClear();
     }
     auto d1 = std::chrono::steady_clock::now();
     uint64_t decode_us =
@@ -244,7 +577,7 @@ void ProcessGXFifo() {
         auto now = std::chrono::steady_clock::now();
         if (std::chrono::duration_cast<std::chrono::seconds>(now - last).count() >= 2) {
             last = now;
-            std::cout << "[GXPROF] parse+decode_ms=" << g_stat_parse_us / 1000
+            std::cout << std::dec << "[GXPROF] parse+decode_ms=" << g_stat_parse_us / 1000
                       << " (decode_ms=" << g_prof_decode_us_accum / 1000 << ")"
                       << " draws_snap=" << fp::g_prof_draws
                       << " draw_bytes=" << fp::g_prof_draw_bytes
@@ -255,7 +588,7 @@ void ProcessGXFifo() {
                       << " dl_loadindx=" << fp::g_prof_dl_loadindx
                       << " dl_hits=" << fp::g_prof_dl_hits
                       << " unknown=" << fp::g_prof_unknown
-                      << " carry=" << s_carry.size()
+                      << " carry=" << s_carry.size() << " sync_waits=" << g_xfb_waits.load()
                       << " buf=" << s_parse_buf.size() << "\n";
             g_prof_decode_us_accum = 0;
             fp::g_prof_draws = 0;
@@ -270,6 +603,25 @@ void ProcessGXFifo() {
         }
     }
 
+    // Everything the draw phase needs from guest RAM is now copied (vertices
+    // decoded, flushed ranges and display lists taken at parse, texels and
+    // palette loads snapshotted - fifo_parser.h), so the game is released
+    // here and builds its next frame while this one is drawn. Waiting for the
+    // draw as well made game and renderer take turns, and their times added up:
+    // the wide Harmonica Town view (~2250 draws) fell to 20 fps. The HUD flicker
+    // first blamed on this (2026-10-22) was the uninitialised-vertex bug; with
+    // that fixed it showed no flashes. Default since 2026-10-25;
+    // NWII_SERIALRENDER=1 restores the old order.
+    if (nwii::runtime::gx::EarlyReleaseOn()) {
+        defer->release();
+        done_guard.release();
+    }
+    return true;
+}
+
+// Draws a parsed batch (GL thread) and marks when its vertex block can be reused
+static void DrawBatch(Batch &b) {
+    nwii::runtime::gx::UseRenderSnaps(b.snaps);
     if (g_window) {
         if (!g_renderer) {
             g_renderer = nwii::runtime::gx::IRenderer::Create();
@@ -277,18 +629,129 @@ void ProcessGXFifo() {
         }
         if (g_renderer) {
             auto r0 = std::chrono::steady_clock::now();
-            g_renderer->Render(frame);
+            g_renderer->Render(b.frame);
             auto r1 = std::chrono::steady_clock::now();
             g_stat_render_us +=
                 std::chrono::duration_cast<std::chrono::microseconds>(r1 - r0)
                     .count();
         }
     }
+    extern uint64_t nwii_xfb_copies();
+    bool nwii_interp_on();
+    static const bool keep = nwii_interp_on();
+    const uint64_t copies = nwii_xfb_copies();
+    s_copies_drawn.store(copies);
+    if (b.blk) b.blk->free_at.store(keep ? copies + 2 : copies);
+    if (!keep) RecycleCommandVector(std::move(b.frame));  // (the renderer's interpolation looks back at it)
+}
+
+// Parsing on its own thread (default with a window and early release; NWII_SYNCPARSE=1 parses
+// on the GL thread as before). Parse + decode took ~10-14 ms a frame in town on the thread that
+// also draws (~16-23 ms with frame interpolation), so the two no longer fit in 33 ms together.
+// The parse thread queues decoded batches for ProcessGXFifo to draw, and keeps at most one
+// whole frame queued ahead of the renderer: until it is drawn, the FIFO is not taken, so the
+// game (waiting for its bytes to count as drawn, gx_wait_for_renderer) stays within a frame.
+static std::mutex s_q_m;
+static std::condition_variable s_q_cv;
+static std::deque<Batch> s_queue;
+static unsigned s_queued_frames = 0;
+static std::atomic<bool> s_parse_stop{false};
+static std::thread *s_parse_thread = nullptr;
+
+// Whole frames the parse thread may have queued for the renderer. One kept the game within a
+// frame of the screen, but parse and draw then took turns (the next parse waited for the draw):
+// ~10 + ~8 ms a frame, too slow for the 60 a second of the game-side interpolation
+// (hle/ap_gameinterp.cpp), which therefore gets two. NWII_PARSEAHEAD=<n> sets it.
+static unsigned ParseAhead() {
+    static const unsigned n = [] {
+        if (const char *e = std::getenv("NWII_PARSEAHEAD")) return (unsigned)std::max(1, std::atoi(e));
+        extern bool nwii_game_interp();
+        return nwii_game_interp() ? 2u : 1u;
+    }();
+    return n;
+}
+
+static bool ParseThreadOn() {
+    static const bool on = g_window && nwii::runtime::gx::EarlyReleaseOn() && !std::getenv("NWII_SYNCPARSE");
+    return on;
+}
+
+static void ParseLoop() {
+    RendererThreadPriority();
+    while (!s_parse_stop.load()) {
+        {
+            std::unique_lock<std::mutex> lk(s_q_m);
+            s_q_cv.wait(lk, [] { return s_parse_stop.load() || s_queued_frames < ParseAhead(); });
+        }
+        if (s_parse_stop.load()) break;
+        bool has;
+        {
+            std::lock_guard<std::mutex> lk(g_fifo_mutex);
+            has = !g_hw_fifo.empty();
+        }
+        if (!has) {
+            std::this_thread::sleep_for(std::chrono::microseconds(200));
+            continue;
+        }
+        Batch b;
+        DoneGuard done{0};
+        std::unique_ptr<DeferGuard> defer;
+        if (!ParseBatch(b, done, defer)) continue;
+        std::lock_guard<std::mutex> lk(s_q_m);
+        s_queued_frames += b.xfb;
+        s_queue.push_back(std::move(b));
+    }
+}
+
+void ProcessGXFifo() {
+    if (ParseThreadOn()) {
+        if (!s_parse_thread) s_parse_thread = new std::thread(ParseLoop);
+        // only what is queued now: batches arriving meanwhile wait for the next pass, so the
+        // window still gets presented
+        size_t n;
+        {
+            std::lock_guard<std::mutex> lk(s_q_m);
+            n = s_queue.size();
+        }
+        for (; n; --n) {
+            Batch b;
+            {
+                std::lock_guard<std::mutex> lk(s_q_m);
+                b = std::move(s_queue.front());
+                s_queue.pop_front();
+            }
+            DrawBatch(b);
+            {
+                std::lock_guard<std::mutex> lk(s_q_m);
+                s_queued_frames -= b.xfb;
+            }
+            s_q_cv.notify_all();
+            // NWII_ONEPERPASS=1 (experiment): one picture a pass, so the window is presented between
+            // pictures (drawing two in one pass made 12 ms passes); with a swap that waits a whole
+            // refresh the renderer then cannot catch up
+            static const bool one = std::getenv("NWII_ONEPERPASS") != nullptr;
+            if (b.xfb && one) break;
+        }
+        return;
+    }
+    Batch b;
+    DoneGuard done{0};
+    std::unique_ptr<DeferGuard> defer;
+    if (ParseBatch(b, done, defer)) DrawBatch(b);
+}
+
+// Stops the parse thread (before the GL context goes away at exit)
+void GX_StopParseThread() {
+    if (!s_parse_thread) return;
+    s_parse_stop.store(true);
+    s_q_cv.notify_all();
+    s_parse_thread->join();
 }
 
 namespace nwii::runtime {
 
-static inline void wgp_push(uint8_t b) {
+// debug hooks for one byte (NWII_GXDUMP / NWII_WGSEG / NWII_WGTRACE)
+static void wgp_debug(uint8_t b) {
 
     static const char* s_dump_path = std::getenv("NWII_GXDUMP");
     static const char* s_seg_path = std::getenv("NWII_WGSEG");
@@ -350,50 +813,81 @@ static inline void wgp_push(uint8_t b) {
             zeros = 0;
         }
     }
-    g_hw_fifo.push_back(b);
 }
 
+// Write-gather pipe bytes are staged on the game thread (the only writer) and handed to the
+// renderer in chunks: locking g_fifo_mutex for every 1-8 byte write was ~10% of the game thread.
+// GX_WGPIPE_Publish() moves the staged bytes into g_hw_fifo and counts them in g_fifo_in; it runs
+// when 8 KB are staged, before a cache-flush snapshot records its FIFO position, before waiting
+// for the renderer, and from the interrupt poll (ios.cpp), so idle-waiting never strands bytes.
+// (A fixed buffer and a cached redirect check: through a std::vector, the FIFO register reads in
+// other files and the env checks, each 1-8 byte write cost ~13% of the game thread in the busiest
+// town views, ~1 MB of commands a picture.)
+static uint8_t s_wgp_stage[8192 + 64];
+static size_t s_wgp_n = 0;
 
+void GX_WGPIPE_Publish() {
+    if (!s_wgp_n) return;
+    {
+        std::lock_guard<std::mutex> lock(g_fifo_mutex);
+        g_hw_fifo.insert(g_hw_fifo.end(), s_wgp_stage, s_wgp_stage + s_wgp_n);
+        g_fifo_in.fetch_add(s_wgp_n, std::memory_order_relaxed);
+    }
+    s_wgp_n = 0;
+}
 
+static bool wgp_debug_on() {
+    static const bool debug = std::getenv("NWII_GXDUMP") || std::getenv("NWII_WGSEG") ||
+                              std::getenv("NWII_WGTRACE");
+    return debug;
+}
 
+static inline void wgp_push_n(const uint8_t* p, size_t n) {
+    if (wgp_debug_on())
+        for (size_t i = 0; i < n; ++i) wgp_debug(p[i]);
+    std::memcpy(s_wgp_stage + s_wgp_n, p, n);
+    s_wgp_n += n;
+    if (s_wgp_n >= 8192) GX_WGPIPE_Publish();
+}
 
-static bool wgp_redirect(uint8_t b) {
+// The game can point the CPU's FIFO at a RAM buffer other than the GPU's (display list
+// building); those writes go to RAM instead of the pipe. Worked out again whenever either base
+// register is written (GX_WGPIPE_RegsChanged, from hw_pi.cpp/hw_cp.cpp).
+static bool s_wgp_redirect = false;
+void GX_WGPIPE_RegsChanged() {
     uint32_t base, end, wptr;
     nwii::runtime::hw::pi_fifo_get(base, end, wptr);
-    if (base == 0) return false; 
-    uint32_t cp_base = nwii::runtime::hw::cp_fifo_base_reg();
-    if ((base & 0x03FFFFFF) == (cp_base & 0x03FFFFFF))
-        return false; 
-    if (!nwii::runtime::g_mmu) return false;
-    nwii::runtime::g_mmu->write8(0x80000000u | (wptr & 0x01FFFFFFu), b);
-    wptr += 1;
-    if ((wptr & 0x03FFFFFF) > (end & 0x03FFFFFF))
-        wptr = base;
+    s_wgp_redirect = base != 0 && (base & 0x03FFFFFF) != (nwii::runtime::hw::cp_fifo_base_reg() & 0x03FFFFFF);
+}
+
+static void wgp_redirect_n(const uint8_t* p, size_t n) {
+    uint32_t base, end, wptr;
+    nwii::runtime::hw::pi_fifo_get(base, end, wptr);
+    for (size_t i = 0; i < n; ++i) {
+        nwii::runtime::g_mmu->write8(0x80000000u | (wptr & 0x01FFFFFFu), p[i]);
+        wptr += 1;
+        if ((wptr & 0x03FFFFFF) > (end & 0x03FFFFFF))
+            wptr = base;
+    }
     nwii::runtime::hw::pi_fifo_set_wptr(wptr);
-    return true;
+}
+
+static inline void wgp_write(const uint8_t* p, size_t n) {
+    if (__builtin_expect(s_wgp_redirect, 0) && nwii::runtime::g_mmu) wgp_redirect_n(p, n);
+    else wgp_push_n(p, n);
 }
 
 void GX_WGPIPE_Write8(uint8_t val) {
-    if (wgp_redirect(val)) return;
-    std::lock_guard<std::mutex> lock(g_fifo_mutex);
-    wgp_push(val);
+    wgp_write(&val, 1);
 }
 
 void GX_WGPIPE_Write16(uint16_t val) {
-    if (wgp_redirect(val >> 8)) { wgp_redirect(val & 0xFF); return; }
-    std::lock_guard<std::mutex> lock(g_fifo_mutex);
-    wgp_push(val >> 8);
-    wgp_push(val & 0xFF);
+    const uint16_t b = __builtin_bswap16(val);
+    wgp_write((const uint8_t *)&b, 2);
 }
 
 void GX_WGPIPE_Write32(uint32_t val) {
-    if (wgp_redirect(val >> 24)) {
-        wgp_redirect((val >> 16) & 0xFF);
-        wgp_redirect((val >> 8) & 0xFF);
-        wgp_redirect(val & 0xFF);
-        return;
-    }
-    if (std::getenv("NWII_SAMPLE")) {
+    if (NWII_ENV_FLAG("NWII_SAMPLE")) {
         static uint64_t n = 0;
         ++n;
         if (n == 1 || n == 10 || n == 100 || n == 1000 || n == 10000 ||
@@ -401,11 +895,8 @@ void GX_WGPIPE_Write32(uint32_t val) {
             std::cout << "[GX] WGP write32 #" << std::dec << n
                       << " fifo_bytes=" << g_hw_fifo.size() << "\n";
     }
-    std::lock_guard<std::mutex> lock(g_fifo_mutex);
-    wgp_push(val >> 24);
-    wgp_push((val >> 16) & 0xFF);
-    wgp_push((val >> 8) & 0xFF);
-    wgp_push(val & 0xFF);
+    const uint32_t b = __builtin_bswap32(val);
+    wgp_write((const uint8_t *)&b, 4);
 }
 
 void GX_WGPIPE_WriteF32(float val) {
@@ -415,14 +906,9 @@ void GX_WGPIPE_WriteF32(float val) {
 
 void GX_WGPIPE_WriteF64(double val) {
     union { double d; uint64_t i; } u; u.d = val;
-    if (wgp_redirect((u.i >> 56) & 0xFF)) {
-        for (int s = 48; s >= 0; s -= 8)
-            wgp_redirect((u.i >> s) & 0xFF);
-        return;
-    }
-    std::lock_guard<std::mutex> lock(g_fifo_mutex);
-    for (int s = 56; s >= 0; s -= 8)
-        wgp_push((u.i >> s) & 0xFF);
+    uint8_t b[8];
+    for (int i = 0; i < 8; ++i) b[i] = (uint8_t)(u.i >> (56 - 8 * i));
+    wgp_write(b, 8);
 }
 
 } 

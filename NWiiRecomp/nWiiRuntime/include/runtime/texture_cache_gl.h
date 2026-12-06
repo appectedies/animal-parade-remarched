@@ -77,20 +77,46 @@ public:
 
     GLuint get_texture(CPUContext& ctx, const gx::TexStage& stage);
 
+    // the Dolphin-style name of a stage's texture as it is in memory now (dumps; not cached)
+    std::string dolphin_name(CPUContext& ctx, const gx::TexStage& stage);
+
     // EFB copy-to-texture: the renderer registers the GL texture holding an
     // EFB copy under the guest RAM address the game targeted; a texture stage
     // whose base_addr matches samples that copy directly (guest RAM was never
     // written, decoding it would show garbage).
-    void register_efb_texture(uint32_t addr, GLuint tex);
-    GLuint find_efb_texture(uint32_t addr) const;
+    // The copy is only trusted while that RAM still holds what it held at
+    // copy time (a sampled signature of `bytes` bytes): once the game writes
+    // new data there - a movie frame, a texture loaded into reused memory -
+    // the stale copy is dropped and the RAM is decoded as usual.
+    void register_efb_texture(uint32_t addr, GLuint tex, uint32_t bytes);
+    GLuint find_efb_texture(uint32_t addr);
+    // the GL object of a registered copy, to reuse for the next copy there
+    GLuint efb_gl_object(uint32_t addr) const;
 
     void clear();
+
+    // Called at the start of each render batch: texel hashes and EFB-copy
+    // checks are computed once per texture per batch, not once per draw.
+    void begin_batch();
 
 private:
     TextureCache() = default;
 
-    std::unordered_map<TextureKey, GLuint, TextureKeyHash> cache;
-    std::unordered_map<uint32_t, GLuint> efb_textures;
+    uint64_t batch_gen = 1;
+    struct TexelHash { uint64_t gen; uint32_t hash; };
+    std::unordered_map<uint64_t, TexelHash> texel_hash_memo;
+
+    // tex: the decoded game texture; hd: its replacement (hires_textures.h), or -1
+    struct Entry { GLuint tex; int hd; };
+    std::unordered_map<TextureKey, Entry, TextureKeyHash> cache;
+    struct EfbTexture { GLuint tex; uint32_t bytes; uint32_t sig; uint64_t checked_gen = 0; };
+    std::unordered_map<uint32_t, EfbTexture> efb_textures;
+    static uint32_t ram_signature(uint32_t addr, uint32_t bytes);
+    // Use stamps for eviction: when the cache is full, the least recently
+    // used half goes, never a texture just bound for the current draw.
+    std::unordered_map<GLuint, uint64_t> last_use;
+    uint64_t use_clock = 0;
+    void evict_oldest_half();
 
     Image decode_texture(CPUContext& ctx, const gx::TexStage& stage);
 

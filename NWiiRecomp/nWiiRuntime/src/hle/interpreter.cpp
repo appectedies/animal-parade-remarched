@@ -1,3 +1,8 @@
+#include <cstdio>
+#include <vector>
+#include <algorithm>
+#include <chrono>
+#include <map>
 #include "runtime/cpu_context.h"
 #include <iostream>
 #include <cstdlib>
@@ -666,6 +671,24 @@ static bool try_native_helper(CPUContext& ctx) {
 
 
 void interpret_step(CPUContext& ctx) {
+    // NWII_INTERPLOG=1: how often translated code falls back to interpreting (every 5 s, with the
+    // addresses seen most) - e.g. a resume point a function's entry switch doesn't list
+    static const bool ilog = std::getenv("NWII_INTERPLOG") != nullptr;
+    if (ilog) {
+        static uint64_t n = 0;
+        static std::map<uint32_t, uint64_t> at;
+        static auto t0 = std::chrono::steady_clock::now();
+        ++n, ++at[ctx.pc];
+        if (std::chrono::steady_clock::now() - t0 >= std::chrono::seconds(5)) {
+            std::vector<std::pair<uint64_t, uint32_t>> top;
+            for (auto [a, c] : at) top.push_back({c, a});
+            std::sort(top.rbegin(), top.rend());
+            std::printf("[INTERP] %llu steps in 5 s;", (unsigned long long)n);
+            for (size_t i = 0; i < top.size() && i < 6; ++i) std::printf(" %08X x%llu", top[i].second, (unsigned long long)top[i].first);
+            std::printf("\n");
+            n = 0, at.clear(), t0 = std::chrono::steady_clock::now();
+        }
+    }
 
     
 

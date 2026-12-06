@@ -7,6 +7,7 @@
 
 #include <atomic>
 
+namespace nwii::runtime { void GX_WGPIPE_RegsChanged(); }  // hle/gx.cpp: the CPU or GPU FIFO base moved
 namespace nwii::runtime::hw {
 
 std::atomic<uint32_t> pi_intsr = 0;
@@ -47,7 +48,7 @@ void register_pi(MMIODispatcher& dispatcher) {{
                               << " -> 0x" << val << std::dec << std::endl;
                 pi_intmr = val;
             }
-            if (addr == 0xCC00300C) pi_fifo_base = val;
+            if (addr == 0xCC00300C) pi_fifo_base = val, nwii::runtime::GX_WGPIPE_RegsChanged();
             if (addr == 0xCC003010) pi_fifo_end = val;
             if (addr == 0xCC003014) pi_fifo_wptr = val;
         }

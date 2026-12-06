@@ -8,6 +8,10 @@
 #include "recompiler/recompiler.h"
 
 #include <toml++/toml.hpp>
+#include "runtime/riivolution.h"
+#include <algorithm>
+#include <utility>
+#include <vector>
 
 int main(int argc, char** argv) {
     std::string config_path = (argc >= 2) ? argv[1] : "recomp_config.toml";
@@ -35,7 +39,21 @@ int main(int argc, char** argv) {
             std::cout << "Loaded " << config.hle_hooks.size() << " HLE hooks from config.\n";
         }
 
-        
+        if (auto hooks = tbl["hle_prehooks"].as_table()) {
+            for (const auto& [key, val] : *hooks) {
+                uint32_t addr = (uint32_t)std::stoul(std::string(key.str()), nullptr, 16);
+                std::string name = val.value_or(std::string());
+                if (addr != 0 && !name.empty()) config.hle_prehooks[addr] = name;
+            }
+            std::cout << "Loaded " << config.hle_prehooks.size() << " HLE pre-hooks from config.\n";
+        }
+
+        if (auto arr = tbl["hle_disable"].as_array()) {
+            for (auto& node : *arr)
+                if (auto v = node.value<std::string>()) config.hle_disable.push_back(*v);
+            std::cout << "Disabled " << config.hle_disable.size() << " built-in HLE handlers.\n";
+        }
+
         if (auto arr = tbl["rel_aot"].as_array()) {
             for (auto& node : *arr) {
                 if (auto t = node.as_table()) {
@@ -66,6 +84,50 @@ int main(int argc, char** argv) {
     }
 
     std::cout << "Successfully loaded DOL.\n";
+
+    // Mods that change code: their patch's memory patches inside text sections are written into
+    // the executable before analysis, so the translated code includes them (data patches and
+    // files are the runtime's: runtime/mods.h). A patch whose original bytes differ is left out,
+    // as Riivolution does.
+    try {
+        auto tbl = toml::parse_file(config_path);
+        std::string xml = tbl["code_patches"].value_or(std::string());
+        if (!xml.empty() && xml[0] == '~')
+            if (const char* home = std::getenv("HOME")) xml = home + xml.substr(1);
+        if (!xml.empty()) {
+            nwii::riivolution::Patch patch;
+            if (!nwii::riivolution::Load(xml, patch)) {
+                std::cerr << "code_patches: cannot read " << xml << "\n";
+                return 1;
+            }
+            std::vector<std::pair<uint32_t, std::string>> applied;
+            for (const auto& m : patch.memory) {
+                if (m.dolphin_only()) continue;  // (done by a script in the port)
+                nwii::loader::Section* sec = nullptr;
+                for (auto& s : exec.sections)
+                    if (s.is_text && m.address >= s.address && m.address + m.value.size() <= s.address + s.size) sec = &s;
+                if (!sec) continue;  // (data: applied by the runtime)
+                uint8_t* at = sec->data.data() + (m.address - sec->address);
+                if (!m.original.empty() && !std::equal(m.original.begin(), m.original.end(), at)) {
+                    std::printf("code_patches: %08X left out, the original bytes differ (%s)\n", m.address, m.comment.c_str());
+                    continue;
+                }
+                std::copy(m.value.begin(), m.value.end(), at);
+                std::string hex;
+                char t[3];
+                for (uint8_t v : m.value) std::snprintf(t, sizeof t, "%02X", v), hex += t;
+                applied.push_back({m.address, hex});
+                std::printf("code_patches: %08X (%zu bytes) %s\n", m.address, m.value.size(), m.comment.c_str());
+            }
+            std::sort(applied.begin(), applied.end());
+            for (const auto& [addr, hex] : applied) {
+                char a[16];
+                std::snprintf(a, sizeof a, "%08X=", addr);
+                config.code_patches_key += (config.code_patches_key.empty() ? "" : ";") + std::string(a) + hex;
+            }
+            std::cout << "code_patches: " << applied.size() << " code patches from " << xml << "\n";
+        }
+    } catch (...) {}
     std::cout << "Entry point: 0x" << std::hex << (uint32_t)exec.entry_point << std::dec << "\n";
     std::cout << "Sections loaded: " << exec.sections.size() << "\n";
 

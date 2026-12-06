@@ -24,15 +24,22 @@ inline void clear_pi_interrupt(uint32_t mask) {
 
 void vi_trigger_interrupt();
 void ipc_post_reply(uint32_t req_addr); 
+extern bool g_ipc_trace_on; // NWII_IPCTRACE=<s>: trace IPC traffic after s seconds
 void ai_update();
 void dsp_trigger_interrupt();
 
 int dsp_pending_os_interrupt();
 void di_tick();  
 
-size_t dsp_audio_pull(int16_t* out, size_t frames);
+// the game's finished audio (hw_dsp.cpp); pad: silence for frames not ready yet
+size_t dsp_audio_pull(int16_t* out, size_t frames, bool pad = true);
+size_t dsp_audio_backlog();  // frames made and not yet taken
 void pe_signal_token(uint32_t token, bool raise_interrupt); 
 void pe_signal_finish();                                    
+// While deferred, finish/token signals from the FIFO parser are queued and
+// raised only when deferral ends (after the batch has been drawn), so the game
+// can't reuse textures or vertex buffers the renderer hasn't read yet.
+void pe_defer_signals(bool on);
 
 void register_pi(MMIODispatcher &dispatcher);
 

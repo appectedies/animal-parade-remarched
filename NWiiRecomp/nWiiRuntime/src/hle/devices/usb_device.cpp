@@ -140,7 +140,7 @@ private:
         uint32_t n = (uint32_t)evt.size() < len ? (uint32_t)evt.size() : len;
         for (uint32_t i = 0; i < n; ++i)
             ctx.mmu.write8(p + i, evt[i]);
-        if (std::getenv("NWII_SAMPLE")) {
+        if (NWII_ENV_FLAG("NWII_SAMPLE")) {
             std::cout << "[USB] event -> 0x" << std::hex << p << " len=" << std::dec
                       << n << " bytes:";
             for (uint32_t i = 0; i < n && i < 8; ++i)

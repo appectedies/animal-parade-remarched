@@ -1,3 +1,4 @@
+#include <cstdlib>
 #include "runtime/devices.h"
 #include "runtime/config.h"
 #include "runtime/virtual_disc.h"
@@ -82,6 +83,18 @@ public:
             std::cout << "[DI] " << (cmd == 0x71 ? "Read" : "UnencryptedRead")
                       << ": offset=0x" << std::hex << offset << " len=0x" << length
                       << " dst=0x" << dst << std::dec << std::endl;
+            // NWII_DIBT=1: the guest call stack that issued this read
+            static const bool di_bt = std::getenv("NWII_DIBT") != nullptr;
+            if (di_bt) {
+                std::cout << "  [DIBT] lr=0x" << std::hex << ctx.lr;
+                uint32_t sp = ctx.gpr[1];
+                for (int i = 0; i < 14 && sp >= 0x80000000u && sp < 0x94000000u; ++i) {
+                    sp = ctx.mmu.read32(sp);
+                    if (sp < 0x80000000u || sp >= 0x94000000u) break;
+                    std::cout << " <-0x" << ctx.mmu.read32(sp + 4);
+                }
+                std::cout << std::dec << "\n";
+            }
 
             if (dst >= 0x80000000 && dst < 0x94000000 && length > 0 && length < 0x4000000) {
                 std::vector<uint8_t> tmp(length);

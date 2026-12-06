@@ -10,8 +10,7 @@ include(FetchContent)
 FetchContent_Declare(
     raylib
     GIT_REPOSITORY https://github.com/raysan5/raylib.git
-    GIT_TAG        master
-    GIT_SHALLOW    TRUE
+    GIT_TAG        3b12ba162bf58289fd2536604b6c805c128b0813   # pinned (master moves; this commit builds together)
 )
 set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
 set(BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
@@ -21,8 +20,7 @@ FetchContent_MakeAvailable(raylib)
 FetchContent_Declare(
     imgui
     GIT_REPOSITORY https://github.com/ocornut/imgui.git
-    GIT_TAG        docking
-    GIT_SHALLOW    TRUE
+    GIT_TAG        d682dc41f58b98c9343ffbaa7d94f07e9024b3ca   # pinned (docking moves; this commit builds together)
 )
 FetchContent_MakeAvailable(imgui)
 
@@ -30,8 +28,7 @@ FetchContent_MakeAvailable(imgui)
 FetchContent_Declare(
     rlImGui
     GIT_REPOSITORY https://github.com/raylib-extras/rlImGui.git
-    GIT_TAG        main
-    GIT_SHALLOW    TRUE
+    GIT_TAG        1550009359ad975927f7f0e4a3f47e3f27123ea9   # pinned (main moves; this commit builds together)
 )
 FetchContent_MakeAvailable(rlImGui)
 
@@ -39,8 +36,7 @@ FetchContent_MakeAvailable(rlImGui)
 FetchContent_Declare(
     imgui_colortextedit
     GIT_REPOSITORY https://github.com/BalazsJako/ImGuiColorTextEdit.git
-    GIT_TAG        master
-    GIT_SHALLOW    TRUE
+    GIT_TAG        ca2f9f1462e3b60e56351bc466acda448c5ea50d   # pinned (master moves; this commit builds together)
 )
 FetchContent_MakeAvailable(imgui_colortextedit)
 
@@ -48,8 +44,7 @@ FetchContent_MakeAvailable(imgui_colortextedit)
 FetchContent_Declare(
     imgui_club
     GIT_REPOSITORY https://github.com/ocornut/imgui_club.git
-    GIT_TAG        main
-    GIT_SHALLOW    TRUE
+    GIT_TAG        b083116866e05e0d4bccb2c7f28d94a76ee4965e   # pinned (main moves; this commit builds together)
 )
 FetchContent_MakeAvailable(imgui_club)
 
@@ -57,8 +52,7 @@ FetchContent_MakeAvailable(imgui_club)
 FetchContent_Declare(
     imgui_file_dialog
     GIT_REPOSITORY https://github.com/aiekick/ImGuiFileDialog.git
-    GIT_TAG        master
-    GIT_SHALLOW    TRUE
+    GIT_TAG        d0e97b2adc3d3452d72c750c7305dc0291acd052   # pinned (master moves; this commit builds together)
 )
 FetchContent_GetProperties(imgui_file_dialog)
 if(NOT imgui_file_dialog_POPULATED)

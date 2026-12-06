@@ -1,3 +1,4 @@
+#include <deque>
 #include "input/input_manager.h"
 #include "input/sources/gamepad_source.h"
 #include "input/sources/mouse_keyboard_source.h"
@@ -6,9 +7,13 @@
 #include "runtime/config.h"
 #include "runtime/cpu_context.h"
 #include "runtime/virtual_disc.h"
+#include "runtime/mods.h"
+#include "runtime/ui.h"
+#include "runtime/user_settings.h"
 #include <atomic>
 #include <chrono>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -24,6 +29,7 @@ namespace nwii::runtime {
     namespace hw { extern uint32_t g_vi_top_field_base; }
 }
 
+void nwii_hitch_init();  // core/prof.cpp: [system] hitch_capture (after the config is read)
 namespace nwii::runtime {
 uint32_t g_debug_pc = 0;
 MMU *g_mmu = nullptr;
@@ -31,6 +37,7 @@ CPUContext *g_ctx_ptr = nullptr;
 
 bool init(const char *config_path = "config.toml") {
   Config::get().load(config_path);
+  nwii_hitch_init();
   hw::register_all_hw(MMIODispatcher::get());
   return true;
 }
@@ -57,21 +64,239 @@ void cpu_thread_func(nwii::runtime::CPUContext *ctx) {
   }
 }
 
-int main(int argc, char **argv) {
-  if (argc < 2) {
-    std::cerr << "Usage: " << argv[0]
-              << " <path_to_unpacked_game_dir> [config_path]\n";
-    return 1;
-  }
+namespace nwii::runtime::input {
+std::unique_ptr<IInputSource> make_ap_kpad_source();   // src/hle/ap_kpad.cpp (local addition)
+}
 
-  const char *config_path = (argc >= 3) ? argv[2] : "config.toml";
-  if (!nwii::runtime::init(config_path))
+void nwii_prof_init();
+
+extern GLuint g_efb_depth_tex;  // hle/gx/renderer_gl.cpp
+extern GLuint g_efb_color_tex;  // hle/gx/renderer_gl.cpp
+bool nwii_interp_on();          // hle/gx/renderer_gl.cpp
+bool nwii_game_interp();        // hle/ap_gameinterp.cpp
+// display refreshes per game retrace while retraces are locked to the display (0: not locked)
+static std::atomic<int> g_vi_refreshes{0};
+int nwii_vi_refreshes() { return g_vi_refreshes; }
+int nwii_game_pictures();       // hle/ap_gameinterp.cpp: pictures a tick (2, or 4 on a 120 Hz display)
+namespace nwii::runtime {
+extern std::atomic<bool> g_vi_host_locked;  // hle/ios.cpp
+void vi_host_tick();
+}
+
+// NWII_FAKEVSYNC=<hz> (testing offscreen, where the swap does not wait): wait for the next
+// refresh of an imaginary display after each swap, as vsync would
+static void FakeVsync() {
+  static const double fake_hz = std::getenv("NWII_FAKEVSYNC") ? std::atof(std::getenv("NWII_FAKEVSYNC")) : 0;
+  if (fake_hz <= 0) return;
+  static const auto v0 = std::chrono::steady_clock::now();
+  const double per = 1.0 / fake_hz;
+  const double t = std::chrono::duration<double>(std::chrono::steady_clock::now() - v0).count();
+  std::this_thread::sleep_until(v0 + std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+                                         std::chrono::duration<double>((std::floor(t / per) + 1) * per)));
+}
+
+// Lock the game's video retraces to the display (hle/ios.cpp): with the monitor at a
+// multiple of 60 Hz (the display mode's rate; 120 Hz: N = 2), raise a retrace every N
+// refreshes, counted from the elapsed time so a pass that misses a refresh does not slow
+// the game (60.00 instead of 59.94 fields a second). Estimating the rate from swap times
+// was too noisy (late or early swaps released the lock every few seconds). Called after each
+// swap of the window (by the window loop, or the presenting thread).
+static void ViLockAfterSwap(SDL_Window *window) {
+  static const bool vi_lock_off = std::getenv("NWII_NOVSYNCLOCK") != nullptr;
+  if (!vi_lock_off) {
+    using nwii::runtime::g_vi_host_locked;
+    using nwii::runtime::vi_host_tick;
+    static auto last_swap = std::chrono::steady_clock::now();
+    static double ticks_acc = 0;
+    static int hz = -1, n = 0, check = 0;
+    if (hz < 0 || ++check >= 600) {  // the display's rate, rechecked every few seconds
+      check = 0;
+      SDL_DisplayMode mode{};
+      const int d = SDL_GetWindowDisplayIndex(window);
+      static const char *force = std::getenv("NWII_DISPLAYHZ");  // testing: pretend this rate
+      const int r = force ? std::atoi(force)
+                  : d >= 0 && SDL_GetCurrentDisplayMode(d, &mode) == 0 ? mode.refresh_rate : 0;
+      const int nn = r > 0 && (r + 1) / 60 >= 1 && std::abs(r - 60 * ((r + 1) / 60)) <= 1 ? (r + 1) / 60 : 0;
+      if (r != hz || nn != n) {
+        std::cout << "[VI] display " << r << " Hz: retraces "
+                  << (nn ? "locked to the display, every " + std::to_string(nn) + " refreshes"
+                         : std::string("on the game clock"))
+                  << std::endl;
+        hz = r, n = nn, ticks_acc = 0;
+        g_vi_refreshes = nn;
+        g_vi_host_locked = n > 0;
+      }
+    }
+    const auto tswap = std::chrono::steady_clock::now();
+    const double dt = std::chrono::duration<double, std::milli>(tswap - last_swap).count();
+    last_swap = tswap;
+    if (n > 0) {
+      // elapsed refreshes, from the time (a swap that does not wait, offscreen or with
+      // vsync off, must not speed the game up); the retrace goes out right after a swap
+      ticks_acc += dt * hz / 1000.0;
+      if (ticks_acc >= n - 0.5) {  // (half a refresh early: the swap that ends the Nth)
+        vi_host_tick();
+        ticks_acc -= n;              // the remainder carries over, below zero too
+        if (ticks_acc > n) ticks_acc = 0;  // a long stall: the ticks it covered are not owed
+      }
+    }
+  }
+}
+
+// The presenting thread (with the game-side interpolation, hle/ap_gameinterp.cpp): the window is
+// shown from its own thread and GL context (sharing textures with the renderer's), so a picture
+// reaches the screen on a steady schedule however long drawing the next one takes. Drawing and
+// presenting in one loop made passes of 4 and 12 ms (a pass that drew a picture), and picture
+// changes landed a refresh early or late (seen as choppy walking at 120 Hz). The renderer
+// publishes each finished picture with a fence (renderer_gl.cpp nwii_picture); each picture is
+// shown for the display's refreshes per retrace, in turn. NWII_NOPRESENTTHREAD=1 keeps the window
+// in the main loop.
+static std::atomic<bool> s_present_on{false}, s_present_stop{false};
+bool nwii_present_thread_on() { return s_present_on; }
+
+static void PresentLoop(SDL_Window *window, SDL_GLContext pctx) {
+  SDL_GL_MakeCurrent(window, pctx);
+  SDL_GL_SetSwapInterval(1);
+  extern uint64_t nwii_pictures_published();
+  extern bool nwii_picture(uint64_t, GLuint *, GLsync *, unsigned *, unsigned *);
+  extern void nwii_perf_present(double, uint64_t, bool);
+  extern int nwii_display_scale();
+  extern bool nwii_widescreen();
+  GLuint read_fbo = 0;
+  glGenFramebuffers(1, &read_fbo);
+  std::deque<uint64_t> waiting;
+  uint64_t seen = 0;
+  int64_t cur = -1;
+  const auto t0 = std::chrono::steady_clock::now();
+  auto shown_at = t0;
+  while (!s_present_stop) {
+    const auto now = std::chrono::steady_clock::now();
+    for (const uint64_t pub = nwii_pictures_published(); seen < pub; ++seen) waiting.push_back(seen);
+    const int pics = nwii_game_interp() ? nwii_game_pictures() : 2;
+    while (waiting.size() > (size_t)pics + 1) waiting.pop_front();  // (a stall)
+    // each picture for the display's refreshes per retrace (due half a refresh early) - with four
+    // pictures a tick (two a retrace: hle/ap_gameinterp.cpp) half of them; with the retraces on
+    // the game clock (a display not at a multiple of 60 Hz) as each arrives
+    const int n = g_vi_refreshes;
+    const double per = n > 0 ? std::max(1.0, n * 2.0 / pics) : 0.0;
+    const double due = n > 0 ? (per - 0.5) / (60.0 * n) : 0.0;
+    if (!waiting.empty() && (cur < 0 || std::chrono::duration<double>(now - shown_at).count() >= due)) {
+      cur = (int64_t)waiting.front(), shown_at = now;
+      waiting.pop_front();
+    }
+    int dw = 0, dh = 0;
+    SDL_GL_GetDrawableSize(window, &dw, &dh);
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glViewport(0, 0, dw, dh);
+    glClearColor(0, 0, 0, 1);
+    glClear(GL_COLOR_BUFFER_BIT);
+    GLuint tex = 0;
+    GLsync fence = nullptr;
+    unsigned w = 0, h = 0;
+    if (cur >= 0 && dw > 0 && dh > 0 && nwii_picture((uint64_t)cur, &tex, &fence, &w, &h)) {
+      if (fence) glWaitSync(fence, 0, GL_TIMEOUT_IGNORED);
+      glBindFramebuffer(GL_READ_FRAMEBUFFER, read_fbo);
+      glFramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, tex, 0);
+      glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+      const GLint S = nwii_display_scale(), src_w = w ? (GLint)w : 640, src_h = h ? (GLint)h : 480;
+      // the picture keeps its shape (4:3, or 16:9 with widescreen) with black bars around it
+      const double aspect = nwii_widescreen() ? 16.0 / 9.0 : 4.0 / 3.0;
+      GLint vw = dw, vh = dh;
+      if ((double)dw / dh > aspect) vw = (GLint)std::lround(dh * aspect);
+      else vh = (GLint)std::lround(dw / aspect);
+      const GLint vx = (dw - vw) / 2, vy = (dh - vh) / 2;
+      glBlitFramebuffer(0, (480 - src_h) * S, src_w * S, 480 * S, vx, vy, vx + vw, vy + vh, GL_COLOR_BUFFER_BIT, GL_LINEAR);
+      nwii_perf_present(std::chrono::duration<double>(now - t0).count(), (uint64_t)cur, false);
+    }
+    nwii::runtime::ui::OverlayDraw(window);  // (the in-game menu, when open)
+    SDL_GL_SwapWindow(window);
+    FakeVsync();
+    ViLockAfterSwap(window);
+    if (std::chrono::steady_clock::now() - now < std::chrono::milliseconds(1))
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));  // (a swap that does not wait)
+  }
+  glDeleteFramebuffers(1, &read_fbo);
+  SDL_GL_MakeCurrent(window, nullptr);
+}
+
+// Moves the game's finished audio to the sound device. Only samples the game has made are queued
+// (topping up in fixed 32 ms pieces padded with silence put gaps into the sound). The game makes
+// sound exactly as fast as the device plays it, so the queue only keeps a cushion it was given at
+// the start: playback waits until ~50 ms are queued, and if the device ever runs dry it pauses
+// and fills that cushion again - one short pause instead of steady crackling (measured: with no
+// cushion the queue sat at 0-2 ms and ran dry hundreds of times in five seconds).
+static void FeedAudio(SDL_AudioDeviceID dev) {
+  if (dev <= 0) return;
+  static int16_t abuf[1024 * 2];
+  constexpr Uint32 kCushion = 1600 * 4;  // 50 ms at 32 kHz, stereo s16
+  static bool playing = false;
+  // NWII_AUDIOLOG=1: how often the device ran dry and the queue's low point (every 5 s)
+  static const bool alog = std::getenv("NWII_AUDIOLOG") != nullptr;
+  static uint64_t feeds = 0, dry = 0, queued_frames = 0;
+  static Uint32 low = ~0u;
+  static auto t0 = std::chrono::steady_clock::now();
+  const Uint32 before = SDL_GetQueuedAudioSize(dev);
+  if (alog && playing) ++feeds, dry += before == 0, low = std::min(low, before);  // (only while playing)
+  if (playing && before == 0) {
+    SDL_PauseAudioDevice(dev, 1);  // ran dry: wait for the cushion again
+    playing = false;
+  }
+  while (SDL_GetQueuedAudioSize(dev) < 2 * kCushion) {
+    const size_t n = nwii::runtime::hw::dsp_audio_pull(abuf, 1024, false);
+    if (!n) break;
+    if (const float v = nwii::runtime::settings::Volume(); v < 1.f)  // (the menu's volume)
+      for (size_t i = 0; i < n * 2; ++i) abuf[i] = (int16_t)std::lround(abuf[i] * v);
+    SDL_QueueAudio(dev, abuf, (Uint32)(n * 4));
+    queued_frames += n;
+  }
+  if (!playing && SDL_GetQueuedAudioSize(dev) >= kCushion) {
+    SDL_PauseAudioDevice(dev, 0);
+    playing = true;
+  }
+  if (alog && std::chrono::steady_clock::now() - t0 >= std::chrono::seconds(5)) {
+    std::printf("[AUDIO] device: %llu frames queued (%.0f/s), ran dry at %llu of %llu checks, lowest %.1f ms queued; game backlog %zu frames\n",
+                (unsigned long long)queued_frames, queued_frames / 5.0, (unsigned long long)dry, (unsigned long long)feeds,
+                low / 4 / 32.0, nwii::runtime::hw::dsp_audio_backlog());
+    feeds = dry = queued_frames = 0, low = ~0u, t0 = std::chrono::steady_clock::now();
+  }
+}
+
+// In a profile-recording build (NWII_PGO=gen) the counts are written at a normal exit;
+// NWII_PGO_DUMPAT=<s> writes them after s seconds and ends the run there (scripted runs).
+extern "C" void __gcov_dump(void) __attribute__((weak));
+
+int main(int argc, char **argv) {
+  nwii_prof_init(); // NWII_PROF=<start s>: built-in sampling profiler (src/core/prof.cpp)
+  if (const char *e = std::getenv("NWII_PGO_DUMPAT"); e && __gcov_dump) {
+    const double secs = std::atof(e);
+    std::thread([secs] {
+      std::this_thread::sleep_for(std::chrono::duration<double>(secs));
+      __gcov_dump();
+      std::printf("[PGO] profile counts written\n");
+      std::fflush(stdout);
+      std::_Exit(0);
+    }).detach();
+  }
+  // AnimalParade [game folder] [config.toml]: with no game folder, the one chosen on the start
+  // screen (the player's settings, user_settings.h); with no config, config.toml next to the
+  // program (else in the current folder)
+  std::string config_path = argc >= 3 ? argv[2] : "config.toml";
+  if (argc < 3) {
+    if (char *base = SDL_GetBasePath()) {
+      if (std::filesystem::exists(std::string(base) + "config.toml")) config_path = std::string(base) + "config.toml";
+      SDL_free(base);
+    }
+  }
+  nwii::runtime::ui::SetCommandLine(argc, argv);
+  if (!nwii::runtime::init(config_path.c_str()))
     return 1;
-  nwii::runtime::Config::get().game_dir = argv[1];
+  nwii::runtime::settings::Load();
+  nwii::runtime::Config::get().game_dir = nwii::runtime::ui::FindGameDir(argc >= 2 ? argv[1] : nwii::runtime::settings::Get().game_dir);
 
   {
     using namespace nwii::runtime::input;
     auto& im = InputManager::get();
+    im.add_source(make_ap_kpad_source());              // Animal Parade KPADRead (local addition)
     int mode = nwii::runtime::Config::get().input_mode;
     switch (mode) {
     case 1: 
@@ -147,6 +372,7 @@ int main(int argc, char **argv) {
 #endif
     bool use_gl = (nwii::runtime::Config::get().backend == nwii::runtime::Backend::OpenGL);
     uint32_t window_flags = SDL_WINDOW_SHOWN | SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI;
+    if (nwii::runtime::Config::get().fullscreen) window_flags |= SDL_WINDOW_FULLSCREEN_DESKTOP;
     if (use_gl) {
         window_flags |= SDL_WINDOW_OPENGL;
     } else {
@@ -156,7 +382,13 @@ int main(int argc, char **argv) {
     }
     window = SDL_CreateWindow("NWiiRecomp", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
                               nwii::runtime::Config::get().window_width,
-                              nwii::runtime::Config::get().window_height,
+                              [] {  // widescreen: a 16:9 window of the configured width
+                                // (as nwii_widescreen() will say, which can't be asked yet: the start
+                                // screen may still change it)
+                                const auto &c = nwii::runtime::Config::get();
+                                const char *e = std::getenv("NWII_WIDESCREEN");
+                                return (e ? std::atoi(e) != 0 : c.widescreen) ? c.window_width * 9 / 16 : c.window_height;
+                              }(),
                               window_flags);
     if (!window) {
       std::cerr << "SDL_CreateWindow failed: " << SDL_GetError() << "\n";
@@ -180,24 +412,56 @@ int main(int argc, char **argv) {
                 << (const char *)glGetString(GL_VERSION) << std::endl;
       SDL_GL_SetSwapInterval(1);
     }
+    // the start screen: the game folder and settings (they take effect from here on)
+    if (use_gl && nwii::runtime::ui::WantStartScreen() && !nwii::runtime::ui::StartScreen(window)) {
+      SDL_Quit();
+      return 0;
+    }
+    nwii::runtime::ui::MarkStarted();
+    if (const std::string problem = nwii::runtime::ui::CheckGameDir(nwii::runtime::Config::get().game_dir); !problem.empty()) {
+      std::cerr << "[Start] " << (nwii::runtime::Config::get().game_dir.empty() ? "no game folder" : nwii::runtime::Config::get().game_dir)
+                << ": " << problem << std::endl;
+      return 1;
+    }
     
+    extern int nwii_efb_scale();
+    const int efb_s = nwii_efb_scale();  // internal resolution (renderer_gl.cpp)
+    if (efb_s > 1) std::cout << "[GL] internal resolution " << 640 * efb_s << "x" << 480 * efb_s << std::endl;
+    // With frame interpolation the EFB (colour and depth) has two layers: the frame as the game
+    // made it and the in-between frame, drawn by the same instanced draw calls. Reads and blits
+    // from a layered framebuffer see layer 0.
+    const bool interp = nwii_interp_on();
+    const GLenum efb_target = interp ? GL_TEXTURE_2D_ARRAY : GL_TEXTURE_2D;
     glGenFramebuffers(1, &efb_fbo);
     glBindFramebuffer(GL_FRAMEBUFFER, efb_fbo);
     glGenTextures(1, &efb_tex);
-    glBindTexture(GL_TEXTURE_2D, efb_tex);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 640, 480, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, efb_tex, 0);
+    g_efb_color_tex = efb_tex;
+    glBindTexture(efb_target, efb_tex);
+    if (interp)
+      glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, GL_RGBA8, 640 * efb_s, 480 * efb_s, 2, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+    else
+      glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 640 * efb_s, 480 * efb_s, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+    glTexParameteri(efb_target, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(efb_target, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    if (interp) glFramebufferTexture(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, efb_tex, 0);
+    else glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, efb_tex, 0);
     {
 
       
-      GLuint efb_depth_rbo = 0;
-      glGenRenderbuffers(1, &efb_depth_rbo);
-      glBindRenderbuffer(GL_RENDERBUFFER, efb_depth_rbo);
-      glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, 640, 480);
-      glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT,
-                                GL_RENDERBUFFER, efb_depth_rbo);
+      // a texture rather than a renderbuffer, so EFB depth copies (the
+      // game's depth-of-field reads them) can sample it (renderer_gl.cpp)
+      glGenTextures(1, &g_efb_depth_tex);
+      glBindTexture(efb_target, g_efb_depth_tex);
+      if (interp)
+        glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, GL_DEPTH_COMPONENT24, 640 * efb_s, 480 * efb_s, 2, 0,
+                     GL_DEPTH_COMPONENT, GL_UNSIGNED_INT, nullptr);
+      else
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24, 640 * efb_s, 480 * efb_s, 0, GL_DEPTH_COMPONENT,
+                     GL_UNSIGNED_INT, nullptr);
+      glTexParameteri(efb_target, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+      glTexParameteri(efb_target, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+      if (interp) glFramebufferTexture(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, g_efb_depth_tex, 0);
+      else glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, g_efb_depth_tex, 0);
     }
     {
       
@@ -218,16 +482,16 @@ int main(int argc, char **argv) {
     want.format = AUDIO_S16SYS;
     want.channels = 2;
     want.samples = 1024;
-    audio_dev = SDL_OpenAudioDevice(NULL, 0, &want, &have, 0);
-    if (audio_dev > 0) SDL_PauseAudioDevice(audio_dev, 0);
+    audio_dev = SDL_OpenAudioDevice(NULL, 0, &want, &have, 0);  // (FeedAudio starts it once filled)
   }
 
   auto ctx = std::make_unique<nwii::runtime::CPUContext>();
   nwii::runtime::g_mmu = &ctx->mmu;
 
   nwii::loader::Executable exe;
-  if (!exe.load_unpacked_game(argv[1]))
+  if (!exe.load_unpacked_game(nwii::runtime::Config::get().game_dir))
     return 1;
+  nwii::runtime::mods::Init();  // (file replacements reach the virtual disc before its init)
 
   uint32_t arena_lo = 0x80000000;
   
@@ -303,7 +567,7 @@ int main(int argc, char **argv) {
   
   uint32_t arena_hi = 0x81700000;
   auto &vdisc = nwii::runtime::VirtualDisc::get();
-  if (vdisc.init(argv[1])) {
+  if (vdisc.init(nwii::runtime::Config::get().game_dir)) {
     const auto &boot = vdisc.boot_data();
     
     for (size_t i = 0; i < 0x20 && i < boot.size(); ++i)
@@ -356,7 +620,7 @@ int main(int argc, char **argv) {
     if (fst_base >= 0x80000000 && fst_base < 0x81800000)
       gc_arena_hi = fst_base & ~31u;
     std::filesystem::path bi2_path =
-        std::filesystem::path(argv[1]) / "sys" / "bi2.bin";
+        std::filesystem::path(nwii::runtime::Config::get().game_dir) / "sys" / "bi2.bin";
     if (std::filesystem::exists(bi2_path)) {
       std::ifstream bi2(bi2_path, std::ios::binary);
       std::vector<char> bi2_data((std::istreambuf_iterator<char>(bi2)),
@@ -439,6 +703,28 @@ int main(int argc, char **argv) {
 
   nwii::runtime::init_ipc_client(*ctx);
 
+  {
+    // widescreen for a game without its own 16:9 mode: the config's memory patches (its camera's
+    // aspect), applied before the game starts
+    const char *ws = std::getenv("NWII_WIDESCREEN");
+    if (ws ? std::atoi(ws) != 0 : nwii::runtime::Config::get().widescreen)
+      for (const auto &[addr, val] : nwii::runtime::Config::get().widescreen_patches) {
+        std::cout << "[WIDE] patch " << std::hex << addr << " = " << val << " (was "
+                  << ctx->mmu.read32(addr) << ")" << std::dec << std::endl;
+        ctx->mmu.write32(addr, val);
+      }
+  }
+  {
+    std::vector<std::pair<uint32_t, uint32_t>> text;
+    for (const auto &sec : exe.sections)
+      if (sec.is_text) text.push_back({sec.address, sec.address + (uint32_t)sec.size});
+    nwii::runtime::mods::ApplyMemory(*ctx, text);
+  }
+  {
+    // the game code rewritten as readable C++ takes over its functions (src/game/game.h)
+    extern void nwii_game_install();
+    nwii_game_install();
+  }
   std::thread cpu_thread(cpu_thread_func, ctx.get());
 
   if (headless) {
@@ -449,6 +735,14 @@ int main(int argc, char **argv) {
 
       
       nwii::runtime::input::InputManager::get().update();
+      if (NWII_ENV_FLAG("NWII_LOOPLOG")) {
+        // NWII_LOOPLOG=1: report main-loop passes slower than 100 ms
+        static auto prev = std::chrono::steady_clock::now();
+        const auto now = std::chrono::steady_clock::now();
+        const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(now - prev).count();
+        if (ms > 100) std::printf("[LOOP] pass took %lld ms\n", (long long)ms);
+        prev = now;
+      }
 
       extern void ProcessGXFifo();
       ProcessGXFifo();
@@ -459,13 +753,18 @@ int main(int argc, char **argv) {
                   << " cb=" << (ctx->in_callback ? 1 : 0) << " inst=" << std::dec
                   << ctx->inst_count << "\n";
         
+        // NWII_PEEK=addr,words[;addr,words...]
         if (const char *env = std::getenv("NWII_PEEK")) {
-          uint32_t pa = 0, pw = 8;
-          if (std::sscanf(env, "%x,%u", &pa, &pw) >= 1 && pa) {
-            std::cout << "[Peek] " << std::hex << pa << ":";
-            for (uint32_t i = 0; i < pw && i < 32; i++)
-              std::cout << " " << ctx->mmu.read32(pa + i * 4);
-            std::cout << std::dec << "\n";
+          for (const char *q = env; q && *q;) {
+            uint32_t pa = 0, pw = 8;
+            if (std::sscanf(q, "%x,%u", &pa, &pw) >= 1 && pa) {
+              std::cout << "[Peek] " << std::hex << pa << ":";
+              for (uint32_t i = 0; i < pw && i < 32; i++)
+                std::cout << " " << ctx->mmu.read32(pa + i * 4);
+              std::cout << std::dec << "\n";
+            }
+            q = std::strchr(q, ';');
+            if (q) q++;
           }
         }
 
@@ -544,19 +843,122 @@ int main(int argc, char **argv) {
     unsigned xfb_w = 0, xfb_h = 0;
     bool quit = false;
 
+    // the presenting thread (see PresentLoop): the renderer's context moves to a hidden window
+    std::thread present_thread;
+    SDL_Window *render_window = nullptr;
+    SDL_GLContext present_ctx = nullptr;
+    if (!headless && gl_ctx && nwii_game_interp() && !std::getenv("NWII_NOPRESENTTHREAD")) {
+      render_window = SDL_CreateWindow("NWiiRecomp (render)", 0, 0, 16, 16, SDL_WINDOW_OPENGL | SDL_WINDOW_HIDDEN);
+      SDL_GL_SetAttribute(SDL_GL_SHARE_WITH_CURRENT_CONTEXT, 1);
+      present_ctx = render_window ? SDL_GL_CreateContext(window) : nullptr;  // (current here now)
+      if (present_ctx && SDL_GL_MakeCurrent(render_window, gl_ctx) == 0) {
+        s_present_on = true;
+        present_thread = std::thread(PresentLoop, window, present_ctx);
+        std::cout << "[GL] presenting from its own thread" << std::endl;
+      } else {
+        std::cerr << "[GL] no presenting thread: " << SDL_GetError() << std::endl;
+        SDL_GL_MakeCurrent(window, gl_ctx);
+        if (present_ctx) SDL_GL_DeleteContext(present_ctx), present_ctx = nullptr;
+        if (render_window) SDL_DestroyWindow(render_window), render_window = nullptr;
+      }
+    }
+
     while (!quit && ctx->is_running) {
       if (!headless) {
         SDL_Event e;
         while (SDL_PollEvent(&e)) {
           if (e.type == SDL_QUIT) quit = true;
+          if (nwii::runtime::ui::OverlayEvent(e)) continue;  // (F1, the right stick: the in-game menu)
+          // the mouse wheel: the game's menus and its quick tool switch (hle/ap_menumouse.cpp)
+          if (e.type == SDL_MOUSEWHEEL && !nwii::runtime::ui::OverlayOpen()) {
+            extern void MenuMouseWheel(int);
+            MenuMouseWheel(e.wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -e.wheel.y : e.wheel.y);
+          }
+          // (SDL sends SDL_QUIT only when the last window closes; the presenting thread's
+          // renderer keeps a hidden window open)
+          if (e.type == SDL_WINDOWEVENT && e.window.event == SDL_WINDOWEVENT_CLOSE &&
+              window && e.window.windowID == SDL_GetWindowID(window))
+            quit = true;
+          // F9: 10-second performance capture into perf-captures/<date-time>/ (core/prof.cpp)
+          if (e.type == SDL_KEYDOWN && e.key.keysym.sym == SDLK_F9 && !e.key.repeat) {
+            extern void nwii_perf_capture(double);
+            nwii_perf_capture(10.0);
+          }
+          // F8: list every draw of the next frame (renderer_gl.cpp, as NWII_DUMPAT)
+          if (e.type == SDL_KEYDOWN && e.key.keysym.sym == SDLK_F8 && !e.key.repeat) {
+            extern std::atomic<bool> g_dump_key;
+            g_dump_key = true;
+          }
+          // F10: log how the next two frames' 2D is placed in widescreen (widescreen-dump.txt)
+          if (e.type == SDL_KEYDOWN && e.key.keysym.sym == SDLK_F10 && !e.key.repeat) {
+            extern std::atomic<int> g_wide_dump;
+            g_wide_dump = 2;
+          }
+          // F11: borderless fullscreen on/off
+          if (e.type == SDL_KEYDOWN && e.key.keysym.sym == SDLK_F11 && !e.key.repeat && window) {
+            const bool fs = SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN_DESKTOP;
+            SDL_SetWindowFullscreen(window, fs ? 0 : SDL_WINDOW_FULLSCREEN_DESKTOP);
+          }
         }
       }
 
+      {
+        // NWII_F8AT=<s>: one F8 press (frame dump) at s seconds (tests)
+        static const char *f8_at = std::getenv("NWII_F8AT");
+        static const auto f8_t0 = std::chrono::steady_clock::now();
+        static bool f8_done = false;
+        if (f8_at && !f8_done &&
+            std::chrono::duration<double>(std::chrono::steady_clock::now() - f8_t0).count() >= std::atof(f8_at)) {
+          f8_done = true;
+          SDL_Event f8{};
+          f8.type = SDL_KEYDOWN;
+          f8.key.keysym.sym = SDLK_F8;
+          SDL_PushEvent(&f8);
+        }
+        // NWII_MENUAT=<open s>:<close s>: F1 presses for the in-game menu (tests)
+        static const char *menu_at = std::getenv("NWII_MENUAT");
+        static const auto menu_t0 = std::chrono::steady_clock::now();
+        static int menu_step = 0;
+        if (menu_at && menu_step < 2) {
+          const double t = std::chrono::duration<double>(std::chrono::steady_clock::now() - menu_t0).count();
+          const double due = menu_step == 0 ? std::atof(menu_at) : std::atof(std::strchr(menu_at, ':') ? std::strchr(menu_at, ':') + 1 : "1e9");
+          if (t >= due) {
+            SDL_Event f1{};
+            f1.type = SDL_KEYDOWN;
+            f1.key.keysym.sym = SDLK_F1;
+            SDL_PushEvent(&f1);
+            ++menu_step;
+          }
+        }
+      }
       nwii::runtime::input::InputManager::get().update();
+      {
+        // NWII_PERFAT=<s>: start the F9 performance capture at that many seconds (scripted tests);
+        // NWII_PERFSECS=<s>: its length (default 10)
+        static const double perf_secs = std::getenv("NWII_PERFSECS") ? std::atof(std::getenv("NWII_PERFSECS")) : 10.0;
+        static const double perf_at = std::getenv("NWII_PERFAT") ? std::atof(std::getenv("NWII_PERFAT")) : -1;
+        static const auto perf_t0 = std::chrono::steady_clock::now();
+        static bool perf_done = false;
+        if (perf_at >= 0 && !perf_done &&
+            std::chrono::duration<double>(std::chrono::steady_clock::now() - perf_t0).count() >= perf_at) {
+          perf_done = true;
+          extern void nwii_perf_capture(double);
+          nwii_perf_capture(perf_secs);
+        }
+      }
+      if (NWII_ENV_FLAG("NWII_LOOPLOG")) {
+        // NWII_LOOPLOG=1: report main-loop passes slower than 100 ms
+        static auto prev = std::chrono::steady_clock::now();
+        const auto now = std::chrono::steady_clock::now();
+        const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(now - prev).count();
+        if (ms > 100) std::printf("[LOOP] pass took %lld ms\n", (long long)ms);
+        prev = now;
+      }
 
       if (!headless) {
+        extern int nwii_efb_scale();
         glBindFramebuffer(GL_FRAMEBUFFER, efb_fbo);
-        glViewport(0, 0, 640, 480);
+        glViewport(0, 0, 640 * nwii_efb_scale(), 480 * nwii_efb_scale());
       }
 
       extern void GX_GetXfb(uint32_t*, unsigned*, unsigned*, unsigned*);
@@ -600,7 +1002,28 @@ int main(int argc, char **argv) {
       extern void ProcessGXFifo();
       ProcessGXFifo();
 
-      
+      // NWII_PRESENTONXFB=1 (experiment): present only when the game has
+      // copied out a new frame (or after 50 ms) and drain the FIFO every
+      // 250 us in between, instead of once per vsync'd pass. Tested
+      // 2026-10-21 and made flicker worse (stray hay polygons over the boy in
+      // the wagon scene, floor through clothes in the house), so it is off:
+      // reading guest RAM sooner exposes more half-written vertex data, not
+      // less. Kept for the investigation.
+      if (!headless) {
+        static const bool every = std::getenv("NWII_PRESENTONXFB") == nullptr;
+        extern uint64_t nwii_xfb_copies();
+        static uint64_t presented = 0;
+        static auto last_present = std::chrono::steady_clock::now();
+        const auto now = std::chrono::steady_clock::now();
+        const uint64_t copies = nwii_xfb_copies();
+        if (!every && copies == presented && now - last_present < std::chrono::milliseconds(50)) {
+          FeedAudio(audio_dev);
+          std::this_thread::sleep_for(std::chrono::microseconds(250));
+          continue;
+        }
+        presented = copies;
+        last_present = now;
+      }
 
       if (!headless) {
         static auto t0 = std::chrono::steady_clock::now();
@@ -613,15 +1036,18 @@ int main(int argc, char **argv) {
           extern uint64_t g_stat_parse_us, g_stat_render_us;
           extern uint64_t nwii_stat_hash0(), nwii_stat_shaders();
           std::vector<unsigned char> p(640 * 480 * 4);
+          extern void nwii_read_efb_pixels(int, int, int, int, GLenum, void *);
           glBindFramebuffer(GL_READ_FRAMEBUFFER, efb_fbo);
-          glReadPixels(0, 0, 640, 480, GL_RGBA, GL_UNSIGNED_BYTE, p.data());
+          nwii_read_efb_pixels(0, 0, 640, 480, GL_RGBA, p.data());
           glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
           size_t nonblack = 0;
           for (size_t i = 0; i < p.size(); i += 4)
             if (p[i] | p[i + 1] | p[i + 2])
               ++nonblack;
-          std::cout << "[STAT] " << ++stat_n * 5 << "s frames=" << std::dec
-                    << g_stat_frames << " draws=" << g_stat_draws
+          std::cout << std::dec << "[STAT] " << ++stat_n * 5 << "s frames=" << std::dec
+                    << g_stat_frames << " ginst="
+                    << (nwii::runtime::g_ctx_ptr ? nwii::runtime::g_ctx_ptr->inst_count : 0)
+                    << " draws=" << g_stat_draws
                     << " parse_ms=" << g_stat_parse_us / 1000
                     << " render_ms=" << g_stat_render_us / 1000
                     << " efb_nonblack=" << nonblack << "/307200"
@@ -666,7 +1092,8 @@ int main(int argc, char **argv) {
         }
       }
 
-      if (!headless) {
+      if (s_present_on) std::this_thread::sleep_for(std::chrono::microseconds(500));  // (drawing only)
+      if (!headless && !s_present_on) {
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
         int draw_w = 0, draw_h = 0;
         SDL_GL_GetDrawableSize(window, &draw_w, &draw_h);
@@ -674,17 +1101,117 @@ int main(int argc, char **argv) {
         glClearColor(0, 0, 0, 1);
         glClear(GL_COLOR_BUFFER_BIT);
 
-        glBindFramebuffer(GL_READ_FRAMEBUFFER, efb_fbo);
+        // Present the last frame the game copied out to its XFB (captured by
+        // the renderer at copy time), scaled to the window as the video
+        // interface does. Before the first XFB copy, fall back to the EFB.
+        extern GLuint nwii_display_fbo(unsigned *, unsigned *);
+        unsigned disp_w = 0, disp_h = 0;
+        GLuint disp_fbo = std::getenv("NWII_SHOWEFB") ? 0 : nwii_display_fbo(&disp_w, &disp_h);
+        if (disp_fbo) {
+          // Finished frames are shown on a schedule (a small jitter buffer): the next game frame
+          // takes the screen at the later of its arrival and one game frame (`per` refreshes)
+          // after the current one did. A frame finished a few ms later than usual used to reach
+          // the screen a refresh late (41 ms, then a 25 ms catch-up: jitter in town); now it moves
+          // the schedule a refresh later once, and the frames after it keep an even rhythm. When
+          // frames have all arrived at least a refresh early for 10 s, the schedule moves back.
+          // With frame interpolation the first half of each frame's refreshes show its
+          // in-between frame (halfway back to the previous one), the rest the frame itself.
+          extern uint64_t nwii_xfb_copies();
+          extern GLuint nwii_display_frame(uint64_t, bool, unsigned *, unsigned *);
+          extern void nwii_perf_present(double, uint64_t, bool);
+          static uint64_t swaps = 0, seen = 0, cur_start = 0, last_arrival = 0;
+          static int64_t cur = -1;
+          static std::deque<std::pair<uint64_t, uint64_t>> arrived;  // (frame, swap it arrived at)
+          static double per = 4.0;  // refreshes per game frame, smoothed
+          static int early = 0;     // frames in a row that arrived at least a refresh early
+          ++swaps;
+          for (const uint64_t copies = nwii_xfb_copies(); seen < copies; ++seen) {
+            if (last_arrival && swaps - last_arrival >= 1 && swaps - last_arrival <= 12)
+              per += 0.05 * ((double)(swaps - last_arrival) - per);
+            last_arrival = swaps;
+            arrived.push_back({seen, swaps});
+          }
+          // With the game's own in-between frames (hle/ap_gameinterp.cpp) every copy is a picture
+          // for one retrace: the display's refreshes per retrace (2 on a 120 Hz display), shown in
+          // turn. Pictures finish in pairs (the in-between and the real one), so the estimate
+          // below settled near twice that and the catch-up (more than 2 waiting) dropped the
+          // in-between ones; here a picture is dropped only when more than 3 wait (a stall).
+          extern bool nwii_game_interp();
+          const bool own_frames = nwii_game_interp() && g_vi_refreshes > 0;
+          // (four pictures a tick: two a retrace, each for half its refreshes)
+          if (own_frames) per = std::max(1.0, g_vi_refreshes * 2.0 / nwii_game_pictures());
+          const uint64_t per_i = (uint64_t)std::max(1L, std::lround(per));
+          if (own_frames) {
+            // (timed, not counted in passes: drawing two pictures can make a pass span two refreshes
+            // of a 120 Hz display; the next picture is due half a refresh early)
+            static auto shown_at = std::chrono::steady_clock::now();
+            const auto now = std::chrono::steady_clock::now();
+            const double due = (per_i - 0.5) / (60.0 * g_vi_refreshes);
+            while (arrived.size() > (size_t)nwii_game_pictures() + 1) arrived.pop_front();
+            if (!arrived.empty() && (cur < 0 || std::chrono::duration<double>(now - shown_at).count() >= due)) {
+              cur = (int64_t)arrived.front().first, cur_start = swaps;
+              arrived.pop_front();
+              shown_at = now;
+            }
+          } else {
+          // behind by two frames (a stall; the ring would overwrite the one on screen): skip ahead
+          while (arrived.size() > 2) arrived.pop_front();
+          if (arrived.size() == 2) {
+            cur = (int64_t)arrived.front().first, cur_start = swaps;
+            arrived.pop_front();
+          } else if (cur < 0 && !arrived.empty()) {
+            cur = (int64_t)arrived.front().first, cur_start = swaps;
+            arrived.pop_front();
+          } else if (!arrived.empty()) {
+            const uint64_t due = cur_start + per_i - (early >= 300 ? 1 : 0);
+            const uint64_t at = arrived.front().second;
+            if (swaps >= std::max(at, due)) {
+              if (early >= 300) early = 0;  // moved back a refresh
+              else early = at + 1 <= due ? early + 1 : 0;
+              cur = (int64_t)arrived.front().first, cur_start = swaps;
+              arrived.pop_front();
+            }
+          }
+          }
+          const bool want_mid = nwii_interp_on() && swaps - cur_start < std::max<uint64_t>(1, per_i / 2);
+          unsigned fw = 0, fh = 0;
+          GLuint f = cur >= 0 ? nwii_display_frame((uint64_t)cur, want_mid, &fw, &fh) : 0;
+          const bool mid = f && want_mid;
+          if (!f && cur >= 0) f = nwii_display_frame((uint64_t)cur, false, &fw, &fh);
+          if (f) disp_fbo = f, disp_w = fw, disp_h = fh;
+          static const bool ip_log = std::getenv("NWII_INTERPLOG") != nullptr;
+          if (ip_log)
+            printf("[PRESENT] frame=%lld k=%llu per=%.2f %s\n", (long long)cur,
+                   (unsigned long long)(swaps - cur_start), per, mid ? "mid" : "real");
+          static const auto t0 = std::chrono::steady_clock::now();
+          nwii_perf_present(std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count(),
+                            (uint64_t)std::max<int64_t>(cur, 0), mid);
+        }
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, disp_fbo ? disp_fbo : efb_fbo);
         glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
-        glBlitFramebuffer(0, 0, 640, 480, 0, 0, draw_w, draw_h,
+        const GLint src_w = disp_fbo ? (GLint)disp_w : 640;
+        const GLint src_h = disp_fbo ? (GLint)disp_h
+                            : (xh > 0 && xh <= 480) ? (GLint)xh : 480;
+        extern int nwii_efb_scale();
+        extern int nwii_display_scale();
+        const GLint S = disp_fbo ? nwii_display_scale() : nwii_efb_scale();  // (the display pictures D x, the EFB S x 640x480)
+        // the picture keeps its shape (4:3, or 16:9 with widescreen) with black bars around it
+        extern bool nwii_widescreen();
+        const double aspect = nwii_widescreen() ? 16.0 / 9.0 : 4.0 / 3.0;
+        GLint vw = draw_w, vh = draw_h;
+        if ((double)draw_w / draw_h > aspect) vw = (GLint)std::lround(draw_h * aspect);
+        else vh = (GLint)std::lround(draw_w / aspect);
+        const GLint vx = (draw_w - vw) / 2, vy = (draw_h - vh) / 2;
+        glBlitFramebuffer(0, (480 - src_h) * S, src_w * S, 480 * S, vx, vy, vx + vw, vy + vh,
                           GL_COLOR_BUFFER_BIT, GL_LINEAR);
 
         if (const char *shot_pfx = std::getenv("NWII_SCREENSHOT")) {
           static int shot_frame = 0;
           if ((++shot_frame % 300) == 0) {
             std::vector<unsigned char> px(640 * 480 * 4);
+            extern void nwii_read_efb_pixels(int, int, int, int, GLenum, void *);
             glBindFramebuffer(GL_READ_FRAMEBUFFER, efb_fbo);
-            glReadPixels(0, 0, 640, 480, GL_RGBA, GL_UNSIGNED_BYTE, px.data());
+            nwii_read_efb_pixels(0, 0, 640, 480, GL_RGBA, px.data());
             std::vector<unsigned char> flip(px.size());
             for (int y = 0; y < 480; ++y)
               std::memcpy(&flip[(size_t)y * 640 * 4],
@@ -702,22 +1229,31 @@ int main(int argc, char **argv) {
           }
         }
 
+        nwii::runtime::ui::OverlayDraw(window);  // (the in-game menu, when open)
         SDL_GL_SwapWindow(window);
+        FakeVsync();
+        ViLockAfterSwap(window);
       }
 
-      if (audio_dev > 0) {
-        if (SDL_GetQueuedAudioSize(audio_dev) < 1024 * 4 * 2) {
-          static int16_t abuf[1024 * 2];
-          nwii::runtime::hw::dsp_audio_pull(abuf, 1024);
-          SDL_QueueAudio(audio_dev, abuf, 1024 * 4);
-        }
-      }
+      FeedAudio(audio_dev);
       
-      ctx->vblank_pending = true;
+      // The 60 Hz retrace comes from the timebase scheduler (ios.cpp). Raising
+      // it per host frame too gave extra retraces at the monitor's refresh
+      // rate and sped the game up. NWII_HOSTVBLANK=1 restores that.
+      static const bool host_vblank = std::getenv("NWII_HOSTVBLANK") != nullptr;
+      if (host_vblank || headless) ctx->vblank_pending = true;
       if (headless) std::this_thread::sleep_for(std::chrono::milliseconds(16));
     }
 
+    if (present_thread.joinable()) {
+      s_present_stop = true;
+      present_thread.join();
+      SDL_GL_DeleteContext(present_ctx);
+      SDL_DestroyWindow(render_window);
+    }
     if (!headless) {
+      extern void GX_StopParseThread();
+      GX_StopParseThread();
       if (audio_dev > 0) SDL_CloseAudioDevice(audio_dev);
       SDL_GL_DeleteContext(gl_ctx);
       SDL_DestroyWindow(window);

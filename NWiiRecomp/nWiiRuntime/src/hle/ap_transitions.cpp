@@ -1,0 +1,50 @@
+// Quicker map changes (local addition for Harvest Moon: Animal Parade, RBIEE9), both optional
+// (the player's settings: [game] quick_fade, area_name_card; the menu's "Map changes").
+//
+// A map change is a state machine (state at 0x8050C5C0), run by 0x801259F4 (with the screen's
+// fade) and 0x80126B84 (without it, after events and sleep): 0-1 fade out, 2 the music told to
+// stop, 3 waits until it has, then unloads the old map (and 5 ticks more), 4-9 load the new one,
+// 10 makes the place's name card (only when 0x8050C5F8 is set: some changes have none), 11 waits
+// for it to open, 12 shows it until 0x8050C5F4 (seconds, counted up) reaches the constant at
+// 0x806B5DDC (1.5), 13 waits for it to close, 14-15 fade in. Measured on a door (house to farm):
+// ~6.5 s, of which 0.5 s the fade, 1 s waiting for the music, ~1 s loading and ~3.3 s the card.
+//
+// - quick_fade: state 2 stops the music with a 30-frame fade (0x8021D6D4 -> nw4r SoundHandle
+//   Stop; the sound engine steps once a game tick, so 1 s) and state 3 waits for it: 6 frames.
+// - area_name_card "short": the card's 1.5 s count starts 0.4 s before its end (the open and
+//   close animations unchanged); "off": state 10 goes straight to 14, the game's own path for a
+//   change without a card.
+#include "runtime/cpu_context.h"
+#include "runtime/user_settings.h"
+#include <cstdint>
+
+using namespace nwii::runtime;
+
+namespace {
+constexpr uint32_t kState = 0x8050C5C0;     // the map change's state
+constexpr uint32_t kCardTime = 0x8050C5F4;  // seconds the name card has been up (state 12)
+constexpr uint32_t kCardShow = 0x806B5DDC;  // ...until this (1.5)
+constexpr float kShortCard = 0.4f;          // "short": seconds the card stays up
+// the music-stop calls in state 2 of the two state machines (return addresses)
+constexpr uint32_t kStopFromFade = 0x80125B2C, kStopFromPlain = 0x80126C4C;
+constexpr uint32_t kGameFade = 30, kQuickFade = 6;  // the music's fade, sound frames (= game ticks)
+}  // namespace
+
+// 0x801259F4 and 0x80126B84 (a map change's step, once a tick), pre-hook
+extern "C" void AP_MapChange(CPUContext &ctx) {
+  const int card = settings::AreaCard();
+  if (!card) return;
+  const uint32_t state = ctx.mmu.read32(kState);
+  if (card == 2 && state == 10) {
+    ctx.mmu.write32(kState, 14);
+  } else if (card == 1 && state == 12) {
+    const float from = ctx.mmu.read_f32(kCardShow) - kShortCard;
+    if (ctx.mmu.read_f32(kCardTime) < from) ctx.mmu.write_f32(kCardTime, from);
+  }
+}
+
+// 0x8021D6D4 (the music stopped, r3 = its fade in frames), pre-hook: shorter from a map change
+extern "C" void AP_MusicStop(CPUContext &ctx) {
+  if (settings::QuickFade() && (ctx.lr == kStopFromFade || ctx.lr == kStopFromPlain) && ctx.gpr[3] == kGameFade)
+    ctx.gpr[3] = kQuickFade;
+}

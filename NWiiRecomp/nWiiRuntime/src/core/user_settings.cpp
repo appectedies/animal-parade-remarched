@@ -1,0 +1,195 @@
+// The player's own settings on top of config.toml (include/runtime/user_settings.h)
+#include "runtime/user_settings.h"
+#include "runtime/config.h"
+#include "runtime/controls.h"
+#include <toml++/toml.hpp>
+#include <algorithm>
+#include <atomic>
+#include <cstdlib>
+#include <filesystem>
+#include <cmath>
+#include <fstream>
+#include <mutex>
+#include <iostream>
+
+namespace nwii::runtime::settings {
+
+namespace {
+
+User g_user;
+std::atomic<float> g_volume{1.f};
+// config.toml's values, before the player's (Save writes only what differs from them)
+struct Base {
+  int internal_resolution;
+  bool fullscreen, interp, interp_always, widescreen, smoothing_renderer;
+  std::string mods_folder;
+} g_base;
+
+std::string InterpName(bool on, bool always) { return !on ? "off" : always ? "always" : "auto"; }
+
+}  // namespace
+
+std::string Path() {
+  namespace fs = std::filesystem;
+  const char *xdg = std::getenv("XDG_CONFIG_HOME"), *home = std::getenv("HOME");
+  const fs::path dir = xdg && *xdg ? fs::path(xdg) : fs::path(home ? home : ".") / ".config";
+  return (dir / "nwii-animal-parade" / "settings.toml").string();
+}
+
+User &Get() { return g_user; }
+
+namespace {
+std::atomic<int> g_camera_boost{-1};  // (the player's choice, for the renderer's thread: -1 none)
+}
+
+void Load() {
+  Config &c = Config::get();
+  g_base = {c.internal_resolution, c.fullscreen, c.frame_interpolation, c.frame_interpolation_always, c.widescreen,
+            c.smoothing_renderer, c.mods_folder};
+  g_user.packs = c.texture_packs;
+  const std::string path = Path();
+  if (!std::filesystem::exists(path)) return;
+  c.load(path);  // ([graphics] keys, as in config.toml)
+  try {
+    const toml::table t = toml::parse_file(path);
+    if (auto d = t["game"]["dir"].value<std::string>()) g_user.game_dir = *d;
+    if (auto q = t["game"]["quick_fade"].value<bool>()) g_user.quick_fade = *q;
+    if (auto a = t["game"]["area_name_card"].value<std::string>()) g_user.area_card = *a == "off" ? 2 : *a == "short" ? 1 : 0;
+    if (auto e = t["textures"]["enabled"].value<bool>()) g_user.textures_on = *e;
+    if (auto s = t["launcher"]["skip_start_screen"].value<bool>()) g_user.skip_start_screen = *s;
+    if (auto v = t["audio"]["volume"].value<double>()) SetVolume((float)*v);
+    if (auto p = t["photos"]["save"].value<bool>()) g_user.photos_on = *p;
+    if (auto d = t["photos"]["folder"].value<std::string>()) g_user.photo_dir = *d;
+    if (auto b = t["photos"]["camera_boost"].value<bool>()) g_user.camera_boost = *b ? 1 : 0;
+    if (auto m = t["graphics"]["msaa"].value<int64_t>()) g_user.msaa = (int)*m;
+    if (auto g = t["graphics"]["grass_fix"].value<bool>()) g_user.grass_fix = *g;
+    if (auto h = t["graphics"]["hide_button_prompts"].value<bool>()) g_user.hide_prompts = *h;
+    if (auto h = t["graphics"]["hud_size"].value<int64_t>()) g_user.hud_size = std::clamp((int)*h, 50, 100);
+    if (auto d = t["mods"]["folder"].value<std::string>()) g_user.mods_dir = *d;
+    if (const toml::table *c = t["controls"].as_table()) controls::Load(*c);
+  } catch (const toml::parse_error &e) {
+    std::cerr << "[Settings] " << path << ": " << e << std::endl;
+  }
+  SetTextures(g_user.textures_on);
+  SetModsFolder(g_user.mods_dir);
+  g_camera_boost = g_user.camera_boost;
+  std::cout << "[Settings] " << path << std::endl;
+}
+
+void SetTextures(bool on) {
+  g_user.textures_on = on;
+  Config::get().texture_packs = on ? g_user.packs : std::vector<std::string>{};
+}
+
+void SetVolume(float v) {
+  g_user.volume = std::clamp(v, 0.f, 1.f);
+  g_volume = g_user.volume;
+}
+float Volume() { return g_volume; }
+
+namespace {
+std::mutex g_photo_mu;  // (photos_on / photo_dir: read on the renderer's thread)
+}
+std::string PhotoDefault() {
+  const char *pics = std::getenv("XDG_PICTURES_DIR"), *home = std::getenv("HOME");
+  return (pics && *pics ? std::string(pics) : std::string(home ? home : ".") + "/Pictures") + "/Animal Parade";
+}
+std::string PhotoFolder() {
+  std::lock_guard<std::mutex> l(g_photo_mu);
+  if (!g_user.photos_on) return "";
+  if (g_user.photo_dir.empty()) return PhotoDefault();
+  if (g_user.photo_dir[0] == '~') {
+    const char *home = std::getenv("HOME");
+    return std::string(home ? home : ".") + g_user.photo_dir.substr(1);
+  }
+  return g_user.photo_dir;
+}
+int Msaa() {
+  static const int n = [] {
+    const char *e = std::getenv("NWII_MSAA");
+    const int v = e ? std::atoi(e) : g_user.msaa;
+    return v >= 8 ? 8 : v >= 4 ? 4 : v >= 2 ? 2 : 0;
+  }();
+  return n;
+}
+bool GrassFix() {
+  static const bool off = std::getenv("NWII_NOGRASSFIX") != nullptr;
+  return !off && g_user.grass_fix;  // (a bool the menu flips; read once per draw batch)
+}
+bool HidePrompts() { return g_user.hide_prompts; }  // (a bool the menu flips; read per draw)
+bool QuickFade() { return g_user.quick_fade; }
+int AreaCard() { return g_user.area_card; }
+float HudScale() { return std::clamp(g_user.hud_size, 50, 100) / 100.f; }  // (an int the menu's slider sets)
+bool CameraBoost() {
+  const int v = g_camera_boost.load();
+  if (v >= 0) return v != 0;
+  const char *e = std::getenv("NWII_CAMBOOST");
+  return !(e && std::atoi(e) == 0);
+}
+void SetCameraBoost(bool on) { g_user.camera_boost = on ? 1 : 0, g_camera_boost = g_user.camera_boost; }
+std::string ModsDefault() { return g_base.mods_folder; }
+void SetModsFolder(const std::string &dir) {
+  g_user.mods_dir = dir;
+  Config::get().mods_folder = dir.empty() ? g_base.mods_folder : dir;
+}
+void SetPhotos(bool on, const std::string &dir) {
+  std::lock_guard<std::mutex> l(g_photo_mu);
+  g_user.photos_on = on, g_user.photo_dir = dir;
+}
+
+bool Save() {
+  const Config &c = Config::get();
+  toml::table t, game, gfx, tex, launcher, audio, photos, mods, ctl;
+  controls::Save(ctl);
+  if (!g_user.game_dir.empty()) game.insert("dir", g_user.game_dir);
+  if (g_user.quick_fade) game.insert("quick_fade", true);
+  if (g_user.area_card) game.insert("area_name_card", g_user.area_card == 2 ? "off" : "short");
+  if (c.internal_resolution != g_base.internal_resolution) gfx.insert("internal_resolution", c.internal_resolution);
+  if (c.fullscreen != g_base.fullscreen) gfx.insert("fullscreen", c.fullscreen);
+  if (c.frame_interpolation != g_base.interp || c.frame_interpolation_always != g_base.interp_always)
+    gfx.insert("frame_interpolation", InterpName(c.frame_interpolation, c.frame_interpolation_always));
+  if (c.smoothing_renderer != g_base.smoothing_renderer) gfx.insert("smoothing_method", c.smoothing_renderer ? "renderer" : "game");
+  if (c.widescreen != g_base.widescreen) gfx.insert("widescreen", c.widescreen);
+  if (g_user.msaa) gfx.insert("msaa", g_user.msaa);
+  if (!g_user.grass_fix) gfx.insert("grass_fix", false);
+  if (g_user.hide_prompts) gfx.insert("hide_button_prompts", true);
+  if (g_user.hud_size != 100) gfx.insert("hud_size", g_user.hud_size);
+  if (!g_user.textures_on) tex.insert("enabled", false);
+  if (g_user.skip_start_screen) launcher.insert("skip_start_screen", true);
+  if (g_user.volume < 1.f) audio.insert("volume", std::round(g_user.volume * 100) / 100);
+  {
+    std::lock_guard<std::mutex> l(g_photo_mu);
+    if (!g_user.photos_on) photos.insert("save", false);
+    if (!g_user.photo_dir.empty()) photos.insert("folder", g_user.photo_dir);
+    if (g_user.camera_boost >= 0) photos.insert("camera_boost", g_user.camera_boost != 0);
+  }
+  if (!g_user.mods_dir.empty()) mods.insert("folder", g_user.mods_dir);
+  for (auto &[name, tab] : {std::pair<const char *, toml::table *>{"game", &game}, {"graphics", &gfx}, {"textures", &tex},
+                            {"launcher", &launcher}, {"audio", &audio}, {"photos", &photos}, {"mods", &mods}, {"controls", &ctl}})
+    if (!tab->empty()) t.insert(name, *tab);
+  const std::string path = Path();
+  std::error_code ec;
+  std::filesystem::create_directories(std::filesystem::path(path).parent_path(), ec);
+  // written beside the file and renamed over it: a crash or a full disk leaves the old settings
+  const std::string tmp = path + ".tmp";
+  {
+    std::ofstream f(tmp, std::ios::trunc);
+    f << "# Animal Parade (native port): settings changed in the game, read on top of config.toml\n" << t << "\n";
+    f.flush();
+    if (!f) {
+      std::cerr << "[Settings] can't write " << path << std::endl;
+      f.close();
+      std::filesystem::remove(tmp, ec);
+      return false;
+    }
+  }
+  std::filesystem::rename(tmp, path, ec);
+  if (ec) {
+    std::cerr << "[Settings] can't write " << path << ": " << ec.message() << std::endl;
+    std::filesystem::remove(tmp, ec);
+    return false;
+  }
+  return true;
+}
+
+}  // namespace nwii::runtime::settings

@@ -21,11 +21,21 @@ struct RecompilerConfig {
     
 
     std::map<uint32_t, std::string> hle_hooks;
+    // [hle_prehooks]: native functions run on entry to a game function, which then runs as usual
+    std::map<uint32_t, std::string> hle_prehooks;
+    // Built-in native handlers (bound by symbol name) to leave as recompiled
+    // game code for this game: [hle_disable] in the TOML.
+    std::vector<std::string> hle_disable;
 
     
 
     struct RelAot { std::string path; uint32_t module_base; uint32_t bss_base; };
     std::vector<RelAot> rel_aot;
+
+    // code_patches: a Riivolution patch (mods) whose memory patches inside the code were applied
+    // before translating; "ADDR=VALUE;..." of those applied, which the runtime compares with the
+    // mods it loads (nwii_baked_code_patches, runtime/mods.h)
+    std::string code_patches_key;
 };
 
 class Recompiler {
