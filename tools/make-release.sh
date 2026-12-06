@@ -38,6 +38,8 @@ if [ -n "$profile" ] && [ -f "$profile" ]; then
   trained=$(cat "$profile.commit" 2>/dev/null || true)
   if [ -z "$trained" ]; then
     echo "  (not known which commit it was trained at)"
+  elif ! git cat-file -e "$trained^{commit}" 2>/dev/null; then
+    echo "  (trained at $trained, which isn't in this repository's history: can't tell if it's current)"
   elif ! git diff --quiet "$trained" -- NWiiRecomp/nWiiRuntime tools/kit/CMakeLists.txt 2>/dev/null; then
     echo "  note: the runtime changed since the profile was trained (at $trained): consider tools/kit/pgo-train.sh again"
   fi
