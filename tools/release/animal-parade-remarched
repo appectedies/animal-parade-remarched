@@ -26,6 +26,15 @@ esac
 mkdir -p "$work" || exit 1
 export APR_PLAY_HINT="${APPIMAGE:-$0}"
 
+# a short trace of each start, in one fixed place (whatever folder was chosen): what to look at when
+# a start shows nothing, e.g. from Steam's Game Mode
+trace=$HOME/.cache/animal-parade-remarched-launcher.log
+mkdir -p "$HOME/.cache" 2> /dev/null
+[ "$(wc -c < "$trace" 2> /dev/null || echo 0)" -lt 200000 ] || mv -f "$trace" "$trace.old" 2> /dev/null
+note() { printf '%s %s\n' "$(date '+%F %T')" "$*" >> "$trace" 2> /dev/null; }
+tty=no; { [ -t 0 ] || [ -t 2 ]; } && tty=yes
+note "start ($*): folder $here, work $work, terminal $tty, XDG_DATA_HOME=${XDG_DATA_HOME-(unset)}, DISPLAY=${DISPLAY-}, WAYLAND_DISPLAY=${WAYLAND_DISPLAY-}, SteamAppId=${SteamAppId-}, SteamGameId=${SteamGameId-}"
+
 # messages: a dialog when there's no terminal, else plain text
 say() {
   if [ -t 2 ]; then echo "$1" >&2
@@ -91,6 +100,7 @@ setup_gui() {
     python3 "$here/tools/setup.py" --launcher --work="$work" "$@" > "$log" 2> "$work/logs/setup.err"
     status=$?
   fi
+  note "setup ended: status $status"
   if [ "$status" != 0 ]; then
     why=$(grep '^wrong-input ' "$log" | tail -1 | cut -d' ' -f3-)
     [ -n "$why" ] || why=$(tail -3 "$work/logs/setup.err")
@@ -121,10 +131,13 @@ if [ ! -x "$work/play.sh" ]; then
     echo "Not set up yet. Run: $0 --setup /path/to/your/disc.iso" >&2
     exit 1
   fi
+  note "not set up: asking for the disc"
   pick_game
+  note "setting up from $game"
   setup_gui --game="$game"
 elif [ "$(cat "$work/built-from" 2> /dev/null)" != "$(release_id)" ]; then
   # a new release: the game is built again from the copy extracted before
+  note "a new release (built from: $(cat "$work/built-from" 2> /dev/null); now: $(release_id)): building again"
   if [ -t 0 ] || [ -t 2 ]; then
     echo "A new version: building the game again" >&2
     need_python
@@ -135,6 +148,7 @@ elif [ "$(cat "$work/built-from" 2> /dev/null)" != "$(release_id)" ]; then
   fi
 fi
 fix_builder
+note "playing"
 [ -t 0 ] || [ -t 2 ] && exec "$work/play.sh" "$@"
 # started from the desktop or a launcher: the game's output goes to logs/last-run.log, and if it
 # stops with an error, a dialog shows the end of it (else a failed start would show nothing at all)
@@ -146,6 +160,7 @@ trap 'kill -TERM $pid 2> /dev/null' TERM INT HUP
 code=0
 wait $pid || code=$?
 while kill -0 $pid 2> /dev/null; do code=0; wait $pid || code=$?; done   # (a signal interrupted the wait)
+note "the game ended: exit code $code"
 [ $code = 0 ] && exit 0
 say "The game stopped with an error (exit code $code). The end of its log, $log:
 
