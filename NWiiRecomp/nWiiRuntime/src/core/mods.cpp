@@ -132,7 +132,10 @@ static void BuildIfStale(const std::string &xml) {
          "folder, so it can't be rebuilt automatically. Run apmod.py build yourself.");
     return;
   }
-  const std::string cmd = "python3 " + ShellQuote(builder) + " build " + ShellQuote(Config::get().game_dir + "/files") +
+  // NWII_PYTHON=<program>: the Python to build with (a release's launcher sets its own bundled one;
+  // default python3)
+  const char *py = std::getenv("NWII_PYTHON");
+  const std::string cmd = ShellQuote(py && *py ? py : "python3") + " " + ShellQuote(builder) + " build " + ShellQuote(Config::get().game_dir + "/files") +
                           " " + ShellQuote(folder) + " --dolphin " + ShellQuote(dolphin.string()) + " 2>&1";
   std::cout << "[Mods] a mod changed: building (" << cmd << ")" << std::endl;
   std::string out;

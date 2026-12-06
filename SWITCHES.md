@@ -12,41 +12,42 @@ one feature off to find a fault. Those marked **(README)** are described for pla
 
 ## nWiiRecomp/src
 
-- `NWII_ALLENTRIES` - 1 when translating: every instruction, as before. _(recompiler.cpp:1104)_
-- `NWII_NOHOOKS` - 1 when translating: no checks. _(recompiler.cpp:1083)_
-- `NWII_NORESTRICT` - 1 when translating: the old form. _(recompiler.cpp:1044)_
+- `NWII_ALLENTRIES` - 1 when translating: every instruction, as before. _(recompiler.cpp:1114)_
+- `NWII_NOHOOKS` - 1 when translating: no checks. _(recompiler.cpp:1093)_
+- `NWII_NORESTRICT` - 1 when translating: the old form. _(recompiler.cpp:1054)_
 
 ## src/core
 
-- `NWII_AUDIOLOG` - 1: audio DMA blocks and how many were lost to a late service (every 5 s) _(main.cpp:234, hw_dsp.cpp:122)_
-- `NWII_CAMBOOST` - 0 (the Steam Deck's launcher) _(user_settings.cpp:122)_
-- `NWII_DISPLAYHZ` - testing: pretend this rate _(main.cpp:116)_
-- `NWII_F8AT` - <s>: one F8 press (frame dump) at s seconds (tests) _(main.cpp:907)_
-- `NWII_FAKEVSYNC` - <hz> (testing offscreen, where the swap does not wait): wait for the next refresh of an imaginary display after each swap, as vsync would _(main.cpp:89)_
-- `NWII_HEADLESS` - (no description) _(main.cpp:331, menus.cpp:1380)_
+- `NWII_AUDIOLOG` - 1: audio DMA blocks and how many were lost to a late service (every 5 s) _(main.cpp:235, hw_dsp.cpp:122)_
+- `NWII_CAMBOOST` - 0 (the Steam Deck's launcher) _(user_settings.cpp:126)_
+- `NWII_DISPLAYHZ` - testing: pretend this rate _(main.cpp:117)_
+- `NWII_F8AT` - <s>: one F8 press (frame dump) at s seconds (tests) _(main.cpp:925)_
+- `NWII_FAKEVSYNC` - <hz> (testing offscreen, where the swap does not wait): wait for the next refresh of an imaginary display after each swap, as vsync would _(main.cpp:90)_
+- `NWII_HEADLESS` - (no description) _(main.cpp:332, menus.cpp:1400)_
 - `NWII_HITCHCAP` - 1, or =<ms> for the threshold): the last seconds are kept all the time - finished frames, what each present showed, events (file reads, shader compiles, HD textures loaded, late game ticks) and CPU samples - and when a picture stays on screen for longer than [system] hitch_ms (60) and 2.5 times the usual, they are saved, with 2 s after it, into perf-captures/hitch-<date-time>/: frames.txt, presents.txt (as an F9 capture, times in seconds from the window's start; the hitch at hitch.txt's time), _(prof.cpp:240)_
 - `NWII_HOOKLOG` **(README)** - 1: how often each hooked function ran and how often a hook took it over (every 10 s) _(script.cpp:509)_
-- `NWII_HOSTVBLANK` - 1 restores that. _(main.cpp:1243)_
-- `NWII_INTERPLOG` - 1: how often translated code falls back to interpreting (every 5 s, with the addresses seen most) - e.g. a resume point a function's entry switch doesn't list _(main.cpp:1182, renderer_gl.cpp:1038, renderer_gl.cpp:1489)_
-- `NWII_INTERP_LOW` - (no description) _(main.cpp:526)_
-- `NWII_MENUAT` - <open s>:<close s>: F1 presses for the in-game menu (tests) _(main.cpp:919)_
-- `NWII_MODDUMP` - <folder>: also write the rebuilt files there _(mods.cpp:177)_
-- `NWII_MODS` **(README)** - 0 turns mods off) and gives its file replacements to the virtual disc. Call before VirtualDisc::init. _(mods.cpp:148, hires_textures.cpp:702)_
-- `NWII_MSAA` **(README)** - ): the EFB's samples - 0 when off, or when the graphics card can't (multisampled textures that many, GL_ARB_sample_shading for the alpha test's coverage). Read once, on the GL thread. _(user_settings.cpp:107)_
-- `NWII_NOGRASSFIX` - 1 turns it off) _(user_settings.cpp:114)_
-- `NWII_NOPRESENTTHREAD` - 1 keeps the window in the main loop. _(main.cpp:850)_
-- `NWII_NOVSYNCLOCK` - 1 turns it off. _(main.cpp:105)_
-- `NWII_PEEK` - addr,words[;addr,words...] _(main.cpp:757, ios.cpp:1128)_
-- `NWII_PERFAT` - <s>: start the F9 performance capture at that many seconds (scripted tests); _(main.cpp:939)_
-- `NWII_PERFSECS` - <s>: its length (default 10) _(main.cpp:938)_
-- `NWII_PGO_DUMPAT` - <s> writes them after s seconds and ends the run there (scripted runs). _(main.cpp:270)_
-- `NWII_PRESENTONXFB` - 1 (experiment): present only when the game has copied out a new frame (or after 50 ms) and drain the FIFO every 250 us in between, instead of once per vsync'd pass. Tested 2026-10-21 and made flicker worse (stray hay polygons over the boy in the wagon scene, floor through clothes in the house), so it is off: reading guest RAM sooner exposes more half-written vertex data, not _(main.cpp:1013)_
+- `NWII_HOSTVBLANK` - 1 restores that. _(main.cpp:1261)_
+- `NWII_INTERPLOG` - 1: how often translated code falls back to interpreting (every 5 s, with the addresses seen most) - e.g. a resume point a function's entry switch doesn't list _(main.cpp:1200, renderer_gl.cpp:1038, renderer_gl.cpp:1489)_
+- `NWII_INTERP_LOW` - (no description) _(main.cpp:544)_
+- `NWII_MENUAT` - <open s>:<close s>: F1 presses for the in-game menu (tests) _(main.cpp:937)_
+- `NWII_MODDUMP` - <folder>: also write the rebuilt files there _(mods.cpp:185)_
+- `NWII_MODS` **(README)** - 0 turns mods off) and gives its file replacements to the virtual disc. Call before VirtualDisc::init. _(mods.cpp:156, hires_textures.cpp:702)_
+- `NWII_MSAA` **(README)** - ): the EFB's samples - 0 when off, or when the graphics card can't (multisampled textures that many, GL_ARB_sample_shading for the alpha test's coverage). Read once, on the GL thread. _(user_settings.cpp:109)_
+- `NWII_NOGRASSFIX` - 1 turns it off) _(user_settings.cpp:116)_
+- `NWII_NOPRESENTTHREAD` - 1 keeps the window in the main loop. _(main.cpp:868)_
+- `NWII_NOVSYNCLOCK` - 1 turns it off. _(main.cpp:106)_
+- `NWII_PEEK` - addr,words[;addr,words...] _(main.cpp:775, ios.cpp:1128)_
+- `NWII_PERFAT` - <s>: start the F9 performance capture at that many seconds (scripted tests); _(main.cpp:957)_
+- `NWII_PERFSECS` - <s>: its length (default 10) _(main.cpp:956)_
+- `NWII_PGO_DUMPAT` - <s> writes them after s seconds and ends the run there (scripted runs). _(main.cpp:271)_
+- `NWII_PRESENTONXFB` - 1 (experiment): present only when the game has copied out a new frame (or after 50 ms) and drain the FIFO every 250 us in between, instead of once per vsync'd pass. Tested 2026-10-21 and made flicker worse (stray hay polygons over the boy in the wagon scene, floor through clothes in the house), so it is off: reading guest RAM sooner exposes more half-written vertex data, not _(main.cpp:1031)_
 - `NWII_PROF` - <start seconds>  NWII_PROF_SECS=<duration, default 20> A SIGPROF timer fires about 1000 times per CPU-second; each sample records the host instruction pointer, the thread id and the guest PC. When the window ends, prof_samples.txt (tid host_ip guest_pc per line) and prof_maps.txt (a copy of /proc/self/maps, to undo PIE relocation) are written to the _(prof.cpp:152)_
 - `NWII_PROF_SECS` - <duration, default 20> A SIGPROF timer fires about 1000 times per CPU-second; each sample records the host instruction pointer, the thread id and the guest PC. When the window ends, prof_samples.txt (tid host_ip guest_pc per line) and prof_maps.txt (a copy of /proc/self/maps, to undo PIE relocation) are written to the _(prof.cpp:155)_
 - `NWII_PROF_STACKS` - 1 also records each sample's callers (up to 8 return addresses, via the unwinder) as extra columns, to see who calls memcpy or malloc. _(prof.cpp:97)_
-- `NWII_SAMPLE` - Any debug variable read below turns it off. _(main.cpp:750, gx.cpp:402, ios.cpp:934)_
-- `NWII_SCREENSHOT` - (no description) _(main.cpp:1208)_
-- `NWII_SHOWEFB` - (no description) _(main.cpp:1109)_
+- `NWII_PYTHON` - <program>: the Python to build with (a release's launcher sets its own bundled one; default python3) _(mods.cpp:137)_
+- `NWII_SAMPLE` - Any debug variable read below turns it off. _(main.cpp:768, gx.cpp:402, ios.cpp:934)_
+- `NWII_SCREENSHOT` - (no description) _(main.cpp:1226)_
+- `NWII_SHOWEFB` - (no description) _(main.cpp:1127)_
 - `NWII_TRACE_CALLS` - (no description) _(os_hle_stubs.cpp:28)_
 - `NWII_TRACE_MTX44` - 1: r3 is a 4x4 matrix (GXSetProjection); print its scale/offset terms. _(os_hle_stubs.cpp:98)_
 - `NWII_TRACE_NONFINITE` - 1: only report calls whose f1 argument is inf/NaN, with the float registers a caller typically builds it from. _(os_hle_stubs.cpp:85)_
@@ -54,8 +55,8 @@ one feature off to find a fault. Those marked **(README)** are described for pla
 - `NWII_TRACE_STACK` - 1: r3 is a 3x4 matrix (GXLoadPosMtxImm); print its translation and the caller chain from the stack's back chain. _(os_hle_stubs.cpp:108)_
 - `NWII_TRACE_TEXADDR` - <hex>: with NWII_TRACE_ONLY=<GXLoadTexObj>, only report loads of the texture whose image is at that physical address, with the caller chain and the callers' saved r31 (usually their object), each distinct combination once. _(os_hle_stubs.cpp:131)_
 - `NWII_WATCH_REGS` - (no description) _(os_hle_stubs.cpp:47)_
-- `NWII_WIDESCREEN` - ): the game's camera is patched to 16:9 (config widescreen_patches) and draws its wider view into the usual 640-wide frame, which the window stretches to 16:9, as a Wii in 16:9 mode does. Its 2D (laid out for 4:3) would come out a third too wide, so each 2D element is narrowed to 3/4 about its own anchor - the position its matrix gives it - which keeps the HUD at the screen edges and nameplates over their owners; full-screen 2D (fades, the depth-of-field pass) stays full width. _(main.cpp:389, main.cpp:709, fs_device.cpp:35)_
-- `NWII_XFB` - (no description) _(main.cpp:971)_
+- `NWII_WIDESCREEN` - ): the game's camera is patched to 16:9 (config widescreen_patches) and draws its wider view into the usual 640-wide frame, which the window stretches to 16:9, as a Wii in 16:9 mode does. Its 2D (laid out for 4:3) would come out a third too wide, so each 2D element is narrowed to 3/4 about its own anchor - the position its matrix gives it - which keeps the HUD at the screen edges and nameplates over their owners; full-screen 2D (fades, the depth-of-field pass) stays full width. _(main.cpp:388, main.cpp:727, fs_device.cpp:35)_
+- `NWII_XFB` - (no description) _(main.cpp:989)_
 
 ## src/game
 
@@ -124,7 +125,7 @@ one feature off to find a fault. Those marked **(README)** are described for pla
 - `NWII_IDLESPIN` - (no description) _(ios.cpp:895)_
 - `NWII_INPUT_BYFRAME` - 1 by the frame count, so a replay lines up across builds of different speed. Recording while replaying re-records the replayed run (adds frame counts to an older recording). SDL is sampled on the main thread (ApKpadSource::update, run by InputManager); the CPU thread only copies the snapshot. _(ap_kpad.cpp:166)_
 - `NWII_INPUT_RECORD` - each read's input as the game gets it - after the race's controls and the mouse in menus (ap_menumouse.cpp: its wheel, clicks and camera aim made into buttons and stick) - marked final (19th field 1); a replay of such a file gives the game exactly that and leaves the mouse's part out (it is in the file already). Older files (raw input) replay as before. _(ap_kpad.cpp:194)_
-- `NWII_INPUT_REPLAY` - <file> plays such a file back in place of the live controllers, for repeating a route someone played by hand (e.g. _(ap_kpad.cpp:152, ap_menumouse.cpp:1447, menus.cpp:1380)_
+- `NWII_INPUT_REPLAY` - <file> plays such a file back in place of the live controllers, for repeating a route someone played by hand (e.g. _(ap_kpad.cpp:152, ap_menumouse.cpp:1447, menus.cpp:1400)_
 - `NWII_IPCTRACE` - follow a pending IPC interrupt through the dispatch checks (value = seconds after start to begin tracing) _(ios.cpp:935, ios.cpp:1388)_
 - `NWII_KEYSBEFORE` - <frame>: tests - a replay's A before that game frame is the keyboard's) _(ap_menumouse.cpp:1448)_
 - `NWII_LATEWAIT` - 1: as before. _(ap_gameinterp.cpp:1528)_
@@ -290,13 +291,13 @@ one feature off to find a fault. Those marked **(README)** are described for pla
 
 ## src/ui
 
-- `NWII_ANYDOL` **(README)** - 1 skips the check. (Checked once per file state: the folder browser asks about many folders.) _(menus.cpp:1357)_
-- `NWII_MENUSHOT` - <file.ppm>: a picture of the window with the menu (tests; NWII_UITAB=<n>: that tab) _(menus.cpp:1561)_
-- `NWII_START` - 1/0 decides instead _(menus.cpp:1379)_
-- `NWII_UIEXTRACT` - <disc image>: extract it at once) _(menus.cpp:1401)_
-- `NWII_UIPLAY` - 1: Play instead of quitting - also without a picture, once the game folder is ready; _(menus.cpp:1399)_
+- `NWII_ANYDOL` **(README)** - 1 skips the check. (Checked once per file state: the folder browser asks about many folders.) _(menus.cpp:1377)_
+- `NWII_MENUSHOT` - <file.ppm>: a picture of the window with the menu (tests; NWII_UITAB=<n>: that tab) _(menus.cpp:1581)_
+- `NWII_START` - 1/0 decides instead _(menus.cpp:1399)_
+- `NWII_UIEXTRACT` - <disc image>: extract it at once) _(menus.cpp:1421)_
+- `NWII_UIPLAY` - 1: Play instead of quitting - also without a picture, once the game folder is ready; _(menus.cpp:1419)_
 - `NWII_UISETTINGS` - 1: every mod's settings shown open (tests: NWII_UISHOT pictures) _(menus.cpp:96)_
-- `NWII_UISHOT` - <file.ppm>: save a picture of it after a few frames and quit (NWII_UITAB=<n>: that tab; _(menus.cpp:1398)_
-- `NWII_UITAB` - <n>: that tab) _(menus.cpp:1400, menus.cpp:1564)_
+- `NWII_UISHOT` - <file.ppm>: save a picture of it after a few frames and quit (NWII_UITAB=<n>: that tab; _(menus.cpp:1418)_
+- `NWII_UITAB` - <n>: that tab) _(menus.cpp:1420, menus.cpp:1584)_
 - `NWII_WIT` - , next to the program (wit, tools/wit, or an unpacked wit-*/bin/wit), else on PATH _(menus.cpp:192)_
 
