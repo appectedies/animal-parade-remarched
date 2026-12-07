@@ -45,6 +45,10 @@ everything they need, Python included; only the Mod Manager needs PySide6 from y
   once and `./animal-parade-remarched` to play (`--mods` for the Mod Manager). Everything stays in
   that folder.
 
+With an HD texture pack of PNGs, a start first compresses the ones not compressed yet, all at once
+(a progress window; cancelling leaves the rest to the game, which then does them while it plays,
+choppy on a Steam Deck). A pack of DDS files needs none of this.
+
 Saves go to `~/.local/share/nwii-animal-parade/nand` either way.
 
 On a Steam Deck the setup picks the Deck's settings (2x resolution, fullscreen, the lighter way of

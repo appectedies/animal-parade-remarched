@@ -649,14 +649,41 @@ void AddReadable(std::vector<size_t> &per_pack) {
   g_readable.clear();
 }
 
-// NWII_TEXCACHE_BUILD=1: compress every pack PNG that has no cached copy yet, on all cores
-void BuildCache() {
+// NWII_TEXCACHE_BUILD=1: compress every pack PNG that has no cached copy yet, on all cores;
+// NWII_TEXCACHE_BUILD=count only says how many ("[HiresTex] to compress: N"). (A release's launcher
+// runs these with NWII_HEADLESS=1 before starting the game, so a slow CPU, e.g. a Steam Deck's, doesn't
+// compress them while the game plays.) Once none are left, a done_<state> file in the cache says so for
+// this set of PNGs (paths, sizes, times), so the next count needn't read them all.
+void BuildCache(bool count_only) {
+  uint64_t state = XXH64(kCacheVersion, std::strlen(kCacheVersion), 0);
+  for (const Entry &e : g_entries) {
+    if (e.cache.empty()) continue;
+    std::error_code ec;
+    const auto t = (long long)fs::last_write_time(e.path, ec).time_since_epoch().count();
+    const std::string key = e.path + "\n" + e.cache + "\n" + std::to_string(t) + "\n";
+    state = XXH64(key.data(), key.size(), state);
+  }
+  char name[40];
+  std::snprintf(name, sizeof name, "/done_%016llx", (unsigned long long)state);
+  const std::string done_file = g_cache_dir + name;
+  if (fs::exists(done_file)) {
+    std::printf("[HiresTex] to compress: 0\n");
+    return;
+  }
   std::vector<std::pair<int, std::string>> todo;  // (entry, cache file)
   for (int i = 0; i < (int)g_entries.size(); ++i)
     if (!g_entries[i].cache.empty())
       if (std::string f = CacheFile(g_entries[i].cache, g_entries[i].path); !fs::exists(f)) todo.push_back({i, f});
+  std::printf("[HiresTex] to compress: %zu\n", todo.size());
+  std::fflush(stdout);
+  if (count_only) {
+    if (todo.empty()) std::ofstream{done_file};
+    return;
+  }
   std::cout << "[HiresTex] compressing " << todo.size() << " textures into " << g_cache_dir << std::endl;
   std::atomic<size_t> next{0}, done{0};
+  const size_t step = std::max<size_t>(1, todo.size() / 200);
+  std::mutex print_mu;
   const auto t0 = std::chrono::steady_clock::now();
   std::vector<std::thread> threads;
   for (unsigned t = 0; t < std::max(1u, std::thread::hardware_concurrency()); ++t)
@@ -667,12 +694,16 @@ void BuildCache() {
         if (DecodePng(e.path, img, e.cut)) WriteDds(todo[k].second, CompressBc7(img.levels[0]));
         else std::cout << "[HiresTex] can't read " << e.path << std::endl;
         const size_t d = ++done;
-        if (d % 200 == 0 || d == todo.size())
+        if (d % step == 0 || d == todo.size()) {  // (progress lines: a launcher's progress window reads them)
+          std::lock_guard<std::mutex> l(print_mu);
           std::printf("[HiresTex] %zu / %zu (%.0f s)\n", d, todo.size(),
                       std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
+          std::fflush(stdout);
+        }
       }
     });
   for (auto &t : threads) t.join();
+  std::ofstream{done_file};   // (a PNG that can't be read isn't tried again: the game can't use it either)
 }
 
 }  // namespace
@@ -736,7 +767,7 @@ void Init() {
   for (int k = 0; k < (int)packs.size(); ++k) std::cout << "[HiresTex] " << Home(packs[k]) << ": " << found[k] << " textures" << std::endl;
   if (std::getenv("NWII_TEXCACHE_BUILD")) {
     if (g_cache_dir.empty()) std::cout << "[HiresTex] the texture cache is off" << std::endl;
-    else BuildCache();
+    else BuildCache(std::strcmp(std::getenv("NWII_TEXCACHE_BUILD"), "count") == 0);
     std::exit(0);
   }
 }

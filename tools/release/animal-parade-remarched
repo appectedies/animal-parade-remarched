@@ -117,6 +117,33 @@ The details are in $work/logs."
   mark_built
 }
 
+# HD textures from PNG packs are compressed once into a cache; the game would do it while it plays,
+# which a slow CPU (a Steam Deck's) shows as choppy play wherever new ones appear: all of them are done
+# here first, on every core, behind a progress window (cancelling leaves the rest to the game)
+precompress() {
+  n=$(NWII_HEADLESS=1 NWII_TEXCACHE_BUILD=count "$work/play.sh" 2> /dev/null | sed -n 's/^\[HiresTex\] to compress: //p' | tail -n 1)
+  [ "${n:-0}" -gt 0 ] 2> /dev/null || return 0
+  note "compressing $n HD textures"
+  mkdir -p "$work/logs"
+  log=$work/logs/textures.log
+  if [ -t 0 ] || [ -t 2 ]; then
+    echo "Compressing $n HD textures (once; Ctrl+C leaves the rest to the game)" >&2
+    trap : INT   # (Ctrl+C stops the compressing, not this script)
+    NWII_HEADLESS=1 NWII_TEXCACHE_BUILD=1 "$work/play.sh" 2>&1 | tee "$log" | grep --line-buffered '^\[HiresTex\] [0-9]* / ' >&2
+    trap - INT
+  elif command -v zenity > /dev/null; then
+    NWII_HEADLESS=1 NWII_TEXCACHE_BUILD=1 "$work/play.sh" 2>&1 | tee "$log" |
+      awk '/^\[HiresTex\] [0-9]+ \/ /{ p = int($2 * 100 / $4); if (p > 99) p = 99
+                                         printf "%d\n# Compressing the HD textures: %d of %d\n", p, $2, $4; fflush() }
+           END { print 100 }' |
+      zenity --progress --title="$name" --text="Compressing the HD textures (once)" --auto-close 2> /dev/null
+  else
+    command -v kdialog > /dev/null && kdialog --title "$name" --passivepopup "Compressing $n HD textures (once)." 30 &
+    NWII_HEADLESS=1 NWII_TEXCACHE_BUILD=1 "$work/play.sh" > "$log" 2>&1
+  fi
+  note "textures done"
+}
+
 case "$1" in
   --setup)
     shift
@@ -156,6 +183,7 @@ elif [ "$(cat "$work/built-from" 2> /dev/null)" != "$(release_id)" ]; then
   fi
 fi
 fix_builder
+precompress
 note "playing"
 [ -t 0 ] || [ -t 2 ] && exec "$work/play.sh" "$@"
 # started from the desktop or a launcher: the game's output goes to logs/last-run.log, and if it
