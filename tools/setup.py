@@ -206,8 +206,35 @@ def extract(image, dest, wit, progress):
 
 # ---- translating
 
+def on_steam_deck():
+    """A Steam Deck (APR_DECK=1 or 0 says so instead)."""
+    if os.environ.get("APR_DECK") in ("0", "1"):
+        return os.environ["APR_DECK"] == "1"
+    dmi = Path("/sys/devices/virtual/dmi/id")
+    try:
+        return ((dmi / "sys_vendor").read_text().strip() == "Valve"
+                and (dmi / "product_name").read_text().strip() in ("Jupiter", "Galileo"))
+    except OSError:
+        return False
+
+
+# the Steam Deck's settings in place of the base config's (a desktop PC's): its GPU draws 2x in time
+# (not 3x), and its CPU can't draw the scene twice a tick in town
+DECK_SETTINGS = [
+    (r"^internal_resolution = .*$",
+     "internal_resolution = 2   # Steam Deck: 2x the Wii's 640x480 (1280x960, about its screen) (set by tools/setup.py)"),
+    (r"^# fullscreen = true .*$", "fullscreen = true         # Steam Deck (set by tools/setup.py)"),
+    (r'^# smoothing_method = "renderer"$', 'smoothing_method = "renderer"   # Steam Deck (set by tools/setup.py)'),
+]
+
+
 def write_config(game_folder):
     text = BASE_CONFIG.read_text()
+    if on_steam_deck():
+        for pattern, line in DECK_SETTINGS:
+            text, n = re.subn(pattern, line, text, count=1, flags=re.M)
+            if n != 1:
+                raise Failed(f"{BASE_CONFIG.name} has no line matching {pattern}")
     new, n = re.subn(r'(?m)^input_game_dir = .*$',
                      f'input_game_dir = "{game_folder.resolve().as_posix()}"   # set by tools/setup.py', text)
     if n != 1:
@@ -353,7 +380,9 @@ def cmake_build(jobs, progress):
 def write_play_script(game_folder, program):
     play = WORK / "play.sh"
     rel = program.relative_to(WORK).as_posix()
-    play.write_text("#!/bin/sh\n# Starts Animal Parade Remarched (written by tools/setup.py)\n"
+    # (on a Steam Deck, the camera's view at 2x is off unless the menu's Photos checkbox turns it on)
+    deck = 'export NWII_CAMBOOST="${NWII_CAMBOOST:-0}"   # Steam Deck\n' if on_steam_deck() else ""
+    play.write_text("#!/bin/sh\n# Starts Animal Parade Remarched (written by tools/setup.py)\n" + deck +
                     f'cd "$(dirname "$0")" && exec ./{rel} "{game_folder.resolve().as_posix()}" '
                     'game-config.toml "$@"\n')
     play.chmod(0o755)

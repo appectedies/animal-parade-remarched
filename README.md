@@ -47,6 +47,10 @@ everything they need, Python included; only the Mod Manager needs PySide6 from y
 
 Saves go to `~/.local/share/nwii-animal-parade/nand` either way.
 
+On a Steam Deck the setup picks the Deck's settings (2x resolution, fullscreen, the lighter way of
+making the in-between frames for 60 fps) in place of a desktop PC's; `APR_DECK=1` or `APR_DECK=0`
+before the setup chooses either set yourself. The in-game menu changes them as well.
+
 ## Setting up from the source (Linux)
 
 The setup does everything from your disc image or extracted copy: it checks it's the right game,
