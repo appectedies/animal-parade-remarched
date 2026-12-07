@@ -223,13 +223,16 @@ static void PresentLoop(SDL_Window *window, SDL_GLContext pctx) {
 // Moves the game's finished audio to the sound device. Only samples the game has made are queued
 // (topping up in fixed 32 ms pieces padded with silence put gaps into the sound). The game makes
 // sound exactly as fast as the device plays it, so the queue only keeps a cushion it was given at
-// the start: playback waits until ~50 ms are queued, and if the device ever runs dry it pauses
-// and fills that cushion again - one short pause instead of steady crackling (measured: with no
-// cushion the queue sat at 0-2 ms and ran dry hundreds of times in five seconds).
+// the start: playback waits until 100 ms are queued, and if the device ever runs dry it pauses
+// and fills the cushion again, 50 ms bigger each time (up to 250 ms) - a short pause instead of
+// steady crackling (measured: with no cushion the queue sat at 0-2 ms and ran dry hundreds of
+// times in five seconds; with 50 ms a Steam Deck's busy frames still emptied it about once a minute,
+// heard as a crackle).
 static void FeedAudio(SDL_AudioDeviceID dev) {
   if (dev <= 0) return;
   static int16_t abuf[1024 * 2];
-  constexpr Uint32 kCushion = 1600 * 4;  // 50 ms at 32 kHz, stereo s16
+  constexpr Uint32 kMs = 32 * 4;  // bytes per ms at 32 kHz, stereo s16
+  static Uint32 cushion = 100 * kMs;
   static bool playing = false;
   // NWII_AUDIOLOG=1: how often the device ran dry and the queue's low point (every 5 s)
   static const bool alog = std::getenv("NWII_AUDIOLOG") != nullptr;
@@ -239,10 +242,11 @@ static void FeedAudio(SDL_AudioDeviceID dev) {
   const Uint32 before = SDL_GetQueuedAudioSize(dev);
   if (alog && playing) ++feeds, dry += before == 0, low = std::min(low, before);  // (only while playing)
   if (playing && before == 0) {
-    SDL_PauseAudioDevice(dev, 1);  // ran dry: wait for the cushion again
+    SDL_PauseAudioDevice(dev, 1);  // ran dry: wait for a bigger cushion
     playing = false;
+    cushion = std::min(cushion + 50 * kMs, 250 * kMs);
   }
-  while (SDL_GetQueuedAudioSize(dev) < 2 * kCushion) {
+  while (SDL_GetQueuedAudioSize(dev) < 2 * cushion) {
     const size_t n = nwii::runtime::hw::dsp_audio_pull(abuf, 1024, false);
     if (!n) break;
     if (const float v = nwii::runtime::settings::Volume(); v < 1.f)  // (the menu's volume)
@@ -250,14 +254,14 @@ static void FeedAudio(SDL_AudioDeviceID dev) {
     SDL_QueueAudio(dev, abuf, (Uint32)(n * 4));
     queued_frames += n;
   }
-  if (!playing && SDL_GetQueuedAudioSize(dev) >= kCushion) {
+  if (!playing && SDL_GetQueuedAudioSize(dev) >= cushion) {
     SDL_PauseAudioDevice(dev, 0);
     playing = true;
   }
   if (alog && std::chrono::steady_clock::now() - t0 >= std::chrono::seconds(5)) {
-    std::printf("[AUDIO] device: %llu frames queued (%.0f/s), ran dry at %llu of %llu checks, lowest %.1f ms queued; game backlog %zu frames\n",
+    std::printf("[AUDIO] device: %llu frames queued (%.0f/s), ran dry at %llu of %llu checks, lowest %.1f ms queued (cushion %u ms); game backlog %zu frames\n",
                 (unsigned long long)queued_frames, queued_frames / 5.0, (unsigned long long)dry, (unsigned long long)feeds,
-                low / 4 / 32.0, nwii::runtime::hw::dsp_audio_backlog());
+                low / 4 / 32.0, cushion / kMs, nwii::runtime::hw::dsp_audio_backlog());
     feeds = dry = queued_frames = 0, low = ~0u, t0 = std::chrono::steady_clock::now();
   }
 }
