@@ -187,7 +187,10 @@ folder = "/path/to/animal-parade-mods/mods"
   the game itself, so a change to them means translating again and rebuilding (~15 minutes):
   `./NWiiRecomp/build/nWiiRecomp/nwiirecomp animal-parade-config.toml`, then
   `cmake --build out-nwii/build -j16`. The game compares and shows a warning at startup when the
-  mods' code changes differ from the build's; the other changes still apply.
+  mods' code changes differ from the build's; the other changes still apply. **The release does
+  this itself:** before the game starts, its launcher has the mods built and checked, and when their
+  code changes differ from the build's it translates and builds the game again with them (a few
+  minutes, behind a progress window).
 - `NWII_MODS=0` starts without mods for one run (`NWII_MODS=<xml>` uses another patch, without
   building). Any Riivolution patch for RBIE with `<file>` and `<memory>` elements works.
 - **Texture packs** (HD textures in Dolphin's custom-texture format, `tex1_...png`/`.dds`, subfolders
@@ -1640,7 +1643,7 @@ is unchanged, so a full barn is still full, and the shop's money check stays. On
 kind counter at 0x80097B30 always answers "fits" (`li r3,1; blr`). It is used by the animal
 shop's check (0x800979D0, reason 3 of the buy check 0x801B4660) and by the incubator when an
 ostrich egg hatches (0x80098888). Being a code change, it is built into the port (translate again
-and rebuild after changing it). In Dolphin it works through the Riivolution patch like any other
+and rebuild after changing it; the release's launcher does that itself at the next start). In Dolphin it works through the Riivolution patch like any other
 mod. Confirmed in game.
 
 ## Reading the game's code (Ghidra)

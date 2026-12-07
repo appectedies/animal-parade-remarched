@@ -201,8 +201,22 @@ void Init() {
   VirtualDisc::get().set_overrides(std::move(files));
 }
 
+// NWII_MODS_CHECK=1 (the release's launcher, with NWII_HEADLESS=1): builds the mods if they changed, then
+// prints whether their code changes are the ones this build was translated with ("[Mods] code patches:
+// same" or "differ") and ends the run - a launcher translates the game again when they differ
+static void CheckDone(const std::string &want) {
+  const std::string have = nwii_baked_code_patches ? nwii_baked_code_patches() : "";
+  std::printf("[Mods] code patches: %s\n", want == have ? "same" : "differ");
+  std::fflush(stdout);
+  std::exit(0);
+}
+
 void ApplyMemory(CPUContext &ctx, const std::vector<std::pair<uint32_t, uint32_t>> &text) {
-  if (!g_on) return;
+  static const bool check = std::getenv("NWII_MODS_CHECK") != nullptr;
+  if (!g_on) {
+    if (check) CheckDone("");
+    return;
+  }
   auto in_code = [&](uint32_t a, size_t n) {
     for (const auto &[lo, hi] : text)
       if (a < hi && a + n > lo) return true;
@@ -242,6 +256,7 @@ void ApplyMemory(CPUContext &ctx, const std::vector<std::pair<uint32_t, uint32_t
     std::printf("[Mods] new seed slots:%s%s are seeds\n", g_seed_end != 124 ? " items 124-143" : "",
                 g_seed_89 ? " item 89" : "");
   }
+  if (check) CheckDone(CodePatchKey(code));
   // mods' scripts (script.h): now, with the game's code in memory and its data patched
   if (const std::string folder = Home(Config::get().mods_folder); !folder.empty()) {
     std::vector<std::string> errors;

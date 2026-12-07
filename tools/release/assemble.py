@@ -4,7 +4,8 @@
 
 OUT gets what a player needs and nothing else: the launcher program, the setup, the config, the
 mod tools, the prebuilt kit (no game code), the recompiler, a Zig trimmed to x86-64 Linux with
-glibc, and licenses/ with the licence of everything bundled. DEPS_DIR is the kit build's _deps
+glibc, Dolphin's SDK signature database (NWiiRecomp/third_party/dolphin-sigdb, read while
+translating), and licenses/ with the licence of everything bundled. DEPS_DIR is the kit build's _deps
 folder (the fetched libraries' licences come from there). WIT_DIR is the unpacked official Linux
 download of Wiimms ISO Tools: its wit goes in unmodified as bin/wit, with its GPL licence and a note
 naming WIT_SOURCE, the source archive released beside the tarball. PYTHON is a python-build-standalone
@@ -182,6 +183,12 @@ def main():
     copy_zig(zig, out / "zig")
     gather_licenses(out / "licenses", zig, deps)
     copy_wit(wit, wit_source, out)
+    # Dolphin's signature database of the Wii SDK's functions (GPL-2.0-or-later, unmodified, with its
+    # licence and README in its own folder): the recompiler reads it while translating, to name the SDK's
+    # functions - and some named ones (GX matrix loads, heap, PADRead) are done natively, which without it
+    # they weren't (a Steam Deck lost about a sixth of its speed in busy scenes)
+    shutil.copytree(REPO / "NWiiRecomp/third_party/dolphin-sigdb", out / "NWiiRecomp/third_party/dolphin-sigdb")
+    shutil.copy2(REPO / "NWiiRecomp/third_party/dolphin-sigdb/COPYING", out / "licenses/dolphin-sigdb-GPL-2.0.txt")
     print(f"bundled Python {copy_python(python_archive, wheels, out)} with numpy and Pillow")
     size = sum(f.stat().st_size for f in out.rglob("*") if f.is_file() and not f.is_symlink())
     print(f"assembled {out} ({size // 1000000} MB)")

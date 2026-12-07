@@ -18,36 +18,37 @@ one feature off to find a fault. Those marked **(README)** are described for pla
 
 ## src/core
 
-- `NWII_AUDIOLOG` - 1: audio DMA blocks and how many were lost to a late service (every 5 s) _(main.cpp:235, hw_dsp.cpp:122)_
-- `NWII_CAMBOOST` - 0 (the Steam Deck's launcher) _(user_settings.cpp:126)_
+- `NWII_AUDIOLOG` - 1: audio DMA blocks and how many were lost to a late service (every 5 s) _(main.cpp:238, hw_dsp.cpp:122)_
+- `NWII_CAMBOOST` - 0 (the Steam Deck's launcher) _(user_settings.cpp:132)_
 - `NWII_DISPLAYHZ` - testing: pretend this rate _(main.cpp:117)_
-- `NWII_F8AT` - <s>: one F8 press (frame dump) at s seconds (tests) _(main.cpp:925)_
+- `NWII_F8AT` - <s>: one F8 press (frame dump) at s seconds (tests) _(main.cpp:929)_
 - `NWII_FAKEVSYNC` - <hz> (testing offscreen, where the swap does not wait): wait for the next refresh of an imaginary display after each swap, as vsync would _(main.cpp:90)_
-- `NWII_HEADLESS` - (no description) _(main.cpp:332, menus.cpp:1400)_
+- `NWII_HEADLESS` - 1 before starting the game, so a slow CPU, e.g. a Steam Deck's, doesn't compress them while the game plays.) Once none are left, a done_<state> file in the cache says so for this set of PNGs (paths, sizes, times), so the next count needn't read them all. _(main.cpp:336, menus.cpp:1400)_
 - `NWII_HITCHCAP` - 1, or =<ms> for the threshold): the last seconds are kept all the time - finished frames, what each present showed, events (file reads, shader compiles, HD textures loaded, late game ticks) and CPU samples - and when a picture stays on screen for longer than [system] hitch_ms (60) and 2.5 times the usual, they are saved, with 2 s after it, into perf-captures/hitch-<date-time>/: frames.txt, presents.txt (as an F9 capture, times in seconds from the window's start; the hitch at hitch.txt's time), _(prof.cpp:240)_
 - `NWII_HOOKLOG` **(README)** - 1: how often each hooked function ran and how often a hook took it over (every 10 s) _(script.cpp:509)_
-- `NWII_HOSTVBLANK` - 1 restores that. _(main.cpp:1261)_
-- `NWII_INTERPLOG` - 1: how often translated code falls back to interpreting (every 5 s, with the addresses seen most) - e.g. a resume point a function's entry switch doesn't list _(main.cpp:1200, renderer_gl.cpp:1038, renderer_gl.cpp:1489)_
-- `NWII_INTERP_LOW` - (no description) _(main.cpp:544)_
-- `NWII_MENUAT` - <open s>:<close s>: F1 presses for the in-game menu (tests) _(main.cpp:937)_
+- `NWII_HOSTVBLANK` - 1 restores that. _(main.cpp:1265)_
+- `NWII_INTERPLOG` - 1: how often translated code falls back to interpreting (every 5 s, with the addresses seen most) - e.g. a resume point a function's entry switch doesn't list _(main.cpp:1204, renderer_gl.cpp:1038, renderer_gl.cpp:1489)_
+- `NWII_INTERP_LOW` - (no description) _(main.cpp:548)_
+- `NWII_MENUAT` - <open s>:<close s>: F1 presses for the in-game menu (tests) _(main.cpp:941)_
 - `NWII_MODDUMP` - <folder>: also write the rebuilt files there _(mods.cpp:185)_
-- `NWII_MODS` **(README)** - 0 turns mods off) and gives its file replacements to the virtual disc. Call before VirtualDisc::init. _(mods.cpp:156, hires_textures.cpp:702)_
-- `NWII_MSAA` **(README)** - ): the EFB's samples - 0 when off, or when the graphics card can't (multisampled textures that many, GL_ARB_sample_shading for the alpha test's coverage). Read once, on the GL thread. _(user_settings.cpp:109)_
-- `NWII_NOGRASSFIX` - 1 turns it off) _(user_settings.cpp:116)_
-- `NWII_NOPRESENTTHREAD` - 1 keeps the window in the main loop. _(main.cpp:868)_
+- `NWII_MODS` **(README)** - 0 turns mods off) and gives its file replacements to the virtual disc. Call before VirtualDisc::init. _(mods.cpp:156, hires_textures.cpp:733)_
+- `NWII_MODS_CHECK` - 1 (the release's launcher, with NWII_HEADLESS=1): builds the mods if they changed, then prints whether their code changes are the ones this build was translated with ("[Mods] code patches: same" or "differ") and ends the run - a launcher translates the game again when they differ _(mods.cpp:215)_
+- `NWII_MSAA` **(README)** - ): the EFB's samples - 0 when off, or when the graphics card can't (multisampled textures that many, GL_ARB_sample_shading for the alpha test's coverage). Read once, on the GL thread. _(user_settings.cpp:115)_
+- `NWII_NOGRASSFIX` - 1 turns it off) _(user_settings.cpp:122)_
+- `NWII_NOPRESENTTHREAD` - 1 keeps the window in the main loop. _(main.cpp:872)_
 - `NWII_NOVSYNCLOCK` - 1 turns it off. _(main.cpp:106)_
-- `NWII_PEEK` - addr,words[;addr,words...] _(main.cpp:775, ios.cpp:1128)_
-- `NWII_PERFAT` - <s>: start the F9 performance capture at that many seconds (scripted tests); _(main.cpp:957)_
-- `NWII_PERFSECS` - <s>: its length (default 10) _(main.cpp:956)_
-- `NWII_PGO_DUMPAT` - <s> writes them after s seconds and ends the run there (scripted runs). _(main.cpp:271)_
-- `NWII_PRESENTONXFB` - 1 (experiment): present only when the game has copied out a new frame (or after 50 ms) and drain the FIFO every 250 us in between, instead of once per vsync'd pass. Tested 2026-10-21 and made flicker worse (stray hay polygons over the boy in the wagon scene, floor through clothes in the house), so it is off: reading guest RAM sooner exposes more half-written vertex data, not _(main.cpp:1031)_
+- `NWII_PEEK` - addr,words[;addr,words...] _(main.cpp:779, ios.cpp:1128)_
+- `NWII_PERFAT` - <s>: start the F9 performance capture at that many seconds (scripted tests); _(main.cpp:961)_
+- `NWII_PERFSECS` - <s>: its length (default 10) _(main.cpp:960)_
+- `NWII_PGO_DUMPAT` - <s> writes them after s seconds and ends the run there (scripted runs). _(main.cpp:275)_
+- `NWII_PRESENTONXFB` - 1 (experiment): present only when the game has copied out a new frame (or after 50 ms) and drain the FIFO every 250 us in between, instead of once per vsync'd pass. Tested 2026-10-21 and made flicker worse (stray hay polygons over the boy in the wagon scene, floor through clothes in the house), so it is off: reading guest RAM sooner exposes more half-written vertex data, not _(main.cpp:1035)_
 - `NWII_PROF` - <start seconds>  NWII_PROF_SECS=<duration, default 20> A SIGPROF timer fires about 1000 times per CPU-second; each sample records the host instruction pointer, the thread id and the guest PC. When the window ends, prof_samples.txt (tid host_ip guest_pc per line) and prof_maps.txt (a copy of /proc/self/maps, to undo PIE relocation) are written to the _(prof.cpp:152)_
 - `NWII_PROF_SECS` - <duration, default 20> A SIGPROF timer fires about 1000 times per CPU-second; each sample records the host instruction pointer, the thread id and the guest PC. When the window ends, prof_samples.txt (tid host_ip guest_pc per line) and prof_maps.txt (a copy of /proc/self/maps, to undo PIE relocation) are written to the _(prof.cpp:155)_
 - `NWII_PROF_STACKS` - 1 also records each sample's callers (up to 8 return addresses, via the unwinder) as extra columns, to see who calls memcpy or malloc. _(prof.cpp:97)_
 - `NWII_PYTHON` - <program>: the Python to build with (a release's launcher sets its own bundled one; default python3) _(mods.cpp:137)_
-- `NWII_SAMPLE` - Any debug variable read below turns it off. _(main.cpp:768, gx.cpp:402, ios.cpp:934)_
-- `NWII_SCREENSHOT` - (no description) _(main.cpp:1226)_
-- `NWII_SHOWEFB` - (no description) _(main.cpp:1127)_
+- `NWII_SAMPLE` - Any debug variable read below turns it off. _(main.cpp:772, gx.cpp:402, ios.cpp:934)_
+- `NWII_SCREENSHOT` - (no description) _(main.cpp:1230)_
+- `NWII_SHOWEFB` - (no description) _(main.cpp:1131)_
 - `NWII_TRACE_CALLS` - (no description) _(os_hle_stubs.cpp:28)_
 - `NWII_TRACE_MTX44` - 1: r3 is a 4x4 matrix (GXSetProjection); print its scale/offset terms. _(os_hle_stubs.cpp:98)_
 - `NWII_TRACE_NONFINITE` - 1: only report calls whose f1 argument is inf/NaN, with the float registers a caller typically builds it from. _(os_hle_stubs.cpp:85)_
@@ -55,8 +56,8 @@ one feature off to find a fault. Those marked **(README)** are described for pla
 - `NWII_TRACE_STACK` - 1: r3 is a 3x4 matrix (GXLoadPosMtxImm); print its translation and the caller chain from the stack's back chain. _(os_hle_stubs.cpp:108)_
 - `NWII_TRACE_TEXADDR` - <hex>: with NWII_TRACE_ONLY=<GXLoadTexObj>, only report loads of the texture whose image is at that physical address, with the caller chain and the callers' saved r31 (usually their object), each distinct combination once. _(os_hle_stubs.cpp:131)_
 - `NWII_WATCH_REGS` - (no description) _(os_hle_stubs.cpp:47)_
-- `NWII_WIDESCREEN` - ): the game's camera is patched to 16:9 (config widescreen_patches) and draws its wider view into the usual 640-wide frame, which the window stretches to 16:9, as a Wii in 16:9 mode does. Its 2D (laid out for 4:3) would come out a third too wide, so each 2D element is narrowed to 3/4 about its own anchor - the position its matrix gives it - which keeps the HUD at the screen edges and nameplates over their owners; full-screen 2D (fades, the depth-of-field pass) stays full width. _(main.cpp:388, main.cpp:727, fs_device.cpp:35)_
-- `NWII_XFB` - (no description) _(main.cpp:989)_
+- `NWII_WIDESCREEN` - ): the game's camera is patched to 16:9 (config widescreen_patches) and draws its wider view into the usual 640-wide frame, which the window stretches to 16:9, as a Wii in 16:9 mode does. Its 2D (laid out for 4:3) would come out a third too wide, so each 2D element is narrowed to 3/4 about its own anchor - the position its matrix gives it - which keeps the HUD at the screen edges and nameplates over their owners; full-screen 2D (fades, the depth-of-field pass) stays full width. _(main.cpp:392, main.cpp:731, fs_device.cpp:35)_
+- `NWII_XFB` - (no description) _(main.cpp:993)_
 
 ## src/game
 
@@ -115,7 +116,7 @@ one feature off to find a fault. Those marked **(README)** are described for pla
 - `NWII_GXDUMP` - / NWII_WGSEG / NWII_WGTRACE) _(gx.cpp:756, gx.cpp:840)_
 - `NWII_HELDLOG` - tests: the movers' callers, each once _(ap_menumouse.cpp:1316)_
 - `NWII_HELDSNAP` - 1: the held stack always over its slot, as the game draws it _(ap_menumouse.cpp:1324)_
-- `NWII_HIRESLOG` **(README)** - textures looked up / replaced _(hires_textures.cpp:646, hires_textures.cpp:801, hires_textures.cpp:855)_
+- `NWII_HIRESLOG` **(README)** - textures looked up / replaced _(hires_textures.cpp:646, hires_textures.cpp:832, hires_textures.cpp:886)_
 - `NWII_HIRESMAXLEVEL` - <n>: replacements use mipmap levels 0..n only (0: the full size alone; tests) _(hires_textures.cpp:532)_
 - `NWII_HUDADDR` - (no description) _(ap_widescreen.cpp:403)_
 - `NWII_IDLELOG` - 1: how long the sleeps really take _(ios.cpp:919)_
@@ -169,13 +170,13 @@ one feature off to find a fault. Those marked **(README)** are described for pla
 - `NWII_SMOOTHPLATES` - 0/1): the game puts a plate on whole pixels of its 640x480 screen, so over a slowly moving pet or camera it steps a pixel at a time - three or more of the window's. The plate (and its name) is drawn where the game's own projection puts it before the rounding, plus the whole pixels the game moved it off other plates. _(ap_gameinterp.cpp:1618)_
 - `NWII_SYNCPARSE` - 1 parses on the GL thread as before). Parse + decode took ~10-14 ms a frame in town on the thread that also draws (~16-23 ms with frame interpolation), so the two no longer fit in 33 ms together. The parse thread queues decoded batches for ProcessGXFifo to draw, and keeps at most one whole frame queued ahead of the renderer: until it is drawn, the FIFO is not taken, so the game (waiting for its bytes to count as drawn, gx_wait_for_renderer) stays within a frame. _(gx.cpp:675)_
 - `NWII_TABSTEPS` - the page shows the tab the bar's own step lands on, without going through the ones between _(ap_menumouse.cpp:1658)_
-- `NWII_TEXCACHE` - (no description) _(hires_textures.cpp:716)_
-- `NWII_TEXCACHE_BUILD` **(README)** - 1: compress every pack PNG that has no cached copy yet, on all cores _(hires_textures.cpp:737)_
+- `NWII_TEXCACHE` - (no description) _(hires_textures.cpp:747)_
+- `NWII_TEXCACHE_BUILD` **(README)** - count only says how many ("[HiresTex] to compress: N"). (A release's launcher _(hires_textures.cpp:768, hires_textures.cpp:770)_
 - `NWII_TEXCALLER` - <physical address> (a test): who loads that texture (GXLoadTexObj, 0x8027B330: r3 the texture object, its image at +0x0C as address >> 5) - the return addresses up the stack, each once _(ap_gameinterp.cpp:1838, ap_gameinterp.cpp:1852)_
 - `NWII_TEXCUT` - 0: leave the alpha alone. _(hires_textures.cpp:112)_
 - `NWII_TEXDUMP` - <hex addr>: save that texture (decoded RGBA) as a PAM next to the run _(texture_cache_gl.cpp:223)_
 - `NWII_TEXFAINT` - <n>: up to n instead of 7 (0 = leave the alpha alone). _(hires_textures.cpp:144)_
-- `NWII_TEXPACK` **(README)** - (folders separated by ':', "0" = none). Mods register their own replacements by name (Register). Pack textures are decoded on worker threads: the game's own texture shows until the replacement is ready, usually a frame or two. Mods' textures load at once (they stand in for a placeholder, which must never show). _(hires_textures.cpp:701, hires_textures.cpp:704)_
+- `NWII_TEXPACK` **(README)** - (folders separated by ':', "0" = none). Mods register their own replacements by name (Register). Pack textures are decoded on worker threads: the game's own texture shows until the replacement is ready, usually a frame or two. Mods' textures load at once (they stand in for a placeholder, which must never show). _(hires_textures.cpp:732, hires_textures.cpp:735)_
 - `NWII_TEXTDUMP` - each string: moved or not _(ap_gameinterp.cpp:866)_
 - `NWII_THPSTAT` - 1: decoded frames per 5 s of wall time _(thp_video.cpp:270)_
 - `NWII_TICKLOG` - 1: the game's logic rate (ticks per second, 30 = full speed), every 5 s _(ap_gameinterp.cpp:1376)_

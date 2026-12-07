@@ -117,6 +117,28 @@ The details are in $work/logs."
   mark_built
 }
 
+# the mods' code changes are translated into the game (the game can't change its translated code as it
+# runs): the game builds the mods if they changed and says whether their code changes are the ones
+# translated in; when not, the game is translated and built again with them (once per new set: if that
+# didn't settle it, the game starts anyway and says so)
+mods_check() {
+  r=$(NWII_HEADLESS=1 NWII_MODS_CHECK=1 "$work/play.sh" 2> /dev/null | sed -n 's/^\[Mods\] code patches: //p' | tail -n 1)
+  note "the mods' code changes: ${r:-no answer}"
+  [ "$r" = differ ] || return 0
+  tried=$(ls -l --time-style=+%s "$work/mods-build/Load/Riivolution/riivolution" 2> /dev/null | md5sum)
+  [ "$tried" != "$(cat "$work/logs/code-patches-tried" 2> /dev/null)" ] || return 0
+  mkdir -p "$work/logs"
+  echo "$tried" > "$work/logs/code-patches-tried"
+  if [ -t 0 ] || [ -t 2 ]; then
+    echo "The mods change the game's code: building the game again with them" >&2
+    need_python
+    "$py" "$here/tools/setup.py" --work="$work" || exit
+    mark_built
+  else
+    setup_gui
+  fi
+}
+
 # HD textures from PNG packs are compressed once into a cache; the game would do it while it plays,
 # which a slow CPU (a Steam Deck's) shows as choppy play wherever new ones appear: all of them are done
 # here first, on every core, behind a progress window (cancelling leaves the rest to the game)
@@ -183,6 +205,7 @@ elif [ "$(cat "$work/built-from" 2> /dev/null)" != "$(release_id)" ]; then
   fi
 fi
 fix_builder
+mods_check
 precompress
 note "playing"
 [ -t 0 ] || [ -t 2 ] && exec "$work/play.sh" "$@"

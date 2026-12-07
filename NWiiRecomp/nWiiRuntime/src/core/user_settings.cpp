@@ -49,7 +49,13 @@ void Load() {
   g_user.packs = c.texture_packs;
   const std::string path = Path();
   if (!std::filesystem::exists(path)) return;
-  c.load(path);  // ([graphics] keys, as in config.toml)
+  {
+    // ([graphics] keys, as in config.toml; relative paths in the game's config stay relative to its
+    // folder, not this one: the mods' patch was looked for under ~/.config/nwii-animal-parade)
+    const std::string dir = c.config_dir;
+    c.load(path);
+    c.config_dir = dir;
+  }
   try {
     const toml::table t = toml::parse_file(path);
     if (auto d = t["game"]["dir"].value<std::string>()) g_user.game_dir = *d;

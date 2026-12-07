@@ -21,9 +21,11 @@ matches each analyzed function's opcode checksum against the database and, on a
 match with an equal size, records the SDK name. The names land in
 `<output_dir>/sdk_symbols.csv` and make traces/debugging readable.
 
-It has **no effect on generated code or on game behaviour**. If the file is
-absent the analyzer logs `[Analyzer] No signature DB at <path>` and generation
-continues normally.
+The names also choose which SDK functions the recompiler hands to the runtime's
+native versions (`hle_handlers()` in `nWiiRecomp/src/recompiler.cpp`: GX matrix
+loads, the OS heap, PAD reads and more), so without it those run as translated
+code - the game works, but slower. If the file is absent the analyzer logs
+`[Analyzer] No signature DB at <path>` and generation continues.
 
 ## Wiring
 
