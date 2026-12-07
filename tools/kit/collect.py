@@ -2,7 +2,7 @@
 
     python3 tools/kit/collect.py BUILD_DIR KIT_DIR [PROFILE]
 
-KIT_DIR gets lib/ (the static libraries, in link order), obj/main.o (the runtime's main), include/
+KIT_DIR gets lib/ (the static libraries, in link order), obj/ (the runtime's main, divti3), include/
 (the headers the game's code is compiled with) and kit.json (compile flags, include folders, link
 order and options), which tools/setup.py reads. Nothing of a game is in it.
 
@@ -83,8 +83,9 @@ def main():
             continue    # the container's library folders, and GCC's flags (Zig links its C++ library in)
         else:
             options.append(arg)
-    main_o = next(probe.rglob("main.cpp.o"))
-    shutil.copy2(main_o, kit / "obj/main.o")
+    # the program's own objects (the runtime's main, divti3.c): tools/setup.py links every one in obj/
+    for o in probe.rglob("*.o"):
+        shutil.copy2(o, kit / "obj" / (o.name.split(".")[0] + ".o"))
     doc = {"format": 1, "cxx_flags": own_flags(flags.get("CXX_FLAGS", [])), "defines": flags.get("CXX_DEFINES", []),
            "includes": includes, "libs": libs, "link_options": own_flags(options)}
     if profile:

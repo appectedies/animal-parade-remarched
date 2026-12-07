@@ -347,7 +347,7 @@ def kit_build(zig, kit, jobs, progress):
                      + failures[0][1][-1500:])
     stamp.write_text(signature)
     program = build / "AnimalParade"
-    inputs = [kit / "obj/main.o", *[objs / (s.stem + ".o") for s in sources]]
+    inputs = [*sorted((kit / "obj").glob("*.o")), *[objs / (s.stem + ".o") for s in sources]]   # (main.o, divti3.o)
     libs = [kit / lib for lib in k["libs"]]
     if todo or not program.is_file() or any(p.stat().st_mtime > program.stat().st_mtime for p in inputs + libs):
         built[0] = True

@@ -67,6 +67,7 @@ add_subdirectory(${NWII_RUNTIME}/../nWiiAnalyzer nWiiAnalyzer)
 add_subdirectory(${NWII_RUNTIME}/../nWiiRecomp nWiiRecomp)
 
 # the game's program without the game: same sources from the runtime, same settings
-add_executable(AnimalParade ${NWII_RUNTIME}/src/core/main.cpp)
+# (divti3.c: glibc's memcpy, fma... in the game rather than Zig's; its object goes in the kit with main's)
+add_executable(AnimalParade ${NWII_RUNTIME}/src/core/main.cpp divti3.c)
 target_include_directories(AnimalParade PRIVATE ${NWII_RUNTIME}/src ${NWII_RUNTIME}/include)
 target_link_libraries(AnimalParade PRIVATE nwiiruntime)
