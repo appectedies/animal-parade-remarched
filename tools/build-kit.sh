@@ -42,13 +42,33 @@ for t in ar ranlib; do
   printf '#!/bin/sh\nexec "%s/zig" %s "$@"\n' "$zig" "$t" > "kit-build/zig-$t"
 done
 chmod +x kit-build/zig-*
+# bc7e, the texture cache's fast BC7 encoder, needs the ISPC compiler, which the container lacks: its
+# objects are made here (ispc on this system) from the source CMake fetches, then handed in. Without
+# ispc the kit has bc7enc only: slower, and its copies are another cache version than bc7e's.
+bc7e=
+if command -v ispc > /dev/null; then
+  src=$build/_deps/bc7enc-src/bc7e.ispc
+  if [ ! -f "$src" ]; then   # (the first time: CMake fetches it)
+    docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp -e BUILD="$build" -v "$here:$here" -v "$zig:$zig:ro" -w "$here" "$image" sh -c '
+      cmake -S tools/kit -B "$BUILD" -DNWII_RUNTIME="$PWD/NWiiRecomp/nWiiRuntime" \
+            -DCMAKE_C_COMPILER="$PWD/kit-build/zig-cc" -DCMAKE_CXX_COMPILER="$PWD/kit-build/zig-c++"' > "$build.fetch.log" 2>&1 || true
+  fi
+  if [ -f "$src" ]; then
+    mkdir -p kit-build/bc7e
+    ispc -O2 "$src" -o kit-build/bc7e/bc7e.o -h kit-build/bc7e/bc7e_ispc.h --target=sse2,sse4,avx2 --pic \
+         --opt=fast-math --opt=disable-assertions --quiet
+    bc7e=$here/kit-build/bc7e
+  fi
+fi
+[ -n "$bc7e" ] || echo "warning: no ispc (or no bc7enc source): the kit's texture cache uses bc7enc"
 docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp -e ZIG_GLOBAL_CACHE_DIR="$here/kit-build/zig-cache" \
-    -e BUILD="$build" -e FLAGS="$flags" -e CLEAN="$clean" \
+    -e BUILD="$build" -e FLAGS="$flags" -e CLEAN="$clean" -e BC7E="$bc7e" \
     -v "$here:$here" -v "$zig:$zig:ro" -w "$here" "$image" sh -c '
   cmake --fresh -S tools/kit -B "$BUILD" -DCMAKE_BUILD_TYPE=Release -DNWII_RUNTIME="$PWD/NWiiRecomp/nWiiRuntime" \
         -DCMAKE_C_COMPILER="$PWD/kit-build/zig-cc" -DCMAKE_CXX_COMPILER="$PWD/kit-build/zig-c++" \
         -DCMAKE_AR="$PWD/kit-build/zig-ar" -DCMAKE_RANLIB="$PWD/kit-build/zig-ranlib" \
         -DCMAKE_LIBRARY_ARCHITECTURE=x86_64-linux-gnu \
+        -DNWII_BC7E_PREBUILT="$BC7E" \
         -DCMAKE_C_FLAGS=-g0 -DCMAKE_CXX_FLAGS=-g0 > "$BUILD.configure.log" 2>&1 &&
   { [ "$CLEAN" = 0 ] || cmake --build "$BUILD" --target clean > /dev/null; } &&
   export KIT_BUILD_FLAGS="$FLAGS" &&
