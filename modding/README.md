@@ -263,7 +263,7 @@ folder = "/path/to/animal-parade-mods/mods"
 
 (The Steam Deck package's `README.txt` describes all controls, the mouse in menus included.)
 
-- **Anti-aliasing** (start screen or in-game menu > Graphics > Anti-aliasing: Off / 2x / 4x / 8x; takes
+- **Anti-aliasing** (start screen or in-game menu > Display > Anti-aliasing: Off / 2x / 4x / 8x; takes
   effect after a restart; `NWII_MSAA=<n>` for one run). The game is drawn into a multisampled buffer,
   which smooths the edges of shapes, and cut-out textures (grass, fences, hair) drawn without blending
   get soft edges in place of the hard 1-bit cut (alpha to coverage; `NWII_NOA2C=1` keeps the hard cut).
@@ -281,7 +281,7 @@ folder = "/path/to/animal-parade-mods/mods"
   - **Timer** (the camera's - button): the mouse still turns the view while you walk into the
     picture, and standing still turns you to face the camera.
   - **Pictures** go to the in-game album and, as PNG files of the whole view without the viewfinder,
-    to `~/Pictures/Animal Parade` (Game / General page: another folder, or off).
+    to `~/Pictures/Animal Parade` (Interface page: another folder, or off).
   - **Twice the resolution while the camera is out** (same page; off by default on the Steam Deck):
     sharper view and PNGs.
   - While the camera is out, scenery is kept up to the picture's edges (the game's culling was made

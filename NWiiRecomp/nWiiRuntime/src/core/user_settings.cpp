@@ -21,7 +21,7 @@ std::atomic<float> g_volume{1.f};
 // config.toml's values, before the player's (Save writes only what differs from them)
 struct Base {
   int internal_resolution;
-  bool fullscreen, interp, interp_always, widescreen, smoothing_renderer;
+  bool fullscreen, interp, interp_always, widescreen, smoothing_renderer, smooth_120;
   std::string mods_folder;
 } g_base;
 
@@ -45,7 +45,7 @@ std::atomic<int> g_camera_boost{-1};  // (the player's choice, for the renderer'
 void Load() {
   Config &c = Config::get();
   g_base = {c.internal_resolution, c.fullscreen, c.frame_interpolation, c.frame_interpolation_always, c.widescreen,
-            c.smoothing_renderer, c.mods_folder};
+            c.smoothing_renderer, c.smooth_120, c.mods_folder};
   g_user.packs = c.texture_packs;
   const std::string path = Path();
   if (!std::filesystem::exists(path)) return;
@@ -63,6 +63,10 @@ void Load() {
     if (auto a = t["game"]["area_name_card"].value<std::string>()) g_user.area_card = *a == "off" ? 2 : *a == "short" ? 1 : 0;
     if (auto e = t["textures"]["enabled"].value<bool>()) g_user.textures_on = *e;
     if (auto s = t["launcher"]["skip_start_screen"].value<bool>()) g_user.skip_start_screen = *s;
+    if (auto u = t["launcher"]["check_updates"].value<bool>()) g_user.check_updates = *u ? 1 : 0;
+    if (auto u = t["launcher"]["update_checked"].value<int64_t>()) g_user.update_checked = *u;
+    if (auto u = t["launcher"]["update_latest"].value<std::string>()) g_user.update_latest = *u;
+    if (auto u = t["launcher"]["update_failed"].value<bool>()) g_user.update_failed = *u;
     if (auto v = t["audio"]["volume"].value<double>()) SetVolume((float)*v);
     if (auto p = t["photos"]["save"].value<bool>()) g_user.photos_on = *p;
     if (auto d = t["photos"]["folder"].value<std::string>()) g_user.photo_dir = *d;
@@ -155,6 +159,7 @@ bool Save() {
   if (c.frame_interpolation != g_base.interp || c.frame_interpolation_always != g_base.interp_always)
     gfx.insert("frame_interpolation", InterpName(c.frame_interpolation, c.frame_interpolation_always));
   if (c.smoothing_renderer != g_base.smoothing_renderer) gfx.insert("smoothing_method", c.smoothing_renderer ? "renderer" : "game");
+  if (c.smooth_120 != g_base.smooth_120) gfx.insert("smooth_120", c.smooth_120);
   if (c.widescreen != g_base.widescreen) gfx.insert("widescreen", c.widescreen);
   if (g_user.msaa) gfx.insert("msaa", g_user.msaa);
   if (!g_user.grass_fix) gfx.insert("grass_fix", false);
@@ -162,6 +167,10 @@ bool Save() {
   if (g_user.hud_size != 100) gfx.insert("hud_size", g_user.hud_size);
   if (!g_user.textures_on) tex.insert("enabled", false);
   if (g_user.skip_start_screen) launcher.insert("skip_start_screen", true);
+  if (g_user.check_updates >= 0) launcher.insert("check_updates", g_user.check_updates == 1);
+  if (g_user.update_checked) launcher.insert("update_checked", (int64_t)g_user.update_checked);
+  if (!g_user.update_latest.empty()) launcher.insert("update_latest", g_user.update_latest);
+  if (g_user.update_failed) launcher.insert("update_failed", true);
   if (g_user.volume < 1.f) audio.insert("volume", std::round(g_user.volume * 100) / 100);
   {
     std::lock_guard<std::mutex> l(g_photo_mu);

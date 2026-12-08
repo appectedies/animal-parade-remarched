@@ -13,7 +13,10 @@
 //               hide_button_prompts = true (the field's corner prompts - Help, Check... - not drawn),
 //               hud_size = 50-100 (the field HUD's size, percent, each piece toward its corner)
 //   [textures]  enabled = false   (the texture packs off)
-//   [launcher]  skip_start_screen = true
+//   [launcher]  skip_start_screen = true,
+//               check_updates = true/false (once a day, ask GitHub whether a newer release is out: ui/menus.cpp),
+//               update_checked = <unix time of the last check>, update_latest = "<the newest release's tag then>",
+//               update_failed = true (the last look couldn't tell)
 //   [audio]     volume = 0.0-1.0
 //   [photos]    save = false (the camera's pictures not saved as PNGs), folder = "<where they go>",
 //               camera_boost = true/false (the camera's view drawn at twice the resolution)
@@ -29,6 +32,10 @@ struct User {
   std::string game_dir;     // "" = none chosen (the command line's wins)
   bool textures_on = true;  // the texture packs (config.toml's [textures] packs) in use
   bool skip_start_screen = false;
+  int check_updates = -1;          // look for a newer release: 1 yes, 0 no, -1 not asked yet
+  long long update_checked = 0;    // when it last looked (unix time)
+  std::string update_latest;       // the newest release's tag it found then
+  bool update_failed = false;      // the last look couldn't tell (no connection, or nothing published)
   float volume = 1.f;
   bool photos_on = true;    // the camera's pictures saved as PNGs too
   std::string photo_dir;    // where ("" = the default, PhotoDefault())

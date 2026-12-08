@@ -68,6 +68,7 @@ docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp -e ZIG_GLOBAL_CACHE_DIR="$he
 echo "== assembling"
 python3 tools/release/assemble.py "$out" "release/kit-$ver" kit-build/cmake/nWiiRecomp/nwiirecomp "$zig" kit-build/cmake/_deps "$wit" "$wit_source" "$PYTHON" "$WHEELS"
 cp "$wit_source" release/
+echo "$ver" > "$out/VERSION"  # (the launcher passes it to the game: its menu shows it, and looks for newer)
 
 echo "== packing"
 tar -C release -cJf "release/$name.tar.xz" "$name"

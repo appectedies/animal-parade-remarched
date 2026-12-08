@@ -207,6 +207,11 @@ fi
 fix_builder
 mods_check
 precompress
+# (the game's menu shows which release this is and, if the player agrees, looks for a newer one)
+if [ -f "$here/VERSION" ]; then
+  NWII_VERSION=$(cat "$here/VERSION") NWII_UPDATE_REPO=appectedies/animal-parade-remarched
+  export NWII_VERSION NWII_UPDATE_REPO
+fi
 note "playing"
 [ -t 0 ] || [ -t 2 ] && exec "$work/play.sh" "$@"
 # started from the desktop or a launcher: the game's output goes to logs/last-run.log, and if it

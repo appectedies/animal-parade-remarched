@@ -28,6 +28,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <ctime>
 #include <filesystem>
 #include <fstream>
 #include <functional>
@@ -67,13 +68,13 @@ std::string ReadFile(const fs::path &p) {
 // ---- mods: each folder of the mods folder with a mod.json, as apmod.py lists them
 struct ModEntry {
   fs::path file;
-  std::string name, folder, error;
-  bool enabled = true;
+  std::string name, folder, error, description;
+  bool enabled = true, texture_pack = false, script = false;
   int priority = 0;
   // settings (runtime/mod_settings.h): the declarations, the player's stored choices (settings.json)
   std::vector<nlohmann::json> settings;
   nlohmann::json stored = nlohmann::json::object();
-  bool show_settings = false, settings_dirty = false;
+  bool show_settings = false, settings_dirty = false, show_description = false;
 };
 
 std::vector<ModEntry> ListMods() {
@@ -90,6 +91,9 @@ std::vector<ModEntry> ListMods() {
       m.name = j.value("name", m.folder);
       m.enabled = j.value("enabled", true);
       m.priority = j.value("priority", 0);
+      if (j.contains("description") && j["description"].is_string()) m.description = j["description"].get<std::string>();
+      m.texture_pack = j.contains("texture_pack");
+      m.script = j.contains("script") || fs::is_regular_file(d.path() / "mod.lua", ec);
       m.settings = mod_settings::Declared(j);
       if (!m.settings.empty()) m.stored = mod_settings::LoadStored(d.path());
       // NWII_UISETTINGS=1: every mod's settings shown open (tests: NWII_UISHOT pictures)
@@ -444,6 +448,102 @@ void Hint(const char *text) {
   ImGui::PopStyleColor();
 }
 
+// a section's heading: its name over a line
+void Heading(const char *text) {
+  ImGui::Spacing();
+  ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.35f, 0.56f, 0.24f, 1.f));
+  ImGui::SeparatorText(text);
+  ImGui::PopStyleColor();
+}
+
+// The display's refresh rate (Hz; 0 unknown) and its refreshes per game retrace, as core/main.cpp
+// counts them (60 Hz: 1, 120 Hz: 2; 0 when it isn't a multiple of 60)
+int DisplayRefreshes(SDL_Window *window, int *hz) {
+  int r = 0;
+  if (const char *f = std::getenv("NWII_DISPLAYHZ")) r = std::atoi(f);  // testing: pretend this rate
+  else {
+    SDL_DisplayMode mode{};
+    const int d = SDL_GetWindowDisplayIndex(window);
+    if (d >= 0 && SDL_GetCurrentDisplayMode(d, &mode) == 0) r = mode.refresh_rate;
+  }
+  if (hz) *hz = r;
+  return r > 0 && (r + 1) / 60 >= 1 && std::abs(r - 60 * ((r + 1) / 60)) <= 1 ? (r + 1) / 60 : 0;
+}
+
+// A newer release. The release's launcher says which release this is and where releases are
+// published on GitHub (the switches below); without them (a build of one's own) there is nothing
+// to check. With the player's yes, at most once a day, the start screen
+// asks GitHub for the newest release's tag in the background (curl); nothing is downloaded, and the
+// menu only says a newer one is out, with a button that opens its page in the browser.
+struct Updates {
+  std::string version, repo;
+  std::atomic<int> state{0};  // 0 not started, 1 looking, 2 just finished, 3 finished (seen)
+  std::string found;          // the tag found ("" if it couldn't tell); written before state = 2
+  Updates() {
+    // NWII_VERSION=<this release: 0.1.0> (set by the release's launcher)
+    const char *v = std::getenv("NWII_VERSION");
+    // NWII_UPDATE_REPO=<owner/name>: where releases are published on GitHub (set by the release's launcher)
+    const char *r = std::getenv("NWII_UPDATE_REPO");
+    if (v && *v && r && Safe(r)) version = v, repo = r;
+  }
+  static bool Safe(const std::string &r) {  // (it goes into a command line)
+    if (r.empty() || r.find("..") != std::string::npos || r.find('/') == std::string::npos) return false;
+    for (unsigned char c : r)
+      if (!std::isalnum(c) && !std::strchr("-_./", c)) return false;
+    return true;
+  }
+  bool Known() const { return !version.empty(); }
+  std::string Page() const { return "https://github.com/" + repo + "/releases/latest"; }
+  void Start() {
+    state = 1;
+    std::thread([this] {
+      const std::string cmd = "curl -fsSL --max-time 10 -H 'Accept: application/vnd.github+json' "
+                              "'https://api.github.com/repos/" + repo + "/releases/latest' 2> /dev/null";
+      std::string out;
+      if (FILE *f = popen(cmd.c_str(), "r")) {
+        char buf[4096];
+        size_t n;
+        while ((n = std::fread(buf, 1, sizeof buf, f)) > 0 && out.size() < (1u << 20)) out.append(buf, n);
+        pclose(f);
+      }
+      std::string tag;
+      try {
+        const auto j = nlohmann::json::parse(out);
+        if (j.contains("tag_name") && j["tag_name"].is_string()) tag = j["tag_name"].get<std::string>();
+      } catch (const std::exception &) {
+      }
+      found = tag;
+      state = 2;
+    }).detach();
+  }
+  // a later version than b ("v0.1.10" > "0.1.9"; numbers compared one by one)
+  static bool Newer(const std::string &a, const std::string &b) {
+    auto parts = [](std::string v) {
+      std::vector<long> out;
+      if (!v.empty() && (v[0] == 'v' || v[0] == 'V')) v.erase(0, 1);
+      std::stringstream ss(v);
+      std::string p;
+      while (std::getline(ss, p, '.')) out.push_back(std::atol(p.c_str()));
+      return out;
+    };
+    const auto x = parts(a), y = parts(b);
+    for (size_t i = 0; i < std::max(x.size(), y.size()); ++i) {
+      const long p = i < x.size() ? x[i] : 0, q = i < y.size() ? y[i] : 0;
+      if (p != q) return p > q;
+    }
+    return false;
+  }
+  // a newer release than this one, as last found ("" none)
+  std::string Available() const {
+    const std::string &l = settings::Get().update_latest;
+    return Known() && settings::Get().check_updates == 1 && !l.empty() && Newer(l, version) ? l : "";
+  }
+};
+Updates &TheUpdates() {
+  static Updates *u = new Updates;  // (never freed: the check's thread may outlive the menus)
+  return *u;
+}
+
 // the settings the game started with (those that need a restart to change)
 struct Started {
   int resolution = 0;
@@ -508,7 +608,7 @@ struct Screen {
   }
 
   void GameTab() {
-    ImGui::TextUnformatted("Game folder");
+    Heading("Game folder");
     ImGui::BeginChild("##dir", ImVec2(0, ImGui::GetFrameHeightWithSpacing() * 2.2f), ImGuiChildFlags_Borders);
     ImGui::TextWrapped("%s", game_dir.empty() ? "(none chosen)" : game_dir.c_str());
     if (game_problem.empty()) ImGui::TextColored(ImVec4(0.30f, 0.55f, 0.20f, 1.f), "Harvest Moon: Animal Parade (USA) - ready");
@@ -561,18 +661,98 @@ struct Screen {
           "your disc image (.iso, .wbfs, .wia, .ciso, .wdf) here: it goes into " + ExtractFolder() + " (about 2 GB).").c_str());
     if (wit.empty())
       Hint("Extracting needs Wiimms ISO Tools: get it from wit.wiimm.de (on Arch Linux: the wiimms-iso-tools package), "
-           "or unpack it next to this game, then start the game again.");    ImGui::Spacing();
-    ImGui::Separator();
-    TransitionsSection();
-    ImGui::Spacing();
-    ImGui::Separator();
-    PhotosSection();
+           "or unpack it next to this game, then start the game again.");
+    GeneralSection();
   }
 
-  // The camera's pictures as PNG files (the start screen's Game page, the game's General page)
+  // the volume and the start screen (the start screen's Game page, the game's General page)
+  void GeneralSection() {
+    settings::User &u = settings::Get();
+    Heading("General");
+    int vol = (int)std::lround(u.volume * 100);
+    ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x * 0.45f);
+    if (ImGui::SliderInt("Volume", &vol, 0, 100, "%d%%", ImGuiSliderFlags_AlwaysClamp)) settings::SetVolume(vol / 100.f);
+    if (ImGui::IsItemDeactivatedAfterEdit() || (ImGui::IsItemFocused() && ImGui::IsKeyReleased(ImGuiKey_GamepadDpadLeft)) ||
+        (ImGui::IsItemFocused() && ImGui::IsKeyReleased(ImGuiKey_GamepadDpadRight)))
+      settings::Save();
+    bool start = !u.skip_start_screen;
+    if (ImGui::Checkbox("Show the start screen when the game starts", &start)) {
+      u.skip_start_screen = !start;
+      settings::Save();
+    }
+    Hint("Without it the game starts straight away; the in-game menu (F1, or click the right stick) has the same settings.");
+    UpdatesSetting();
+  }
+
+  // the check for a newer release (Updates): asked once, then a setting
+  void UpdatesSetting() {
+    Updates &up = TheUpdates();
+    if (!up.Known()) return;
+    settings::User &u = settings::Get();
+    const std::string about = "Once a day the start screen asks GitHub (github.com/" + up.repo +
+                              ") whether a newer release is out. Nothing is downloaded or sent besides that question.";
+    if (u.check_updates < 0) {
+      ImGui::Spacing();
+      ImGui::TextUnformatted("Look for new versions?");
+      Hint(about.c_str());
+      if (ImGui::Button("Yes, once a day")) u.check_updates = 1, settings::Save();
+      ImGui::SameLine();
+      if (ImGui::Button("No")) u.check_updates = 0, settings::Save();
+      return;
+    }
+    bool on = u.check_updates == 1;
+    if (ImGui::Checkbox("Look for new versions", &on)) u.check_updates = on ? 1 : 0, settings::Save();
+    std::string st = about;
+    if (on) {
+      const std::string avail = up.Available();
+      if (up.state == 1) st = "Looking...";
+      else if (!avail.empty()) st.clear();
+      else if (u.update_failed)
+        st = "Couldn't find out last time (no connection, or no release published yet); it tries again the next day.";
+      else if (u.update_checked) {
+        char when[32];
+        const std::time_t t = (std::time_t)u.update_checked;
+        std::strftime(when, sizeof when, "%Y-%m-%d", std::localtime(&t));
+        st = std::string("This is the newest version (checked ") + when + ").";
+      }
+    }
+    if (!st.empty()) Hint(st.c_str());
+  }
+
+  // each frame: a finished check kept; a new one started when due (the start screen only)
+  void UpdatesPoll() {
+    Updates &up = TheUpdates();
+    if (!up.Known()) return;
+    settings::User &u = settings::Get();
+    if (up.state == 2) {
+      up.state = 3;
+      if (!up.found.empty()) u.update_latest = up.found;
+      u.update_failed = up.found.empty();
+      u.update_checked = (long long)std::time(nullptr);
+      settings::Save();
+    }
+    if (up.state == 0 && !in_game && u.check_updates == 1 && std::time(nullptr) - u.update_checked >= 24 * 3600) up.Start();
+  }
+
+  // under the title: this version, and a newer one when there is
+  void VersionLine() {
+    Updates &up = TheUpdates();
+    std::string sub = in_game ? "Paused" : "Native port";
+    if (up.Known()) sub += "   -   v" + (up.version[0] == 'v' ? up.version.substr(1) : up.version);
+    Hint(sub.c_str());
+    const std::string avail = up.Available();
+    if (avail.empty()) return;
+    ImGui::SameLine();
+    ImGui::TextColored(ImVec4(0.35f, 0.56f, 0.24f, 1.f), "   %s is out.", avail.c_str());
+    ImGui::SameLine();
+    if (ImGui::SmallButton("Open its page") && SDL_OpenURL(up.Page().c_str()) != 0)
+      status = std::string("Couldn't open the browser: ") + SDL_GetError();
+  }
+
+  // The camera's pictures as PNG files (the Interface page)
   void PhotosSection() {
     settings::User &u = settings::Get();
-    ImGui::TextUnformatted("Photos");
+    Heading("Photos");
     bool on = u.photos_on;
     if (ImGui::Checkbox("Save the camera's pictures as PNG files", &on)) {
       settings::SetPhotos(on, u.photo_dir);
@@ -784,19 +964,57 @@ struct Screen {
     ImGui::EndPopup();
   }
 
-  void GraphicsTab() {
+  void DisplayTab() {
     Config &c = Config::get();
+    settings::User &u = settings::Get();
     bool changed = false;
     const float w = ImGui::GetContentRegionAvail().x * 0.45f;
-    ImGui::SetNextItemWidth(w);
+
+    Heading("Window");
+    if (ImGui::Checkbox("Fullscreen", &c.fullscreen)) changed = true, ApplyWindowShape(window, in_game);
+    Hint("F11 switches fullscreen while playing.");
+    if (ImGui::Checkbox("Widescreen (16:9)", &c.widescreen)) changed = true, ApplyWindowShape(window, in_game);
+    if (in_game) AfterRestart(c.widescreen != g_started.widescreen);
+
+    Heading("Picture");
     char fmt[64];
     std::snprintf(fmt, sizeof fmt, "%%dx  (%dx%d)", 640 * c.internal_resolution, 480 * c.internal_resolution);
+    ImGui::SetNextItemWidth(w);
     changed |= ImGui::SliderInt("Internal resolution", &c.internal_resolution, 1, 8, fmt, ImGuiSliderFlags_AlwaysClamp);
     Hint("How sharp the picture is drawn. 2x suits the Steam Deck; higher needs a faster graphics card.");
     if (in_game) AfterRestart(c.internal_resolution != g_started.resolution);
-    ImGui::Spacing();
-    static const char *const smoothing[] = {"Off (30 fps, as on the Wii)", "Auto (60 fps when the computer keeps up)",
-                                            "Always (60 fps)"};
+    {
+      static const char *const aa[] = {"Off", "2x", "4x", "8x"};
+      int i = u.msaa >= 8 ? 3 : u.msaa >= 4 ? 2 : u.msaa >= 2 ? 1 : 0;
+      ImGui::SetNextItemWidth(w);
+      if (ImGui::Combo("Anti-aliasing", &i, aa, 4)) u.msaa = i ? 1 << i : 0, changed = true;
+      Hint("Smooths jagged edges - the cut-out ones too (leaves, grass, hair, fences): their transparent edges "
+           "are blended instead of cut. 4x is a good choice; more asks more of the graphics card.");
+      if (in_game) AfterRestart(u.msaa != g_started.msaa);
+    }
+    if (ImGui::Checkbox("Grass fix", &u.grass_fix)) changed = true;
+    Hint("Faint edges of fuzzy grass no longer hide the trees, buildings and logs behind them (the original game "
+         "sometimes shows the sky there instead). Off looks like the Wii.");
+    // (texture packs are mods - "texture_pack" in mod.json - turned on and off in the Mods tab;
+    // this is for packs still listed in config.toml's [textures] packs)
+    if (!u.packs.empty()) {
+      bool tex = u.textures_on;
+      if (ImGui::Checkbox("Texture packs from config.toml", &tex)) settings::SetTextures(tex), changed = true;
+      if (in_game) AfterRestart(u.textures_on != g_started.textures);
+      for (const auto &p : u.packs) Hint(p.c_str());
+    }
+
+    Heading("Motion");
+    // what smoothing gives on this display: 60 fps, or 120 on one at 120 Hz (or 240) when the game
+    // draws the in-between pictures (hle/ap_gameinterp.cpp MaxPictures)
+    int hz = 0;
+    const int per = DisplayRefreshes(window, &hz);
+    const bool can120 = per >= 2 && per % 2 == 0;
+    const int top = can120 && c.smooth_120 && !c.smoothing_renderer ? 120 : 60;
+    std::string labels[3] = {"Off (30 fps, as on the Wii)",
+                             "Auto (up to " + std::to_string(top) + " fps)",
+                             "Always (" + std::to_string(top) + " fps)"};
+    const char *const smoothing[] = {labels[0].c_str(), labels[1].c_str(), labels[2].c_str()};
     int s = !c.frame_interpolation ? 0 : c.frame_interpolation_always ? 2 : 1;
     ImGui::SetNextItemWidth(w);
     if (ImGui::Combo("Frame smoothing", &s, smoothing, 3)) {
@@ -804,9 +1022,19 @@ struct Screen {
       if (in_game) nwii_set_smooth_mode(s);
       changed = true;
     }
-    Hint("Draws an in-between picture for each of the game's 30 a second.");
+    {
+      std::string h = "The game runs 30 times a second; smoothing draws in-between pictures to fill the display's refreshes. "
+                      "Auto draws fewer while the computer can't keep up; Always keeps them.";
+      if (hz > 0 && !per)
+        h += " This display runs at " + std::to_string(hz) + " Hz, which isn't a multiple of 60, so smoothing gives 60 fps "
+             "(120 Hz or 60 Hz displays fit the game exactly).";
+      else if (hz > 0 && !can120)
+        h += " On a 120 Hz display it can give 120 fps.";
+      Hint(h.c_str());
+    }
     if (in_game) AfterRestart(c.frame_interpolation && !g_started.interp);
-    static const char *const methods[] = {"By the game (exact; needs a fast computer)", "By the renderer (light; for the Steam Deck)"};
+    static const char *const methods[] = {"By the game (exact; needs a fast computer)",
+                                          "By the renderer (light, up to 60 fps; for the Steam Deck)"};
     int m = c.smoothing_renderer ? 1 : 0;
     ImGui::BeginDisabled(!c.frame_interpolation);
     ImGui::SetNextItemWidth(w);
@@ -815,45 +1043,35 @@ struct Screen {
     Hint("By the game: the game draws each in-between picture itself. By the renderer: the game draws once and the renderer "
          "makes the in-between picture from it - much less work for the computer's processor, for slower ones.");
     if (in_game) AfterRestart(c.smoothing_renderer != g_started.renderer_smoothing && g_started.interp);
-    ImGui::Spacing();
-    {
-      static const char *const aa[] = {"Off", "2x", "4x", "8x"};
-      settings::User &u = settings::Get();
-      int i = u.msaa >= 8 ? 3 : u.msaa >= 4 ? 2 : u.msaa >= 2 ? 1 : 0;
+    if (can120) {
+      static const char *const rates[] = {"60 fps", "120 fps"};
+      int r = c.smooth_120 ? 1 : 0;
+      ImGui::BeginDisabled(!c.frame_interpolation || c.smoothing_renderer);
       ImGui::SetNextItemWidth(w);
-      if (ImGui::Combo("Anti-aliasing", &i, aa, 4)) u.msaa = i ? 1 << i : 0, changed = true;
-      Hint("Smooths jagged edges - the cut-out ones too (leaves, grass, hair, fences): their transparent edges "
-           "are blended instead of cut. 4x is a good choice; more asks more of the graphics card.");
-      if (in_game) AfterRestart(u.msaa != g_started.msaa);
-    }
-    ImGui::Spacing();
-    if (ImGui::Checkbox("Grass fix", &settings::Get().grass_fix)) changed = true;
-    Hint("Faint edges of fuzzy grass no longer hide the trees, buildings and logs behind them (the original game "
-         "sometimes shows the sky there instead). Off looks like the Wii.");
-    ImGui::Spacing();
-    if (ImGui::Checkbox("Hide button prompts", &settings::Get().hide_prompts)) changed = true;
-    Hint("The button prompts in the top-right corner while you walk around (Help, Check, Use...) aren't shown. "
-         "Prompts over people and things, and menus' own buttons, stay.");
-    ImGui::SetNextItemWidth(w);
-    if (ImGui::SliderInt("HUD size", &settings::Get().hud_size, 50, 100, "%d%%", ImGuiSliderFlags_AlwaysClamp)) changed = true;
-    Hint("The clock, money, stamina and the other things shown while you walk around, smaller - each toward its "
-         "corner of the screen. Menus and conversations keep their size.");
-    ImGui::Spacing();
-    if (ImGui::Checkbox("Widescreen (16:9)", &c.widescreen)) changed = true, ApplyWindowShape(window, in_game);
-    if (in_game) AfterRestart(c.widescreen != g_started.widescreen);
-    if (ImGui::Checkbox("Fullscreen", &c.fullscreen)) changed = true, ApplyWindowShape(window, in_game);
-    Hint("F11 switches fullscreen while playing.");
-    ImGui::Spacing();
-    // (texture packs are mods - "texture_pack" in mod.json - turned on and off in the Mods tab;
-    // this is for packs still listed in config.toml's [textures] packs)
-    settings::User &u = settings::Get();
-    if (!u.packs.empty()) {
-      bool tex = u.textures_on;
-      if (ImGui::Checkbox("Texture packs from config.toml", &tex)) settings::SetTextures(tex), changed = true;
-      if (in_game) AfterRestart(u.textures_on != g_started.textures);
-      for (const auto &p : u.packs) Hint(p.c_str());
+      if (ImGui::Combo("Highest frame rate", &r, rates, 2)) c.smooth_120 = r == 1, changed = true;
+      ImGui::EndDisabled();
+      Hint(("This display runs at " + std::to_string(hz) + " Hz. 120 fps draws three in-between pictures for each of the "
+            "game's instead of one, about three times the processor work; Auto drops to 60 while a scene is too busy.")
+               .c_str());
     }
     if (changed) settings::Save();
+  }
+
+  // the HUD, map changes and photos
+  void InterfaceTab() {
+    settings::User &u = settings::Get();
+    bool changed = false;
+    Heading("On screen");
+    ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x * 0.45f);
+    if (ImGui::SliderInt("HUD size", &u.hud_size, 50, 100, "%d%%", ImGuiSliderFlags_AlwaysClamp)) changed = true;
+    Hint("The clock, money, stamina and the other things shown while you walk around, smaller - each toward its "
+         "corner of the screen. Menus and conversations keep their size.");
+    if (ImGui::Checkbox("Hide button prompts", &u.hide_prompts)) changed = true;
+    Hint("The button prompts in the top-right corner while you walk around (Help, Check, Use...) aren't shown. "
+         "Prompts over people and things, and menus' own buttons, stay.");
+    if (changed) settings::Save();
+    TransitionsSection();
+    PhotosSection();
   }
 
   // (the mods folder as shown: a relative one - the Steam Deck package's "mods" - from the folder the
@@ -941,10 +1159,36 @@ struct Screen {
     }
   }
 
+  // a mod's description: one line (cut with "..."), all of it after "more"
+  void ModDescription(ModEntry &m) {
+    const float avail = ImGui::GetContentRegionAvail().x;
+    const std::string &d = m.description;
+    const bool fits = d.find('\n') == std::string::npos && ImGui::CalcTextSize(d.c_str()).x <= avail;
+    if (fits || m.show_description) {
+      Hint(d.c_str());
+      if (!fits && ImGui::SmallButton("less")) m.show_description = false;
+      return;
+    }
+    const float more = ImGui::CalcTextSize("more").x + ImGui::GetStyle().FramePadding.x * 2 + ImGui::GetStyle().ItemSpacing.x;
+    const float room = avail - more - ImGui::CalcTextSize("...").x;
+    size_t n = std::min(d.find('\n'), d.size());
+    while (n > 0 && ImGui::CalcTextSize(d.c_str(), d.c_str() + n).x > room) --n;
+    while (n > 0 && d[n - 1] != ' ') --n;  // (at a word's end)
+    std::string line = d.substr(0, n ? n - 1 : 0);
+    while (!line.empty() && std::strchr(".,;:-( ", line.back())) line.pop_back();
+    line += "...";
+    ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyle().Colors[ImGuiCol_TextDisabled]);
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted(line.c_str());
+    ImGui::PopStyleColor();
+    ImGui::SameLine();
+    if (ImGui::SmallButton("more")) m.show_description = true;
+  }
+
   void ModsTab() {
     const Config &c = Config::get();
     const settings::User &u = settings::Get();
-    ImGui::TextUnformatted("Mods folder");
+    Heading("Mods folder");
     ImGui::BeginChild("##modsdir", ImVec2(0, ImGui::GetFrameHeightWithSpacing() * 1.6f), ImGuiChildFlags_Borders, ImGuiWindowFlags_NoScrollbar);
     if (c.mods_folder.empty()) ImGui::TextWrapped("(none chosen)");
     else ImGui::TextWrapped("%s%s", ModsShown(c.mods_folder).c_str(), u.mods_dir.empty() ? "  (the default)" : "");
@@ -975,8 +1219,12 @@ struct Screen {
       Hint("Choose the folder your mods are in: each mod is a folder in it with a mod.json.");
       return;
     }
-    Hint("Mods apply in this order: a mod lower in the list wins where two change the same thing (a higher "
-         "priority moves it down).");
+    {
+      int on = 0;
+      for (const auto &m : mods) on += m.enabled;
+      ImGui::Text("%d of %d mod%s on", on, (int)mods.size(), mods.size() == 1 ? "" : "s");
+    }
+    Hint("Mods apply in this order: a mod lower in the list wins where two change the same thing. The arrows move a mod.");
     if (open_folder) {
       // in the system's file manager (file:// URL, percent-encoded)
       std::string url = "file://";
@@ -1002,10 +1250,11 @@ struct Screen {
     if (ImGui::BeginTable("mods", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp)) {
       ImGui::TableSetupColumn("On", ImGuiTableColumnFlags_WidthFixed);
       ImGui::TableSetupColumn("Mod", ImGuiTableColumnFlags_WidthStretch);
-      ImGui::TableSetupColumn("Priority", ImGuiTableColumnFlags_WidthFixed, 150.f * g_scale);
+      ImGui::TableSetupColumn("Order", ImGuiTableColumnFlags_WidthFixed);
       ImGui::TableHeadersRow();
-      bool reorder = false;
-      for (auto &m : mods) {
+      int move = -1, to = -1;  // (a mod moved by its arrows: from, to)
+      for (int i = 0; i < (int)mods.size(); ++i) {
+        ModEntry &m = mods[i];
         ImGui::PushID(m.folder.c_str());
         ImGui::TableNextRow();
         ImGui::TableNextColumn();
@@ -1015,22 +1264,38 @@ struct Screen {
         }
         ImGui::TableNextColumn();
         if (!m.enabled) ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyle().Colors[ImGuiCol_TextDisabled]);
+        ImGui::AlignTextToFramePadding();
         ImGui::TextUnformatted(m.name.c_str());
         if (!m.enabled) ImGui::PopStyleColor();
-        if (!m.error.empty()) ImGui::TextColored(ImVec4(0.75f, 0.25f, 0.15f, 1.f), "mod.json: %s", m.error.c_str());
-        if (!m.settings.empty()) ModSettings(m);
-        ImGui::TableNextColumn();
-        ImGui::SetNextItemWidth(-1);
-        int p = m.priority;
-        if (ImGui::InputInt("##prio", &p)) {
-          m.priority = p;
-          if (SetModKey(m.file, "priority", std::to_string(p))) mods_changed = true;
-          reorder = true;
+        // (what kind of mod: tags after its name)
+        for (const char *tag : {m.texture_pack ? "texture pack" : nullptr, m.script ? "script" : nullptr}) {
+          if (!tag) continue;
+          ImGui::SameLine();
+          ImGui::TextColored(ImVec4(0.35f, 0.56f, 0.24f, 1.f), "[%s]", tag);
         }
+        if (!m.settings.empty()) ModSettings(m);
+        if (!m.description.empty()) ModDescription(m);
+        if (!m.error.empty()) ImGui::TextColored(ImVec4(0.75f, 0.25f, 0.15f, 1.f), "mod.json: %s", m.error.c_str());
+        ImGui::TableNextColumn();
+        ImGui::BeginDisabled(i == 0);
+        if (ImGui::ArrowButton("##up", ImGuiDir_Up)) move = i, to = i - 1;
+        ImGui::EndDisabled();
+        ImGui::SameLine();
+        ImGui::BeginDisabled(i + 1 == (int)mods.size());
+        if (ImGui::ArrowButton("##down", ImGuiDir_Down)) move = i, to = i + 1;
+        ImGui::EndDisabled();
         ImGui::PopID();
       }
       ImGui::EndTable();
-      if (reorder && !ImGui::IsAnyItemActive()) mods = ListMods();
+      // a move: the mods numbered again in their new order ("priority" in each mod.json that changes)
+      if (move >= 0) {
+        std::swap(mods[move], mods[to]);
+        for (int i = 0; i < (int)mods.size(); ++i) {
+          if (mods[i].priority == i) continue;
+          if (SetModKey(mods[i].file, "priority", std::to_string(i))) mods[i].priority = i, mods_changed = true;
+          else status = "Couldn't change " + mods[i].file.string();
+        }
+      }
     }
     ImGui::EndChild();
   }
@@ -1041,7 +1306,7 @@ struct Screen {
   // map changes: the waits the game puts around loading (ap_transitions.cpp)
   void TransitionsSection() {
     settings::User &u = settings::Get();
-    ImGui::TextUnformatted("Map changes");
+    Heading("Map changes");
     if (ImGui::Checkbox("Quicker fade-out", &u.quick_fade)) settings::Save();
     Hint("Going through a door, the game waits for the music to fade out before it loads the next place (about "
          "a second of black screen). This fades the music out faster, so the wait is short.");
@@ -1053,29 +1318,8 @@ struct Screen {
   }
 
   void GeneralTab() {
-    settings::User &u = settings::Get();
-    const float w = ImGui::GetContentRegionAvail().x * 0.45f;
-    int vol = (int)std::lround(u.volume * 100);
-    ImGui::SetNextItemWidth(w);
-    if (ImGui::SliderInt("Volume", &vol, 0, 100, "%d%%", ImGuiSliderFlags_AlwaysClamp)) settings::SetVolume(vol / 100.f);
-    if (ImGui::IsItemDeactivatedAfterEdit() || (ImGui::IsItemFocused() && ImGui::IsKeyReleased(ImGuiKey_GamepadDpadLeft)) ||
-        (ImGui::IsItemFocused() && ImGui::IsKeyReleased(ImGuiKey_GamepadDpadRight)))
-      settings::Save();
-    ImGui::Spacing();
-    bool start = !u.skip_start_screen;
-    if (ImGui::Checkbox("Show the start screen when the game starts", &start)) {
-      u.skip_start_screen = !start;
-      settings::Save();
-    }
-    Hint("Without it the game starts straight away; this menu (F1, or click the right stick) has the same settings.");
-    ImGui::Spacing();
-    ImGui::Separator();
-    TransitionsSection();
-    ImGui::Spacing();
-    ImGui::Separator();
-    PhotosSection();
-    ImGui::Spacing();
-    ImGui::Separator();
+    GeneralSection();
+    Heading("Game");
     Hint("The game keeps your progress only when you save in it (your diary at home).");
     const bool paused = OverlayPaused();
     if (!paused) Hint("Waiting for the game to pause...");
@@ -1274,14 +1518,15 @@ struct Screen {
     if (g_title_font) ImGui::PushFont(g_title_font);
     ImGui::TextUnformatted("Harvest Moon: Animal Parade");
     if (g_title_font) ImGui::PopFont();
-    Hint(in_game ? "Paused" : "Native port");
+    UpdatesPoll();
+    VersionLine();
     ImGui::Spacing();
 
     // the tabs (L1 / R1 or Ctrl+Tab on a keyboard switch them)
-    static const char *const start_tabs[] = {"Game", "Graphics", "Mods", "Controls"};
-    static const char *const game_tabs[] = {"General", "Graphics", "Mods", "Controls"};
+    static const char *const start_tabs[] = {"Game", "Display", "Interface", "Mods", "Controls"};
+    static const char *const game_tabs[] = {"General", "Display", "Interface", "Mods", "Controls"};
     const char *const *tabs = in_game ? game_tabs : start_tabs;
-    const int ntabs = 4;
+    const int ntabs = 5;
     if (!ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId) && !capture.on) {
       if (ImGui::IsKeyPressed(ImGuiKey_GamepadL1)) tab = (tab + ntabs - 1) % ntabs;
       if (ImGui::IsKeyPressed(ImGuiKey_GamepadR1)) tab = (tab + 1) % ntabs;
@@ -1304,9 +1549,12 @@ struct Screen {
     ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0, 0, 0, 0));
     ImGui::BeginChild("##page", ImVec2(0, -footer), ImGuiChildFlags_None);
     ImGui::PopStyleColor();
+    // NWII_UISCROLL=<0..1>: the page scrolled that far (tests: NWII_UISHOT pictures of a long page's end)
+    if (static const char *scroll = std::getenv("NWII_UISCROLL"); scroll) ImGui::SetScrollY(ImGui::GetScrollMaxY() * std::atof(scroll));
     if (tab == 0) in_game ? GeneralTab() : GameTab();
-    else if (tab == 1) GraphicsTab();
-    else if (tab == 2) ModsTab();
+    else if (tab == 1) DisplayTab();
+    else if (tab == 2) InterfaceTab();
+    else if (tab == 3) ModsTab();
     else ControlsTab();
     ImGui::EndChild();
 
@@ -1417,7 +1665,7 @@ bool StartScreen(SDL_Window *window) {
   s.mods = ListMods();
   const char *shot = std::getenv("NWII_UISHOT");
   const bool play_after = std::getenv("NWII_UIPLAY") != nullptr;  // (tests: then Play)
-  if (const char *t = std::getenv("NWII_UITAB")) s.tab = std::clamp(std::atoi(t), 0, 3);
+  if (const char *t = std::getenv("NWII_UITAB")) s.tab = std::clamp(std::atoi(t), 0, 4);
   if (const char *x = std::getenv("NWII_UIEXTRACT"); x && !s.wit.empty()) s.extract.Start(s.wit, x);  // (tests)
   int result = 0, frames = 0;
   bool shot_taken = false;
@@ -1581,7 +1829,7 @@ void OverlayDraw(SDL_Window *window) {
   static const char *shot = std::getenv("NWII_MENUSHOT");
   static int frames = 0;
   if (shot && ++frames == 1)
-    if (const char *t = std::getenv("NWII_UITAB")) g_menu->tab = std::clamp(std::atoi(t), 0, 3);
+    if (const char *t = std::getenv("NWII_UITAB")) g_menu->tab = std::clamp(std::atoi(t), 0, 4);
   if (shot && frames == 20) SavePicture(window, shot);
 }
 
