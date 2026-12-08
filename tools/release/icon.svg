@@ -5,14 +5,22 @@
     <clipPath id="tile"><rect x="8" y="8" width="240" height="240" rx="44"/></clipPath>
     <!-- one side tent; the right one is its mirror image -->
     <path id="tent" d="M60 92 C54 106 44 120 30 130 C25 152 18 176 12 198 L104 198 L104 128 C86 120 68 108 60 92 Z"/>
+    <clipPath id="roofclip"><rect width="256" height="137"/></clipPath>
+    <clipPath id="wallclip"><rect y="137" width="256" height="119"/></clipPath>
     <clipPath id="tentclip"><use href="#tent"/></clipPath>
     <g id="sidetent">
       <path d="M60 60 V92" stroke="#8c6d31" stroke-width="2.5"/>
       <path d="M60 61 C50 59 44 64 32 63 C38 67 36 71 30 75 C42 76 50 71 60 76 Z" fill="#5283d0"/>
       <use href="#tent" fill="#f7efbd"/>
+      <!-- the roof (above the lights) and the wall below have their own stripes -->
       <g clip-path="url(#tentclip)" fill="#ffbc6c">
-        <path d="M60 90 L28 200 L48 200 Z"/>
-        <path d="M60 90 L66 200 L92 200 Z"/>
+        <g clip-path="url(#roofclip)">
+          <path d="M60 90 L20 140 L34 140 Z M60 90 L46 140 L58 140 Z M60 90 L70 140 L82 140 Z M60 90 L94 140 L108 140 Z"/>
+        </g>
+        <g clip-path="url(#wallclip)">
+          <path d="M60 90 L28 200 L48 200 Z"/>
+          <path d="M60 90 L66 200 L92 200 Z"/>
+        </g>
       </g>
       <use href="#tent" fill="none" stroke="#9a846d" stroke-width="2.5" stroke-linejoin="round"/>
     </g>
