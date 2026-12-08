@@ -404,25 +404,29 @@ std::vector<std::string> Recompiler::generate_cpp(uint32_t entry_point) {
     // at -O0 (the switch is too large to optimise), where a 100k-case switch
     // over sparse addresses becomes a long compare chain: dispatch alone kept
     // the game near 10 guest MIPS.
-    out << "        {\n";
-    out << "            using DispFn = void (*)(CPUContext&);\n";
-    out << "            static DispFn *tbl = nullptr;\n";
-    out << "            static uint8_t *hle = nullptr;\n";
-    out << "            if (!tbl) {\n";
-    out << "                tbl = new DispFn[0x100000]();\n";
-    out << "                hle = new uint8_t[0x100000]();\n";
-    out << "                for (size_t di = 0; di < g_dispatch_count; ++di) { const auto& e = g_dispatch_entries[di];\n";
-    out << "                    if (e.addr >= 0x80000000u && e.addr < 0x80400000u) {\n";
-    out << "                        tbl[(e.addr - 0x80000000u) >> 2] = e.f; hle[(e.addr - 0x80000000u) >> 2] = e.hle;\n";
-    out << "                    }\n";
+    // The table holds every case of the switch below in its range, so a miss there skips the switch
+    // (at -O0 the whole compare chain, ~100k compares, on every miss) and goes straight to the
+    // function-bounds search - e.g. each resume in the middle of a function after an interrupt -
+    // whose result is then kept in the table: a Steam Deck spent a fifth of the game's time here.
+    out << "        using DispFn = void (*)(CPUContext&);\n";
+    out << "        static DispFn *tbl = nullptr;\n";
+    out << "        static uint8_t *hle = nullptr;\n";
+    out << "        if (!tbl) {\n";
+    out << "            tbl = new DispFn[0x100000]();\n";
+    out << "            hle = new uint8_t[0x100000]();\n";
+    out << "            for (size_t di = 0; di < g_dispatch_count; ++di) { const auto& e = g_dispatch_entries[di];\n";
+    out << "                if (e.addr >= 0x80000000u && e.addr < 0x80400000u) {\n";
+    out << "                    tbl[(e.addr - 0x80000000u) >> 2] = e.f; hle[(e.addr - 0x80000000u) >> 2] = e.hle;\n";
     out << "                }\n";
     out << "            }\n";
-    out << "            if (target >= 0x80000000u && target < 0x80400000u) {\n";
-    out << "                const uint32_t ix = (target - 0x80000000u) >> 2;\n";
-    out << "                if (tbl[ix]) { tbl[ix](ctx); if (hle[ix]) ctx.pc = ctx.lr; continue; }\n";
-    out << "            }\n";
     out << "        }\n";
-    out << "        switch (target) {\n";
+    out << "        const bool in_tbl = target >= 0x80000000u && target < 0x80400000u;\n";
+    out << "        if (in_tbl) {\n";
+    out << "            const uint32_t ix = (target - 0x80000000u) >> 2;\n";
+    out << "            if (tbl[ix]) { tbl[ix](ctx); if (hle[ix]) ctx.pc = ctx.lr; continue; }\n";
+    out << "        }\n";
+    out << "        bool in_bounds = in_tbl;\n";
+    out << "        if (!in_tbl) switch (target) {\n";
 
     std::set<uint32_t> emitted_cases;
 
@@ -488,23 +492,25 @@ std::vector<std::string> Recompiler::generate_cpp(uint32_t entry_point) {
         }
       }
     }
-    out << "            default: {\n";
-    out << "                bool found = false;\n";
-    out << "                for (const auto& fb : g_func_bounds) {\n";
-    out << "                    if (fb.start == 0) break;\n";
-    out << "                    if (target >= fb.start && target < fb.end) {\n";
-    out << "                        ctx.pc = target;\n";
-    out << "                        fb.func(ctx);\n";
-    out << "                        found = true;\n";
-    out << "                        break;\n";
-    out << "                    }\n";
+    out << "            default: in_bounds = true;\n";
+    out << "        }\n";
+    out << "        if (in_bounds) {\n";
+    out << "            bool found = false;\n";
+    out << "            for (const auto& fb : g_func_bounds) {\n";
+    out << "                if (fb.start == 0) break;\n";
+    out << "                if (target >= fb.start && target < fb.end) {\n";
+    out << "                    if (in_tbl) tbl[(target - 0x80000000u) >> 2] = fb.func;  // (the same call next time)\n";
+    out << "                    ctx.pc = target;\n";
+    out << "                    fb.func(ctx);\n";
+    out << "                    found = true;\n";
+    out << "                    break;\n";
     out << "                }\n";
-    out << "                if (!found) {\n";
-    out << "                    // Not in any recompiled function: this is\n";
-    out << "                    // runtime-generated code (copied to low mem,\n";
-    out << "                    // trampolines). Interpret it from memory.\n";
-    out << "                    nwii::runtime::interpret_step(ctx);\n";
-    out << "                }\n";
+    out << "            }\n";
+    out << "            if (!found) {\n";
+    out << "                // Not in any recompiled function: this is\n";
+    out << "                // runtime-generated code (copied to low mem,\n";
+    out << "                // trampolines). Interpret it from memory.\n";
+    out << "                nwii::runtime::interpret_step(ctx);\n";
     out << "            }\n";
     out << "        }\n";
     out << "      }\n";
