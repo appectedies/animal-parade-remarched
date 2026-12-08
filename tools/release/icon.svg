@@ -51,11 +51,13 @@
       <!-- front -->
       <rect x="88" y="146" width="80" height="52" fill="#f7efbd"/>
       <ellipse cx="128" cy="152" rx="26" ry="14" fill="#ff9140"/>
-      <path d="M96 150 V198 M104 150 V198 M152 150 V198 M160 150 V198" stroke="#8c6d31" stroke-width="1.5"/>
-      <g fill="#ffbc6c">
-        <path d="M96 158 L104 154 V160 L96 164 Z M96 170 L104 166 V172 L96 176 Z M96 182 L104 178 V184 L96 188 Z"/>
-        <path d="M160 158 L152 154 V160 L160 164 Z M160 170 L152 166 V172 L160 176 Z M160 182 L152 178 V184 L160 188 Z"/>
+      <!-- barber-pole stripes on the posts -->
+      <clipPath id="posts"><rect x="96" y="150" width="8" height="48"/><rect x="152" y="150" width="8" height="48"/></clipPath>
+      <g clip-path="url(#posts)" fill="#ffbc6c">
+        <path d="M90 146 L110 136 V142 L90 152 Z M90 156 L110 146 V152 L90 162 Z M90 166 L110 156 V162 L90 172 Z M90 176 L110 166 V172 L90 182 Z M90 186 L110 176 V182 L90 192 Z M90 196 L110 186 V192 L90 202 Z M90 206 L110 196 V202 L90 212 Z"/>
+        <path d="M90 146 L110 136 V142 L90 152 Z M90 156 L110 146 V152 L90 162 Z M90 166 L110 156 V162 L90 172 Z M90 176 L110 166 V172 L90 182 Z M90 186 L110 176 V182 L90 192 Z M90 196 L110 186 V192 L90 202 Z M90 206 L110 196 V202 L90 212 Z" transform="translate(256 0) scale(-1 1)"/>
       </g>
+      <path d="M96 150 V198 M104 150 V198 M152 150 V198 M160 150 V198" stroke="#8c6d31" stroke-width="1.5"/>
       <path d="M107 198 V180 A21 23 0 0 1 149 180 V198 Z" fill="#91649b"/>
       <path d="M114 198 V181 A14 16 0 0 1 142 181 V198 Z" fill="#b8877b"/>
       <!-- banner -->
