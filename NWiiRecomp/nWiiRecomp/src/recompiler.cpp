@@ -411,9 +411,11 @@ std::vector<std::string> Recompiler::generate_cpp(uint32_t entry_point) {
     out << "        using DispFn = void (*)(CPUContext&);\n";
     out << "        static DispFn *tbl = nullptr;\n";
     out << "        static uint8_t *hle = nullptr;\n";
+    out << "        static uint8_t *no_fn = nullptr;  // (in no translated function: interpreted)\n";
     out << "        if (!tbl) {\n";
     out << "            tbl = new DispFn[0x100000]();\n";
     out << "            hle = new uint8_t[0x100000]();\n";
+    out << "            no_fn = new uint8_t[0x100000]();\n";
     out << "            for (size_t di = 0; di < g_dispatch_count; ++di) { const auto& e = g_dispatch_entries[di];\n";
     out << "                if (e.addr >= 0x80000000u && e.addr < 0x80400000u) {\n";
     out << "                    tbl[(e.addr - 0x80000000u) >> 2] = e.f; hle[(e.addr - 0x80000000u) >> 2] = e.hle;\n";
@@ -494,8 +496,11 @@ std::vector<std::string> Recompiler::generate_cpp(uint32_t entry_point) {
     }
     out << "            default: in_bounds = true;\n";
     out << "        }\n";
+    // (code outside every translated function - e.g. a stretch the analysis missed, run while an
+    // area loads - is interpreted one instruction per pass: the search is done once per address)
     out << "        if (in_bounds) {\n";
     out << "            bool found = false;\n";
+    out << "            if (!(in_tbl && no_fn[(target - 0x80000000u) >> 2]))\n";
     out << "            for (const auto& fb : g_func_bounds) {\n";
     out << "                if (fb.start == 0) break;\n";
     out << "                if (target >= fb.start && target < fb.end) {\n";
@@ -507,6 +512,7 @@ std::vector<std::string> Recompiler::generate_cpp(uint32_t entry_point) {
     out << "                }\n";
     out << "            }\n";
     out << "            if (!found) {\n";
+    out << "                if (in_tbl) no_fn[(target - 0x80000000u) >> 2] = 1;\n";
     out << "                // Not in any recompiled function: this is\n";
     out << "                // runtime-generated code (copied to low mem,\n";
     out << "                // trampolines). Interpret it from memory.\n";
