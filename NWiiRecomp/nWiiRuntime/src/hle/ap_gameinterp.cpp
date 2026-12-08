@@ -394,8 +394,7 @@ void BlendShape(CPUContext &ctx, uint32_t mo) {
     const uint16_t at = ctx.mmu.read16(attrs + 2 * k);
     if (at != 0x100 && at != 0x200) continue;  // positions, normals
     const uint32_t now = ctx.mmu.read32(cur_d + k * kDescStride), was = ctx.mmu.read32(old_d + k * kDescStride);
-    if (!now || !was || s_skin_seen.count(now)) continue;
-    s_skin_seen.insert(now);
+    if (!now || !was || !s_skin_seen.insert(now).second) continue;
     // the array's length in bytes: descriptor + 0x10, the same in both buffers (arrays may be kept
     // back to back - [pos][nrm], or [pos][nrm][tex] when the texture coordinates are posed too, as on
     // the player's flowery shirt - or apart: an older reading of the length from that layout missed
@@ -479,7 +478,8 @@ void PrepareInBetween(CPUContext &ctx) {
       // the nodes a mesh is drawn with: its own, or for a material with +0x44 and +0x78 set the
       // node the material names at +0x74 (skinned characters: the node that places them in the
       // world - missed, the character stood at this tick's place under the halfway camera)
-      std::vector<uint32_t> used;
+      static std::vector<uint32_t> used;  // (kept: one allocation, not one a model a tick)
+      used.clear();
       const uint32_t mats = ctx.mmu.read32(res + kResMaterials);
       for (uint32_t m = 0; m < meshes; ++m) {
         const uint32_t node = ctx.mmu.read16(list + 8 * m), mat = mats + ctx.mmu.read16(list + 8 * m + 2) * kMatStride;
@@ -491,8 +491,7 @@ void PrepareInBetween(CPUContext &ctx) {
       for (const uint32_t node : used) {
         if (node > 4096) continue;
         const uint32_t at = nodes + node * kNodeStride + kNodeWorld;
-        if (s_world_seen.count(at)) continue;
-        s_world_seen.insert(at);
+        if (!s_world_seen.insert(at).second) continue;
         float now[12], mid[12];
         ReadM(ctx, at, now, 12);
         auto p = s_world_prev.find(at);
@@ -653,8 +652,7 @@ void PrepareInBetween(CPUContext &ctx) {
       const uint32_t obj = ctx.mmu.read32(n + 0xC);
       if (!obj || ctx.mmu.read32(obj + 0x290) != 1) continue;
       const uint32_t at = obj + 4 + 0x58;
-      if (s_world_seen.count(at)) continue;
-      s_world_seen.insert(at);
+      if (!s_world_seen.insert(at).second) continue;
       float now[12], mid[12];
       ReadM(ctx, at, now, 12);
       auto p = s_world_prev.find(at);
@@ -685,8 +683,7 @@ void PrepareInBetween(CPUContext &ctx) {
     };
     // a matrix with no previous copy of its own: last tick's kept by address (as for model nodes)
     auto blend_mtx = [&](uint32_t at) {
-      if (s_world_seen.count(at)) return;
-      s_world_seen.insert(at);
+      if (!s_world_seen.insert(at).second) return;
       float now[12], mid[12];
       ReadM(ctx, at, now, 12);
       auto p = s_world_prev.find(at);
@@ -942,60 +939,68 @@ void SendCorr(CPUContext &ctx, const float *c, bool mid_only = false) {
 // correction goes as for the in-between draw, marked for the in-between picture only (CP 0xF1 =
 // 2), and CPU-skinned shapes' halfway vertices as their own flushed copies (GX_MidSnapshot).
 struct Shadow { float real[12], mid[12]; };
-std::unordered_map<uint64_t, Shadow> s_shadow;  // by the matrix's value this tick
 // Nameplates (AP_GameInterpNameplate): a plate's panes are drawn with the matrices the logic left
 // in them, the plate's place in each: each gets its halfway value (AP_GameInterpGuidePane)
 uint32_t s_text_sent = 0;  // a queued string's offset is in force (AP_TextEntry)
 unsigned s_n_loads = 0, s_n_texts = 0, s_n_plates = 0;  // (NWII_GAMEINTERP_LOG: guidance sent)
 bool s_guide_draw = false;  // from the tick's preparation until its draw is done
-uint64_t MtxKey(const float *m) {
-  uint64_t h = 1469598103934665603ull;
-  for (int k = 0; k < 12; ++k) {
-    uint32_t u;
-    std::memcpy(&u, &m[k], 4);
-    h = (h ^ u) * 1099511628211ull;
-  }
-  return h;
-}
-// A first look by the translation alone (3 words, in a flat table): most matrices the game makes
-// and loads have no halfway value, and hashing all 12 words and searching the map for each - twice
-// for every PSMTXConcat - was ~3% of the Steam Deck's game thread by the ocean.
-struct TransSet {
-  std::vector<uint64_t> t = std::vector<uint64_t>(1u << 14, 0);
-  size_t n = 0;
+// The halfway values, by the matrix's value this tick, in one flat table: looked up for every
+// matrix load and twice for every PSMTXConcat, so the lookup is kept cheap - a hash of the
+// translation alone (3 words), then the whole matrix compared. (It was a first look in a table of
+// translations, then a std::unordered_map keyed by a hash of all 12 words: most matrices drawn
+// have a halfway value, so nearly every lookup also paid the 12-step hash and the map's division,
+// ~1% of the Steam Deck's game thread.) The table starts small, to stay in the CPU's cache, and
+// doubles when half full.
+struct ShadowTable {
+  struct Slot { uint64_t k; uint32_t i; };
+  std::vector<Slot> t = std::vector<Slot>(1024, Slot{0, 0});
+  std::vector<Shadow> items;
   static uint64_t Key(const float *m) {
     uint32_t a, b, c;
     std::memcpy(&a, &m[3], 4), std::memcpy(&b, &m[7], 4), std::memcpy(&c, &m[11], 4);
-    return ((((uint64_t)a * 0x9E3779B97F4A7C15ull) ^ b) * 0xC2B2AE3D27D4EB4Full ^ c) | 1;
+    const uint64_t h = ((((uint64_t)a * 0x9E3779B97F4A7C15ull) ^ b) * 0xC2B2AE3D27D4EB4Full ^ c) | 1;
+    return h ^ (h >> 29);
   }
-  void clear() { if (n) std::fill(t.begin(), t.end(), 0), n = 0; }
-  bool full() const { return n * 2 > t.size(); }  // (then every matrix is looked up the slow way)
-  void insert(uint64_t k) {
-    if (full()) { ++n; return; }
-    for (size_t i = k & (t.size() - 1);; i = (i + 1) & (t.size() - 1)) {
-      if (t[i] == k) return;
-      if (!t[i]) { t[i] = k, ++n; return; }
-    }
+  size_t size() const { return items.size(); }
+  bool empty() const { return items.empty(); }
+  void clear() {
+    if (!items.empty()) std::fill(t.begin(), t.end(), Slot{0, 0}), items.clear();
   }
-  bool has(uint64_t k) const {
-    if (full()) return true;
-    for (size_t i = k & (t.size() - 1);; i = (i + 1) & (t.size() - 1)) {
-      if (t[i] == k) return true;
-      if (!t[i]) return false;
+  const float *find(const float *m) const {
+    const uint64_t k = Key(m) | 1;
+    const size_t mask = t.size() - 1;
+    for (size_t i = k & mask; t[i].k; i = (i + 1) & mask)
+      if (t[i].k == k && !std::memcmp(items[t[i].i].real, m, sizeof items[0].real)) return items[t[i].i].mid;
+    return nullptr;
+  }
+  // replace: a matrix already there takes the new halfway value (else the first one stays)
+  void put(const Shadow &sh, bool replace) {
+    if ((items.size() + 1) * 2 > t.size()) {
+      std::vector<Slot> old(t.size() * 2, Slot{0, 0});
+      old.swap(t);
+      const size_t mask = t.size() - 1;
+      for (const Slot &o : old)
+        if (o.k) {
+          size_t i = o.k & mask;
+          while (t[i].k) i = (i + 1) & mask;
+          t[i] = o;
+        }
     }
+    const uint64_t k = Key(sh.real) | 1;
+    const size_t mask = t.size() - 1;
+    size_t i = k & mask;
+    for (; t[i].k; i = (i + 1) & mask)
+      if (t[i].k == k && !std::memcmp(items[t[i].i].real, sh.real, sizeof sh.real)) {
+        if (replace) items[t[i].i] = sh;
+        return;
+      }
+    t[i] = Slot{k, (uint32_t)items.size()};
+    items.push_back(sh);
   }
 };
-TransSet s_shadow_trans;
-void ShadowPut(const Shadow &sh) {
-  s_shadow[MtxKey(sh.real)] = sh;
-  s_shadow_trans.insert(TransSet::Key(sh.real));
-}
-const float *FindShadow(const float *m) {
-  if (!s_shadow_trans.has(TransSet::Key(m))) return nullptr;
-  auto it = s_shadow.find(MtxKey(m));
-  if (it != s_shadow.end() && !std::memcmp(it->second.real, m, sizeof it->second.real)) return it->second.mid;
-  return nullptr;
-}
+ShadowTable s_shadow;
+void ShadowPut(const Shadow &sh) { s_shadow.put(sh, true); }
+const float *FindShadow(const float *m) { return s_shadow.find(m); }
 void SendMidMtx(CPUContext &ctx, uint32_t xf_addr, const float *m) {
   ctx.mmu.write8(0xCC008000, 0x08), ctx.mmu.write8(0xCC008000, 0xF3), ctx.mmu.write32(0xCC008000, xf_addr);
   for (int i = 0; i < 12; ++i) {
@@ -1007,7 +1012,6 @@ void SendMidMtx(CPUContext &ctx, uint32_t xf_addr, const float *m) {
 void EndGuide() {
   s_guide_draw = nwii::runtime::g_guide_on = false;
   s_shadow.clear();
-  s_shadow_trans.clear();
   s_text_sent = 0;
 }
 void MainCameraTick(CPUContext &ctx);
@@ -1466,7 +1470,7 @@ extern "C" void AP_FrameShow(CPUContext &ctx) {
         Shadow sh;
         std::copy(w.m, w.m + 12, sh.real);
         ReadM(ctx, w.addr, sh.mid, 12);
-        if (std::memcmp(sh.real, sh.mid, sizeof sh.real)) s_shadow.emplace(MtxKey(sh.real), sh);
+        if (std::memcmp(sh.real, sh.mid, sizeof sh.real)) s_shadow.put(sh, false);
       }
     }
     for (const auto &w : s_worlds) WriteM(ctx, w.addr, w.m, 12);
