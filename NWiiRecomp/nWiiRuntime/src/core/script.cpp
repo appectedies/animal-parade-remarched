@@ -21,6 +21,13 @@ namespace nwii::runtime { extern MMU *g_mmu; }
 // starting there. The translated code checks its own byte on entry (the recompiler emits it).
 extern "C" uint8_t nwii_hook_flags[0x200000];
 uint8_t nwii_hook_flags[0x200000] = {};
+// NWII_TRACE_CALLS=1: every function's flag is set, so each call reaches nwii_run_hook, which
+// traces it (the translated code checks only this table on entry)
+static const bool s_trace_all = [] {
+  const char *e = std::getenv("NWII_TRACE_CALLS");
+  if (e && e[0] == '1') std::memset(nwii_hook_flags, 1, sizeof nwii_hook_flags);
+  return e && e[0] == '1';
+}();
 
 namespace nwii::runtime::script {
 
@@ -497,6 +504,7 @@ void nwii_native_hook(uint32_t addr, NativeHook fn) {
 bool nwii_script_hooked(uint32_t addr) { return script::g_hooks.count(addr) != 0; }
 
 extern "C" bool nwii_run_hook(CPUContext &ctx, uint32_t addr) {
+  if (s_trace_all) nwii::runtime::trace_call(addr, ctx);
   if (auto n = NativeHooks().find(addr); n != NativeHooks().end())
     for (NativeHook f : n->second)
       if (f(ctx)) {

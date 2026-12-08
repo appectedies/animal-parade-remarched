@@ -1095,15 +1095,18 @@ void Recompiler::emit_function(std::ostream &out,
   }
 
   
-  out << "    if (nwii::runtime::g_trace_calls && ctx.pc == 0x" << std::hex
-      << std::uppercase << func.start_address << std::dec
-      << ") nwii::runtime::trace_call(0x" << std::hex << std::uppercase
-      << func.start_address << std::dec << ", ctx);\n";
   // A run-time hook (a mod's script) may take over the function: one byte of a flag table, set
-  // only for hooked functions, is checked on entry (not on resuming inside the function).
-  // NWII_NOHOOKS=1 when translating: no checks.
+  // only for hooked functions, is checked on entry (not on resuming inside the function). Call
+  // tracing (NWII_TRACE_CALLS) sets every flag and is done by the hook runner, so a function in
+  // the table has the one check. NWII_NOHOOKS=1 when translating: no checks (nor tracing).
   static const bool hooks = std::getenv("NWII_NOHOOKS") == nullptr;
-  if (hooks && func.start_address >= 0x80000000u && func.start_address < 0x80800000u)
+  const bool in_table = func.start_address >= 0x80000000u && func.start_address < 0x80800000u;
+  if (!hooks || !in_table)
+    out << "    if (nwii::runtime::g_trace_calls && ctx.pc == 0x" << std::hex
+        << std::uppercase << func.start_address << std::dec
+        << ") nwii::runtime::trace_call(0x" << std::hex << std::uppercase
+        << func.start_address << std::dec << ", ctx);\n";
+  if (hooks && in_table)
     out << "    if (__builtin_expect(nwii_hook_flags[0x" << std::hex << std::uppercase
         << ((func.start_address - 0x80000000u) >> 2) << "], 0) && ctx.pc == 0x" << func.start_address
         << " && nwii_run_hook(ctx, 0x" << func.start_address << std::dec << ")) return;\n";
@@ -1169,13 +1172,39 @@ void Recompiler::emit_function(std::ostream &out,
     out << "    }\n";
 
   }
+  // The instruction count (ctx.inst_count: a coarse clock for IPC replies and a few logs) is
+  // added once per straight run of code - at each place a jump or a resume can land, the number
+  // of instructions up to the next such place - not once per instruction: a memory write may
+  // alias the context, so each ++ was a read-modify-write of memory, ~8% of the game thread.
+  // (A run left early by a branch still counts whole: the count is only roughly right, as
+  // before.) NWII_INSTEACH=1 when translating: one per instruction, as before.
+  static const bool each = std::getenv("NWII_INSTEACH") != nullptr;
+  std::set<uint32_t> leaders(entries);
+  leaders.insert(func.start_address);
   for (const auto &inst : func.instructions) {
-
-    
-
-    
-    out << "    ++ctx.inst_count;\n";
-    emit_instruction(out, inst, func);
+    ppc::Instruction pi(inst.opcode);
+    if (pi.opcode() == 16 || pi.opcode() == 18) {
+      const uint32_t target = pi.branch_target(inst.address);
+      if (valid_addrs.count(target)) leaders.insert(target);
+    }
+  }
+  for (size_t i = 0; i < func.instructions.size(); ++i) {
+    const auto &inst = func.instructions[i];
+    if (each) {
+      out << "    ++ctx.inst_count;\n";
+      emit_instruction(out, inst, func);
+    } else if (!leaders.count(inst.address)) {
+      emit_instruction(out, inst, func);
+    } else {
+      size_t n = 1;
+      while (i + n < func.instructions.size() && !leaders.count(func.instructions[i + n].address)) ++n;
+      std::ostringstream one;
+      emit_instruction(one, inst, func);
+      std::string text = one.str();
+      const size_t eol = text.find('\n') + 1;  // after the label
+      text.insert(eol, "    ctx.inst_count += " + std::to_string(n) + ";\n");
+      out << text;
+    }
     // Gekko: single-precision results (every primary-opcode-59 instruction,
     // and frsp) are written to both halves of the paired-single register.
     // Code mixing scalar and paired maths (CPU skinning, animation blending)
@@ -1183,7 +1212,7 @@ void Recompiler::emit_function(std::ostream &out,
     {
       const uint32_t raw = inst.opcode, op = raw >> 26;
       if (op == 59 || (op == 63 && ((raw >> 1) & 0x3FF) == 12))
-        out << "    ctx.ps1[" << ((raw >> 21) & 31) << "] = ctx.fpr[" << ((raw >> 21) & 31)
+        out << std::dec << "    ctx.ps1[" << ((raw >> 21) & 31) << "] = ctx.fpr[" << ((raw >> 21) & 31)
             << "]; // single result fills ps1\n";
     }
   }
