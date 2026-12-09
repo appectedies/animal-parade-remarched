@@ -1652,6 +1652,14 @@ in the config) under the same name and paint it (at the texture's size, or at an
 edges). Masks there win and are never made again; the Character tab's "Reload edited masks" shows an
 edit without restarting.
 
+All of a look's outfits share one head: the face, ears and hair sit in the same place on every outfit's
+body texture, and the expression sheet is the same picture in all of them. So a fix there only needs
+making once: `apmod.py looks-spread MASK... [--out DIR]` copies it from the mask(s) you edited to the
+same look's other outfits (from a body texture, only the head area, from `shared-<look>.png` beside the
+masks; an expression sheet whole). The results go beside the edited mask unless `--out` says otherwise,
+and masks they replace are kept in `spread-backup/` there. The resting face's eyebrows are on the body
+texture; the expression sheet's brows only show while the player pulls a face.
+
 Children: `param/chara/ChDL_Chd.cd6` gives 4 child types x 5 growth stages; each spouse has four
 weights and the child gets the type with the highest one, so a child's look follows the spouse.
 

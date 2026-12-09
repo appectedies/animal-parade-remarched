@@ -478,5 +478,105 @@ def make(files, out, log=print, clean=None):
         if sk is not None:
             skin[:, col * sw:(col + 1) * sw] = sk
         put("cg/2d/lyt/menu_OTHR_001a/arc/timg/OTHR_001_PC", look, save[..., :3] / 255, hair, eyes, hv, skin)
-    (out / "index.json").write_text(json.dumps({"version": VERSION, "textures": index}, indent=1) + "\n")
+    shared = shared_regions(files, out)
+    (out / "index.json").write_text(json.dumps({"version": VERSION, "textures": index, "shared": shared},
+                                               indent=1) + "\n")
+    return count
+
+
+def shared_regions(files, out):
+    """The part of the body texture that all of a look's outfits have in common (the head: face, ears
+    and hair), as out/shared-<look>.png (white = shared); returns {look: file}. looks-spread copies hand
+    fixes in that part from one outfit's mask to the others'."""
+    files, out = Path(files), Path(out)
+    result = {}
+    for look, first in LOOKS.items():
+        texs = []
+        for n in range(first, first + 27):
+            m = model.load((files / f"cg/3d/chr/model/PCC/PCC{n:03d}.cmp").read_bytes())
+            names = m.get("texture_names", [])
+            body = next((x for x in names if x and x.startswith("T_Body")), None)
+            if body is not None:
+                texs.append(m["textures"][names.index(body)][..., :3].astype(int))
+        size = max((t.shape for t in texs), key=lambda s: s[0])
+        texs = [t for t in texs if t.shape == size]
+        if len(texs) < 2:
+            continue
+        st = np.stack(texs)
+        same = (st.max(0) - st.min(0)).max(-1) <= 12
+        lab, n = label(opening(same, 2))
+        if not n:
+            continue
+        keep = lab == 1 + int(np.argmax(sizes(lab, n)))
+        file = f"shared-{look}.png"
+        Image.fromarray((keep * 255).astype(np.uint8), "L").save(out / file, optimize=True)
+        result[look] = file
+    return result
+
+
+def _parse_mask_name(name):
+    """'cg_3d_chr_model_PCC_PCC027_T_Body-girl_a.png' -> (27, 'T_Body', 'girl_a'), or None."""
+    import re
+    m = re.fullmatch(r"cg_3d_chr_model_PCC_PCC(\d{3})_(T_\w+?)-(boy_a|girl_a|boy_b|girl_b)\.png", name)
+    return (int(m[1]), m[2], m[3]) if m else None
+
+
+def spread(sources, bundled, out=None, log=print):
+    """Copies hand fixes from edited outfit masks to the same look's other outfits.
+
+    sources: edited mask files (a body texture's mask or an expression sheet's). For a body texture,
+    the part all of the look's outfits share (index.json "shared": the head) is copied; an expression
+    sheet is the same picture in every outfit, so it's copied whole. The other outfits' masks are taken
+    from out if there already, else from bundled (the masks that come with the mod builder); the results
+    go into out (default: each source's own folder). A mask about to be replaced is kept in
+    out/spread-backup first. Returns the number of masks written."""
+    bundled = Path(bundled)
+    index = json.loads((bundled / "index.json").read_text())
+    shared = index.get("shared", {})
+    count = 0
+    for src in map(Path, sources):
+        parsed = _parse_mask_name(src.name)
+        if not parsed:
+            log(f"{src.name}: not an outfit's mask (cg_3d_chr_model_PCC_PCCnnn_T_...-look.png); skipped")
+            continue
+        n, tex, look = parsed
+        body = tex.startswith("T_Body")
+        dest = Path(out) if out else src.parent
+        dest.mkdir(parents=True, exist_ok=True)
+        a = np.asarray(Image.open(src).convert("RGB"))
+        region = None
+        if body:
+            if look not in shared:
+                log(f"{src.name}: no shared region for {look} in {bundled / 'index.json'}; skipped")
+                continue
+            region = np.asarray(Image.open(bundled / shared[look]).convert("L")) > 127
+        targets = []
+        for name, per in index["textures"].items():
+            e = per.get(look)
+            p = e and _parse_mask_name(e["mask"])
+            if p and p[0] != n and p[1].startswith("T_Body") == body:
+                targets.append(e["mask"])
+        for file in targets:
+            here = dest / file
+            base = here if here.is_file() else bundled / file
+            if not base.is_file():
+                log(f"{file}: missing; skipped")
+                continue
+            b = np.asarray(Image.open(base).convert("RGB"))
+            H, W = max(a.shape[0], b.shape[0]), max(a.shape[1], b.shape[1])
+            aa = a if a.shape[:2] == (H, W) else np.asarray(Image.fromarray(a).resize((W, H), Image.NEAREST))
+            bb = b if b.shape[:2] == (H, W) else np.asarray(Image.fromarray(b).resize((W, H), Image.NEAREST))
+            if region is None:
+                new = aa
+            else:
+                r = np.asarray(Image.fromarray(region).resize((W, H), Image.NEAREST))
+                new = np.where(r[..., None], aa, bb)
+            if new.shape == b.shape and np.array_equal(new, b):
+                continue
+            if here.is_file():
+                (dest / "spread-backup").mkdir(exist_ok=True)
+                here.replace(dest / "spread-backup" / file)
+            Image.fromarray(new.astype(np.uint8), "RGB").save(here, optimize=True)
+            count += 1
+        log(f"{src.name}: copied to {len(targets)} other {look} outfits")
     return count

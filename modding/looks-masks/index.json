@@ -2731,5 +2731,11 @@
     ]
    }
   }
+ },
+ "shared": {
+  "boy_a": "shared-boy_a.png",
+  "girl_a": "shared-girl_a.png",
+  "boy_b": "shared-boy_b.png",
+  "girl_b": "shared-girl_b.png"
  }
 }

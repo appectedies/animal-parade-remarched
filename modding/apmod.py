@@ -17,6 +17,7 @@
   apmod.py pack-wrap GAME_FILES OUT.txt [--seen FILE]  which textures the game tiles, mirrors or stretches
                                                        (the padding to upscale each with)
   apmod.py looks-masks GAME_FILES OUT_DIR [--clean DIR]  where the player's hair and eyes are (the port's Character tab)
+  apmod.py looks-spread MASK... [--out DIR]   copy hand fixes in one outfit's mask to the look's other outfits
 
 GAME_FILES is the extracted disc's "files" folder (the one containing param_la/).
 """
@@ -579,6 +580,12 @@ def cmd_looks_masks(args):
     from apmod import looks
     n = looks.make(args.game_files, args.out_dir, clean=args.clean)
     print(f"wrote {n} masks to {args.out_dir}")
+
+
+def cmd_looks_spread(args):
+    from apmod import looks
+    n = looks.spread(args.masks, Path(args.bundled), args.out)
+    print(f"wrote {n} masks")
 
 
 def cmd_build(args):
@@ -1473,6 +1480,14 @@ def main():
     p.add_argument("out_dir")
     p.add_argument("--clean", help="a folder of cleaned player textures (PCCnnn_cmp/tex1_*.png) to look at instead")
     p.set_defaults(func=cmd_looks_masks)
+    p = sub.add_parser("looks-spread", help="copy hand fixes in an outfit's mask (the head on a body texture, or a "
+                       "whole expression sheet) to the same look's other outfits")
+    p.add_argument("masks", nargs="+", help="edited mask files (cg_3d_chr_model_PCC_PCCnnn_T_...-look.png)")
+    p.add_argument("--out", help="where the results go (default: each mask's own folder; masks already "
+                   "there are updated, the old ones kept in spread-backup)")
+    p.add_argument("--bundled", default=str(Path(__file__).resolve().parent / "looks-masks"),
+                   help="the masks to start from and their index.json (default: looks-masks beside apmod.py)")
+    p.set_defaults(func=cmd_looks_spread)
     p = sub.add_parser("pack-wrap", help="list which textures the game tiles, mirrors or stretches")
     p.add_argument("files"); p.add_argument("out")
     p.add_argument("--seen", action="append", default=[],
