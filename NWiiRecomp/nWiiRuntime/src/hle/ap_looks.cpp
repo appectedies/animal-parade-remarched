@@ -1,0 +1,607 @@
+// The player's hair and eye colours: include/runtime/looks.h. Local addition for Harvest Moon: Animal
+// Parade (RBIEE9).
+//
+// The painting follows apmod/looks.py's notes: hair keeps each texel's shading (the new colour times the
+// texel's brightness over the hair's median brightness, highlights softened), eyes get the new hue with
+// the saturation scaled and the brightness kept (highlights stay white). A mask's red channel is how much
+// of a texel is hair, green how much is iris.
+#include "runtime/looks.h"
+#include "runtime/config.h"
+#include "runtime/hires_textures.h"
+#include <nlohmann/json.hpp>
+#include <spng.h>
+#include <algorithm>
+#include <atomic>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <list>
+#include <memory>
+#include <mutex>
+#include <sstream>
+#include <thread>
+#include <unordered_map>
+#include <vector>
+
+int32_t nwii_world_var(int n);  // core/script.cpp: a world variable, -1 with no save loaded
+
+namespace nwii::runtime::devices {
+std::filesystem::path nwii_nand_host_path(const std::string &wii);  // fs_device.cpp
+}
+
+namespace nwii::runtime::looks {
+
+namespace {
+
+namespace fs = std::filesystem;
+constexpr int kMaskVersion = 2;  // apmod/looks.py VERSION
+const char *const kLookKeys[4] = {"boy_a", "girl_a", "boy_b", "girl_b"};
+
+std::mutex g_mu;  // g_colors, g_message, the masks' pixels
+Colors g_colors;
+std::atomic<uint32_t> g_gen{1};
+std::atomic<int> g_look{-1};
+std::atomic<int> g_masks{(int)Masks::None};
+std::string g_message;
+
+// ---- which textures show the player (from the game's texture list; independent of the masks)
+
+struct Mask {
+  std::string file;
+  float hair_v = 0.5f, eye_s = 0.5f;
+  int w = 0, h = 0;
+  std::vector<uint8_t> px;  // RGB, loaded when first needed (g_mu)
+  bool tried = false;
+};
+struct Tex {
+  std::vector<std::string> readable;  // every name the texture has (identical copies)
+  unsigned looks = 0;                 // bit per look it shows
+  Mask *mask[4] = {};                 // per look, once the masks are read
+};
+std::unordered_map<std::string, Tex> g_tex;  // Dolphin name (lower case) -> (filled once, then read-only)
+std::atomic<bool> g_known{false};
+std::unordered_map<std::string, std::unique_ptr<Mask>> g_mask_files;  // readable name + look -> mask
+
+std::string Lower(std::string s) {
+  for (char &c : s) c = (char)std::tolower((unsigned char)c);
+  return s;
+}
+
+// the looks a readable texture name shows, as bits (0 = not the player). (Plain string tests, not
+// std::regex: that reads the global locale, which another thread may be setting meanwhile.)
+bool Ends(const std::string &s, const std::string &e) { return s.size() >= e.size() && s.compare(s.size() - e.size(), e.size(), e) == 0; }
+unsigned LooksOf(const std::string &name) {
+  static const std::string model = "cg/3d/chr/model/PCC/PCC", icon = "cg/2d/face_icon/pc/icon_CHR_00";
+  if (name.rfind(model, 0) == 0 && name.size() > model.size() + 4 && name[model.size() + 3] == '/') {
+    const std::string num = name.substr(model.size(), 3), tex = name.substr(model.size() + 4);
+    if (!std::all_of(num.begin(), num.end(), [](char c) { return c >= '0' && c <= '9'; })) return 0;
+    if (tex.rfind("T_Body", 0) != 0 && tex != "T_BrowL") return 0;
+    const int n = std::stoi(num);
+    if (n < 27) return 1u << 0;
+    if (n < 54) return 1u << 1;
+    if (n >= 121 && n < 148) return 1u << 2;
+    if (n >= 148 && n < 175) return 1u << 3;
+    return 0;
+  }
+  if (name.size() == icon.size() + 1 && name.rfind(icon, 0) == 0 && name.back() >= '1' && name.back() <= '4')
+    return 1u << (name.back() - '1');  // 1 boy A, 2 girl A, 3 boy B, 4 girl B
+  for (const char c : {'a', 'b', 'c', 'd'})  // a boy A, b boy B, c girl A, d girl B
+    if (Ends(name, std::string("/menu_FLD_000") + c + "/arc/timg/FLD_000" + c + "_PC"))
+      return 1u << (c == 'a' ? 0 : c == 'b' ? 2 : c == 'c' ? 1 : 3);
+  if (Ends(name, "/menu_OTHR_001a/arc/timg/OTHR_001_PC")) return 15;
+  return 0;
+}
+
+void KnowTextures() {
+  static std::once_flag once;
+  std::call_once(once, [] {
+    std::thread([] {
+      std::unordered_map<std::string, Tex> found;
+      const auto all = hle::hires::ReadableNames(Config::get().game_dir + "/files", hle::hires::CacheDir());
+      std::cout << "[Looks] " << all.size() << " game textures listed (" << hle::hires::CacheDir() << ")" << std::endl;
+      for (auto &[name, dolphin] : all)
+        if (unsigned l = name.rfind("cg", 0) == 0 ? LooksOf(name) : 0) {
+          Tex &t = found[Lower(dolphin)];
+          t.readable.push_back(name);
+          t.looks |= l;
+        }
+      std::cout << "[Looks] " << found.size() << " textures show the player" << std::endl;
+      g_tex = std::move(found);
+      g_known = true;
+      if (g_masks == (int)Masks::Ready) g_gen++;
+    }).detach();
+  });
+}
+
+// ---- the masks
+
+fs::path MaskDir() {
+  const char *xdg = std::getenv("XDG_CACHE_HOME");
+  const char *home = std::getenv("HOME");
+  return fs::path(xdg && *xdg ? xdg : std::string(home ? home : ".") + "/.cache") / "nwii-animal-parade" / "looks";
+}
+
+std::string Home(std::string p) {
+  if (!p.empty() && p[0] == '~')
+    if (const char *home = std::getenv("HOME")) p = home + p.substr(1);
+  return p;
+}
+
+std::string Quote(const std::string &s) {
+  std::string q = "'";
+  for (char c : s) q += c == '\'' ? std::string("'\\''") : std::string(1, c);
+  return q + "'";
+}
+
+// what the masks are made from (a different one makes them again)
+std::string Source() {
+  return "version " + std::to_string(kMaskVersion) + "\ngame " + Config::get().game_dir + "\nclean " +
+         Home(Config::get().looks_clean) + "\n";
+}
+
+bool ReadIndex(const fs::path &dir) {
+  std::ifstream f(dir / "index.json");
+  if (!f) return false;
+  nlohmann::json j;
+  try {
+    f >> j;
+  } catch (...) {
+    return false;
+  }
+  if (j.value("version", 0) != kMaskVersion) return false;
+  std::lock_guard<std::mutex> lk(g_mu);
+  g_mask_files.clear();
+  for (auto &[name, per] : j["textures"].items())
+    for (auto &[look, e] : per.items()) {
+      auto m = std::make_unique<Mask>();
+      m->file = (dir / e.value("mask", "")).string();
+      m->hair_v = std::max(0.05f, e.value("hair_v", 0.5f));
+      m->eye_s = std::max(0.02f, e.value("eye_s", 0.5f));
+      g_mask_files[name + "|" + look] = std::move(m);
+    }
+  return true;
+}
+
+void MakeMasks() {
+  std::error_code ec;
+  // masks made elsewhere ([looks] masks): only read
+  if (const std::string fixed = Home(Config::get().looks_masks); !fixed.empty()) {
+    fs::path dir = fixed;
+    if (dir.is_relative() && !Config::get().config_dir.empty()) dir = fs::path(Config::get().config_dir) / dir;
+    if (ReadIndex(dir)) {
+      g_masks = (int)Masks::Ready;
+      g_gen++;
+    } else {
+      std::lock_guard<std::mutex> lk(g_mu);
+      g_message = "No masks in " + dir.string() + " ([looks] masks): copy the looks folder from your PC's "
+                  "~/.cache/nwii-animal-parade after using colours there.";
+      g_masks = (int)Masks::Failed;
+    }
+    return;
+  }
+  const fs::path dir = MaskDir();
+  {
+    std::ifstream sf(dir / "source.txt");
+    std::stringstream ss;
+    ss << sf.rdbuf();
+    if (ss.str() == Source() && ReadIndex(dir)) {
+      g_masks = (int)Masks::Ready;
+      g_gen++;
+      return;
+    }
+  }
+  const std::string builder = Home(Config::get().mods_builder);
+  if (builder.empty() || !fs::exists(builder, ec)) {
+    std::lock_guard<std::mutex> lk(g_mu);
+    g_message = "Colours need the mod builder (apmod.py: [mods] builder in the config).";
+    g_masks = (int)Masks::Failed;
+    return;
+  }
+  {
+    std::lock_guard<std::mutex> lk(g_mu);
+    g_message = "Finding the hair and eyes on your copy of the game (once; about half a minute)...";
+  }
+  const fs::path tmp = dir.string() + ".new";
+  fs::remove_all(tmp, ec);
+  const char *py = std::getenv("NWII_PYTHON");
+  std::string cmd = Quote(py && *py ? py : "python3") + " " + Quote(builder) + " looks-masks " +
+                    Quote(Config::get().game_dir + "/files") + " " + Quote(tmp.string());
+  if (!Config::get().looks_clean.empty()) cmd += " --clean " + Quote(Home(Config::get().looks_clean));
+  cmd += " 2>&1";
+  std::cout << "[Looks] making the masks: " << cmd << std::endl;
+  std::string out;
+  int rc = -1;
+  if (FILE *f = popen(cmd.c_str(), "r")) {
+    char line[512];
+    while (std::fgets(line, sizeof line, f)) out += line, std::cout << "[Looks] | " << line;
+    rc = pclose(f);
+  }
+  if (rc == 0) {
+    std::ofstream(tmp / "source.txt") << Source();
+    fs::remove_all(dir, ec);
+    fs::create_directories(dir.parent_path(), ec);
+    fs::rename(tmp, dir, ec);
+  }
+  if (rc != 0 || ec || !ReadIndex(dir)) {
+    std::lock_guard<std::mutex> lk(g_mu);
+    const size_t tail = out.size() > 600 ? out.size() - 600 : 0;
+    g_message = "Couldn't find the hair and eyes: " + (ec ? ec.message() : out.substr(tail));
+    g_masks = (int)Masks::Failed;
+    return;
+  }
+  g_masks = (int)Masks::Ready;
+  g_gen++;
+}
+
+// hand-edited masks: a file here with a mask's name is used in its place (never made again, unlike
+// the masks themselves); [looks] edits in the config, else ~/.local/share/nwii-animal-parade/looks-edits.
+// It may be the texture's size or larger (an HD texture's: the game's own texture gets it scaled down).
+fs::path EditsDir() {
+  if (const std::string e = Home(Config::get().looks_edits); !e.empty()) {
+    fs::path dir = e;
+    if (dir.is_relative() && !Config::get().config_dir.empty()) dir = fs::path(Config::get().config_dir) / dir;
+    return dir;
+  }
+  const char *xdg = std::getenv("XDG_DATA_HOME");
+  const char *home = std::getenv("HOME");
+  return fs::path(xdg && *xdg ? xdg : std::string(home ? home : ".") + "/.local/share") / "nwii-animal-parade" / "looks-edits";
+}
+
+// g_mu held
+bool LoadMask(Mask &m) {
+  if (m.tried) return !m.px.empty();
+  m.tried = true;
+  std::error_code ec;
+  std::string path = m.file;
+  if (const fs::path edited = EditsDir() / fs::path(m.file).filename(); fs::is_regular_file(edited, ec)) {
+    path = edited.string();
+    std::cout << "[Looks] edited mask: " << path << std::endl;
+  }
+  FILE *f = std::fopen(path.c_str(), "rb");
+  if (!f) return false;
+  spng_ctx *ctx = spng_ctx_new(0);
+  spng_ihdr ihdr;
+  size_t size = 0;
+  std::vector<uint8_t> rgb;
+  if (ctx && !spng_set_png_file(ctx, f) && !spng_get_ihdr(ctx, &ihdr) && !spng_decoded_image_size(ctx, SPNG_FMT_RGB8, &size)) {
+    rgb.resize(size);
+    if (!spng_decode_image(ctx, rgb.data(), size, SPNG_FMT_RGB8, 0)) m.w = (int)ihdr.width, m.h = (int)ihdr.height;
+    else rgb.clear();
+  }
+  spng_ctx_free(ctx);
+  std::fclose(f);
+  m.px = std::move(rgb);
+  if (m.px.empty()) std::cout << "[Looks] can't read " << path << std::endl;
+  return !m.px.empty();
+}
+
+// ---- painting
+
+struct Hsv {
+  float h, s, v;
+};
+Hsv ToHsv(float r, float g, float b) {
+  const float v = std::max({r, g, b}), d = v - std::min({r, g, b});
+  const float s = v > 0 ? d / v : 0;
+  float h = 0;
+  if (d > 0) {
+    h = v == r ? (g - b) / d : v == g ? 2 + (b - r) / d : 4 + (r - g) / d;
+    h = std::fmod(h / 6 + 1, 1.f);
+  }
+  return {h, s, v};
+}
+void FromHsv(Hsv c, float *rgb) {
+  const float h6 = c.h * 6, f = h6 - std::floor(h6);
+  const int i = (int)std::floor(h6) % 6;
+  const float p = c.v * (1 - c.s), q = c.v * (1 - f * c.s), t = c.v * (1 - (1 - f) * c.s);
+  const float tab[6][3] = {{c.v, t, p}, {q, c.v, p}, {p, c.v, t}, {p, q, c.v}, {t, p, c.v}, {c.v, p, q}};
+  std::copy(tab[i], tab[i] + 3, rgb);
+}
+float HueDist(float a, float b) {
+  const float d = std::fabs(a - b);
+  return std::min(d, 1 - d);
+}
+
+// separable Gaussian blur of a w x h plane, mirrored at the edges (as scipy's "reflect")
+void Blur(std::vector<float> &a, int w, int h, float sigma) {
+  const int r = (int)(4 * sigma + 0.5f);
+  std::vector<float> k(2 * r + 1);
+  float sum = 0;
+  for (int i = -r; i <= r; ++i) sum += k[i + r] = std::exp(-0.5f * (i / sigma) * (i / sigma));
+  for (float &x : k) x /= sum;
+  auto at = [](int i, int n) { return i < 0 ? -i - 1 : i >= n ? 2 * n - i - 1 : i; };
+  std::vector<float> t(a.size());
+  for (int y = 0; y < h; ++y)
+    for (int x = 0; x < w; ++x) {
+      float s = 0;
+      for (int i = -r; i <= r; ++i) s += k[i + r] * a[(size_t)y * w + at(x + i, w)];
+      t[(size_t)y * w + x] = s;
+    }
+  for (int y = 0; y < h; ++y)
+    for (int x = 0; x < w; ++x) {
+      float s = 0;
+      for (int i = -r; i <= r; ++i) s += k[i + r] * t[(size_t)at(y + i, h) * w + x];
+      a[(size_t)y * w + x] = s;
+    }
+}
+
+float Median(std::vector<float> &v) {
+  if (v.empty()) return 0;
+  std::nth_element(v.begin(), v.begin() + v.size() / 2, v.end());
+  return v[v.size() / 2];
+}
+float Percentile(std::vector<float> &v, float p) {
+  if (v.empty()) return 0;
+  const size_t k = std::min(v.size() - 1, (size_t)(p * (v.size() - 1)));
+  std::nth_element(v.begin(), v.begin() + k, v.end());
+  return v[k];
+}
+
+// The mask scaled up to a larger picture (an HD replacement), its soft edge decided by the picture's own
+// texels: in the band where the scaled mask is partial, a texel counts if it looks like the rest of the
+// hair (hue and saturation, not lighter than the hair's light end: no rim of skin) or of the iris (not
+// eye-white, not the dark lash line); then softened by a texel.
+std::vector<float> ScaledPlane(const Mask &m, int ch, const uint8_t *rgba, int w, int h) {
+  std::vector<float> up((size_t)w * h);
+  const float sx = (float)m.w / w, sy = (float)m.h / h;
+  for (int y = 0; y < h; ++y) {
+    const float fy = std::clamp((y + 0.5f) * sy - 0.5f, 0.f, m.h - 1.f);
+    const int y0 = (int)fy, y1 = std::min(y0 + 1, m.h - 1);
+    const float ty = fy - y0;
+    for (int x = 0; x < w; ++x) {
+      const float fx = std::clamp((x + 0.5f) * sx - 0.5f, 0.f, m.w - 1.f);
+      const int x0 = (int)fx, x1 = std::min(x0 + 1, m.w - 1);
+      const float tx = fx - x0;
+      auto px = [&](int xx, int yy) { return m.px[((size_t)yy * m.w + xx) * 3 + ch] / 255.f; };
+      up[(size_t)y * w + x] = (px(x0, y0) * (1 - tx) + px(x1, y0) * tx) * (1 - ty) + (px(x0, y1) * (1 - tx) + px(x1, y1) * tx) * ty;
+    }
+  }
+  if (w <= m.w) return up;
+  std::vector<Hsv> c((size_t)w * h);
+  std::vector<float> hs, ss, vs;
+  for (size_t i = 0; i < c.size(); ++i) {
+    c[i] = ToHsv(rgba[i * 4] / 255.f, rgba[i * 4 + 1] / 255.f, rgba[i * 4 + 2] / 255.f);
+    if (up[i] > 0.9f) hs.push_back(c[i].h), ss.push_back(c[i].s), vs.push_back(c[i].v);
+  }
+  if (hs.size() < 50) return up;
+  const float hh = Median(hs), hsat = Median(ss), vhi = Percentile(vs, 0.9f);
+  std::vector<float> sharp(up.size());
+  for (size_t i = 0; i < up.size(); ++i) {
+    if (up[i] >= 0.9f) {
+      sharp[i] = 1;
+    } else if (up[i] <= 0.02f) {
+      sharp[i] = 0;
+    } else if (ch == 0) {
+      const bool like = HueDist(c[i].h, hh) < 0.05f && std::fabs(c[i].s - hsat) < 0.25f;
+      sharp[i] = like ? std::clamp((vhi + 0.02f - c[i].v) / 0.08f, 0.f, 1.f) : 0.f;
+    } else {
+      const Hsv &p = c[i];
+      const bool sclera = (p.h > 0.35f && p.h < 0.75f && p.s > 0.04f) || (p.s < 0.12f && p.v > 0.75f);
+      sharp[i] = !sclera && p.v > 0.28f && HueDist(p.h, hh) < 0.08f && p.s > 0.18f;
+    }
+  }
+  Blur(sharp, w, h, 1.0f);
+  for (size_t i = 0; i < up.size(); ++i) up[i] = up[i] > 0.02f ? sharp[i] : 0.f;
+  return up;
+}
+
+// the scaled masks of the HD pictures last painted (making one takes a while)
+struct Scaled {
+  std::string key;
+  std::vector<float> hair, eyes;
+};
+std::list<Scaled> g_scaled;  // g_mu
+
+Mask *MaskFor(const Tex &t, int look) {
+  for (const std::string &r : t.readable) {
+    auto it = g_mask_files.find(r + "|" + kLookKeys[look]);
+    if (it != g_mask_files.end()) return it->second.get();
+  }
+  return nullptr;
+}
+
+const Tex *Find(const std::string &dolphin_name) {
+  if (!g_known) return nullptr;
+  auto it = g_tex.find(Lower(dolphin_name));
+  return it == g_tex.end() ? nullptr : &it->second;
+}
+
+std::filesystem::path Companion(int slot) {
+  char name[64];
+  std::snprintf(name, sizeof name, "/title/00010000/52424945/data/save/s%04d.sv", slot);
+  return std::filesystem::path(devices::nwii_nand_host_path(name).string() + ".look");
+}
+
+std::string Hex(const float *c) {
+  char s[8];
+  std::snprintf(s, sizeof s, "#%02X%02X%02X", (int)std::lround(c[0] * 255), (int)std::lround(c[1] * 255), (int)std::lround(c[2] * 255));
+  return s;
+}
+bool ParseHex(const std::string &s, float *c) {
+  unsigned v;
+  if (s.size() != 7 || s[0] != '#' || std::sscanf(s.c_str() + 1, "%6x", &v) != 1) return false;
+  c[0] = (v >> 16 & 255) / 255.f, c[1] = (v >> 8 & 255) / 255.f, c[2] = (v & 255) / 255.f;
+  return true;
+}
+
+}  // namespace
+
+int CurrentLook() {
+  // world variable 35: the gender (0 boy, 1 girl); 32: the look (0 A, 1 B)
+  const int32_t g = nwii_world_var(35), l = nwii_world_var(32);
+  if (g < 0 || g > 1 || l < 0 || l > 1) return -1;
+  const int look = l * 2 + g;
+  if (g_look.exchange(look) != look) {
+    g_gen++;
+    std::cout << "[Looks] the player: " << LookName(look) << " (gender " << g << ", look " << l << ")" << std::endl;
+  }
+  return look;
+}
+
+const char *LookName(int look) {
+  static const char *const names[4] = {"Boy A", "Girl A", "Boy B", "Girl B"};
+  return look >= 0 && look < 4 ? names[look] : "";
+}
+
+Colors Get() {
+  std::lock_guard<std::mutex> lk(g_mu);
+  return g_colors;
+}
+
+void Set(const Colors &c) {
+  {
+    std::lock_guard<std::mutex> lk(g_mu);
+    g_colors = c;
+  }
+  if (c.hair_on || c.eyes_on) PrepareMasks();
+  g_gen++;
+}
+
+Masks MaskState(std::string *message) {
+  if (message) {
+    std::lock_guard<std::mutex> lk(g_mu);
+    *message = g_message;
+  }
+  return (Masks)g_masks.load();
+}
+
+void PrepareMasks() {
+  KnowTextures();
+  int expect = (int)Masks::None;
+  if (!g_masks.compare_exchange_strong(expect, (int)Masks::Making)) return;
+  std::thread(MakeMasks).detach();
+}
+
+uint32_t Generation() { return g_gen.load(std::memory_order_relaxed); }
+
+std::string EditsFolder() { return EditsDir().string(); }
+
+void ReloadMasks() {
+  {
+    std::lock_guard<std::mutex> lk(g_mu);
+    for (auto &[name, m] : g_mask_files) m->px.clear(), m->tried = false, m->w = m->h = 0;
+    g_scaled.clear();
+  }
+  g_gen++;
+}
+
+int IsLook(const std::string &dolphin_name) {
+  KnowTextures();
+  if (!g_known) return -1;
+  return Find(dolphin_name) ? 1 : 0;
+}
+
+bool Wants(const std::string &dolphin_name) {
+  const int look = g_look.load();
+  if (look < 0 || g_masks != (int)Masks::Ready) return false;
+  const Tex *t = Find(dolphin_name);
+  if (!t || !(t->looks >> look & 1)) return false;
+  std::lock_guard<std::mutex> lk(g_mu);
+  return (g_colors.hair_on || g_colors.eyes_on) && MaskFor(*t, look);
+}
+
+bool Paint(const std::string &dolphin_name, int w, int h, uint8_t *rgba) {
+  const int look = g_look.load();
+  if (look < 0 || g_masks != (int)Masks::Ready) return false;
+  const Tex *t = Find(dolphin_name);
+  if (!t || !(t->looks >> look & 1)) return false;
+  Colors col;
+  std::vector<float> hair, eyes;
+  float hair_v, eye_s;
+  const Mask *m;
+  std::string key;
+  {
+    std::lock_guard<std::mutex> lk(g_mu);
+    col = g_colors;
+    if (!col.hair_on && !col.eyes_on) return false;
+    Mask *mm = MaskFor(*t, look);
+    if (!mm || !LoadMask(*mm)) return false;
+    m = mm;  // (its pixels don't change once read)
+    hair_v = m->hair_v, eye_s = m->eye_s;
+    if (w == m->w && h == m->h) {
+      hair.resize((size_t)w * h), eyes.resize((size_t)w * h);
+      for (size_t i = 0; i < hair.size(); ++i) hair[i] = m->px[i * 3] / 255.f, eyes[i] = m->px[i * 3 + 1] / 255.f;
+    } else {
+      key = m->file + "@" + std::to_string(w) + "x" + std::to_string(h) + "#" + dolphin_name;
+      auto it = std::find_if(g_scaled.begin(), g_scaled.end(), [&](const Scaled &s) { return s.key == key; });
+      if (it != g_scaled.end()) hair = it->hair, eyes = it->eyes, key.clear();
+    }
+  }
+  if (!key.empty()) {  // (made outside the lock: it takes a while on a large picture)
+    hair = ScaledPlane(*m, 0, rgba, w, h), eyes = ScaledPlane(*m, 1, rgba, w, h);
+    std::lock_guard<std::mutex> lk(g_mu);
+    g_scaled.push_front({key, hair, eyes});
+    if (g_scaled.size() > 6) g_scaled.pop_back();
+  }
+  const Hsv eye = ToHsv(col.eyes[0], col.eyes[1], col.eyes[2]);
+  const float vscale = 0.6f + 0.4f * eye.v / 0.6f;
+  bool changed = false;
+  for (size_t i = 0; i < hair.size(); ++i) {
+    const float wh = col.hair_on ? hair[i] : 0.f, we = col.eyes_on ? eyes[i] : 0.f;
+    if (wh <= 0.f && we <= 0.f) continue;
+    uint8_t *p = rgba + i * 4;
+    float c[3] = {p[0] / 255.f, p[1] / 255.f, p[2] / 255.f};
+    if (wh > 0) {
+      float r = std::max({c[0], c[1], c[2]}) / hair_v;
+      if (r > 1) r = 1 + (r - 1) * 0.35f;
+      for (int k = 0; k < 3; ++k) c[k] = c[k] * (1 - wh) + std::clamp(col.hair[k] * r, 0.f, 1.f) * wh;
+    }
+    if (we > 0) {
+      const Hsv src = ToHsv(c[0], c[1], c[2]);
+      float n[3];
+      FromHsv({eye.h, std::clamp(src.s / eye_s * eye.s, 0.f, 1.f), std::clamp(src.v * vscale, 0.f, 1.f)}, n);
+      for (int k = 0; k < 3; ++k) c[k] = c[k] * (1 - we) + n[k] * we;
+    }
+    for (int k = 0; k < 3; ++k) p[k] = (uint8_t)std::lround(std::clamp(c[k], 0.f, 1.f) * 255);
+    changed = true;
+  }
+  return changed;
+}
+
+void SaveSlot(int slot) {
+  if (slot < 0 || slot > 2) return;
+  const Colors c = Get();
+  std::error_code ec;
+  const fs::path file = Companion(slot);
+  if (!c.hair_on && !c.eyes_on) {
+    fs::remove(file, ec);
+    return;
+  }
+  std::ofstream out(file);
+  out << "# the player's colours (Animal Parade port: the in-game menu's Character tab)\n";
+  if (c.hair_on) out << "hair " << Hex(c.hair) << "\n";
+  if (c.eyes_on) out << "eyes " << Hex(c.eyes) << "\n";
+  if (!out) std::cerr << "[Looks] couldn't write " << file.string() << std::endl;
+}
+
+void LoadSlot(int slot) {
+  Colors c;
+  if (slot >= 0 && slot <= 2) {
+    std::ifstream in(Companion(slot));
+    std::string key, value;
+    while (in >> key >> value) {
+      if (key == "hair") c.hair_on = ParseHex(value, c.hair);
+      else if (key == "eyes") c.eyes_on = ParseHex(value, c.eyes);
+    }
+  }
+  // NWII_LOOKS="hair=#RRGGBB,eyes=#RRGGBB": these colours for any save loaded (tests)
+  if (const char *env = std::getenv("NWII_LOOKS")) {
+    std::stringstream ss(env);
+    std::string part;
+    while (std::getline(ss, part, ',')) {
+      if (part.rfind("hair=", 0) == 0) c.hair_on = ParseHex(part.substr(5), c.hair);
+      if (part.rfind("eyes=", 0) == 0) c.eyes_on = ParseHex(part.substr(5), c.eyes);
+    }
+  }
+  if (c.hair_on || c.eyes_on)
+    std::cout << "[Looks] slot " << slot + 1 << ":" << (c.hair_on ? " hair " + Hex(c.hair) : "")
+              << (c.eyes_on ? " eyes " + Hex(c.eyes) : "") << std::endl;
+  Set(c);
+}
+
+void NewGame() { Set(Colors{}); }
+
+}  // namespace nwii::runtime::looks

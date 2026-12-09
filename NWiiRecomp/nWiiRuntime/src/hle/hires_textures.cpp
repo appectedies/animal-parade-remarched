@@ -1,5 +1,7 @@
 // Replacement textures (see hires_textures.h). Local addition for Harvest Moon: Animal Parade.
 #include "runtime/hires_textures.h"
+#include "runtime/looks.h"
+#include "bc7decomp.h"
 #include "runtime/config.h"
 #include "runtime/mod_models.h"
 #include <bc7enc.h>
@@ -60,6 +62,9 @@ struct Entry {
   bool compressed = false;
   uint64_t bytes = 0;     // in video memory (with mipmaps)
   uint64_t last_use = 0;  // Pump count
+  std::string name;       // its Dolphin name (lower case)
+  int64_t look = -1;      // the player's colours (looks.h) it was painted for: their generation; -1 unpainted
+  int8_t bc7 = -1;        // a DDS: BC7 (its picture can be decoded to paint on it), -1 not read yet
 };
 
 struct Level {
@@ -76,6 +81,7 @@ struct Image {
 struct Job {
   int id;
   std::string path, cache;  // cache: "" = no compressed copy
+  bool paint = false;       // the player's colours painted on (looks.h): from the PNG, not kept compressed
 };
 
 std::vector<Entry> g_entries;
@@ -401,6 +407,43 @@ Image CompressBc7(const Level &src) {
 
 bool IsDds(const std::string &path) { return path.size() > 4 && Lower(path.substr(path.size() - 4)) == ".dds"; }
 
+// ---- the player's colours (looks.h): painted on a full-size RGBA8 picture, from the PNG or a BC7 DDS
+// (a Steam Deck copy of a pack has only those), then mipmapped; never kept compressed
+
+bool PaintableDds(Entry &e) {
+  if (e.bc7 < 0) {
+    std::ifstream f(e.path, std::ios::binary);
+    uint8_t h[148] = {};
+    f.read((char *)h, sizeof h);
+    e.bc7 = f.gcount() == (std::streamsize)sizeof h && !std::memcmp(h, "DDS ", 4) && Le32(&h[84]) == Le32((const uint8_t *)"DX10") &&
+            Le32(&h[128]) >= 97 && Le32(&h[128]) <= 99;
+  }
+  return e.bc7 > 0;
+}
+
+bool Paintable(Entry &e) { return (!IsDds(e.path) || PaintableDds(e)) && looks::Wants(e.name); }
+
+bool DecodeToPaint(const std::string &path, Image &img, uint8_t cut) {
+  if (!IsDds(path)) return DecodePng(path, img, cut);
+  Image d;
+  if (!ReadDds(path, d) || d.format != kBC7 || d.levels.empty()) return false;
+  const Level &l = d.levels[0];
+  Level out{l.w, l.h, std::vector<uint8_t>((size_t)l.w * l.h * 4)};
+  const int bw = (l.w + 3) / 4, bh = (l.h + 3) / 4;
+  for (int by = 0; by < bh; ++by)
+    for (int bx = 0; bx < bw; ++bx) {
+      bc7decomp::color_rgba px[16];
+      bc7decomp::unpack_bc7(&l.data[((size_t)by * bw + bx) * 16], px);
+      for (int y = 0; y < 4 && by * 4 + y < l.h; ++y)
+        for (int x = 0; x < 4 && bx * 4 + x < l.w; ++x)
+          std::memcpy(&out.data[(((size_t)by * 4 + y) * l.w + bx * 4 + x) * 4], &px[y * 4 + x], 4);
+    }
+  img.format = 0;
+  img.levels.clear();
+  img.levels.push_back(std::move(out));
+  return true;
+}
+
 // ---- workers
 
 void Worker() {
@@ -428,6 +471,9 @@ void Worker() {
         img.id = job.id, img.upgrade = true;
         if (!WriteDds(job.cache, img)) std::cout << "[HiresTex] can't write " << job.cache << std::endl;
       }
+    } else if (job.paint) {
+      if (!DecodeToPaint(job.path, img, g_entries[job.id].cut)) std::cout << "[HiresTex] can't read " << job.path << std::endl;
+      else looks::Paint(g_entries[job.id].name, img.levels[0].w, img.levels[0].h, img.levels[0].data.data()), MakeMips(img);
     } else if (IsDds(job.path)) {
       if (!ReadDds(job.path, img)) std::cout << "[HiresTex] can't read " << job.path << " (BC1/BC2/BC3/BC7 DDS only)" << std::endl;
     } else if (job.cache.empty() || !ReadDds(job.cache, img)) {
@@ -712,6 +758,7 @@ void Register(const std::string &name, const std::string &png) {
   auto [it, added] = g_by_name.emplace(Lower(name), (int)g_entries.size());
   if (added) g_entries.push_back({});
   Entry &e = g_entries[it->second];
+  e.name = Lower(name);
   e.path = png;
   e.sync = true, e.pack = -1;
   e.cut = AlphaCut(name);
@@ -839,14 +886,36 @@ int Find(uint32_t w, uint32_t h, uint32_t format, const uint8_t *data, uint32_t 
   }
   if (it == g_by_name.end()) return -1;
   ++g_found;
+  // (a DDS that can't be painted: the game's own texture, painted, shows instead)
+  if (Entry &e = g_entries[it->second]; IsDds(e.path) && !PaintableDds(e) && looks::Wants(e.name)) return -1;
   return g_entries[it->second].state == State::Failed ? -1 : it->second;
 }
 
 GLuint Get(int id) {
   Entry &e = g_entries[id];
   e.last_use = g_clock;
+  // the player's textures (looks.h): loaded again when the colours change (the game's own texture,
+  // painted too, shows meanwhile)
+  const bool paint = Paintable(e);
+  if (e.state == State::Ready && (paint ? e.look != (int64_t)looks::Generation() : e.look >= 0)) {
+    Release(e);
+    e.state = State::Unloaded;
+  }
   if (e.state == State::Ready) return e.tex;
   if (e.state != State::Unloaded) return 0;
+  if (paint) {
+    e.look = looks::Generation();
+    StartThreads();
+    e.state = State::Loading;
+    {
+      std::lock_guard<std::mutex> lk(*g_mu);
+      g_load.push_back({id, e.path, "", true});
+    }
+    ++g_pending;
+    g_cv->notify_one();
+    return 0;
+  }
+  e.look = -1;
   // the cache only holds BC7, which older drivers may lack
   const std::string cache = Supported(kBC7) ? e.cache : "";
   if (e.sync) {
@@ -913,5 +982,7 @@ void Pump() {
 }
 
 bool IsHires(GLuint tex) { return g_hires_tex.count(tex) != 0; }
+
+const std::string &CacheDir() { return g_cache_dir; }
 
 }  // namespace nwii::runtime::hle::hires

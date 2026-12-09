@@ -5,6 +5,7 @@
 #include "runtime/controls.h"
 #include "runtime/user_settings.h"
 #include "runtime/mod_settings.h"
+#include "runtime/looks.h"
 #include <SDL.h>
 #define XXH_INLINE_ALL
 #include <xxhash.h>
@@ -1317,6 +1318,98 @@ struct Screen {
          "after it opens; briefly, 0.4 seconds; off, not shown - the place appears straight away.");
   }
 
+  // the player's hair and eye colours (runtime/looks.h), kept with the save
+  float pick_hsv[2][3] = {};   // the sliders' hue, saturation and brightness (hue kept while grey)
+  float pick_rgb[2][3] = {-1, -1, -1};
+
+  bool ColourSection(int k, const char *title, const char *toggle, bool &on, float *rgb,
+                     const std::vector<std::pair<const char *, uint32_t>> &presets) {
+    Heading(title);
+    bool changed = ImGui::Checkbox(toggle, &on);
+    if (!on) return changed;
+    // the sliders follow a colour set elsewhere (a swatch, a save loaded)
+    if (std::memcmp(pick_rgb[k], rgb, sizeof pick_rgb[k])) {
+      float h, s, v;
+      ImGui::ColorConvertRGBtoHSV(rgb[0], rgb[1], rgb[2], h, s, v);
+      if (s > 0.001f) pick_hsv[k][0] = h;
+      pick_hsv[k][1] = s, pick_hsv[k][2] = v;
+      std::memcpy(pick_rgb[k], rgb, sizeof pick_rgb[k]);
+    }
+    const float sw = ImGui::GetFrameHeight() * 1.3f;
+    for (size_t i = 0; i < presets.size(); ++i) {
+      const uint32_t c = presets[i].second;
+      const ImVec4 col((c >> 16 & 255) / 255.f, (c >> 8 & 255) / 255.f, (c & 255) / 255.f, 1.f);
+      if (i && ImGui::GetContentRegionAvail().x > sw * 1.2f) ImGui::SameLine();
+      ImGui::PushID((int)i);
+      if (ImGui::ColorButton(presets[i].first, col, ImGuiColorEditFlags_NoAlpha, ImVec2(sw, sw))) {
+        rgb[0] = col.x, rgb[1] = col.y, rgb[2] = col.z;
+        changed = true;
+      }
+      ImGui::PopID();
+    }
+    float *hsv = pick_hsv[k];
+    const float w = ImGui::GetContentRegionAvail().x * 0.45f;
+    bool moved = false;
+    ImGui::SetNextItemWidth(w);
+    moved |= ImGui::SliderFloat("Hue", &hsv[0], 0.f, 1.f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+    ImGui::SetNextItemWidth(w);
+    moved |= ImGui::SliderFloat("Saturation", &hsv[1], 0.f, 1.f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+    ImGui::SetNextItemWidth(w);
+    moved |= ImGui::SliderFloat("Brightness", &hsv[2], 0.f, 1.f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+    if (moved) {
+      ImGui::ColorConvertHSVtoRGB(hsv[0], hsv[1], hsv[2], rgb[0], rgb[1], rgb[2]);
+      std::memcpy(pick_rgb[k], rgb, sizeof pick_rgb[k]);
+      changed = true;
+    }
+    ImGui::SameLine();
+    ImGui::ColorButton("##now", ImVec4(rgb[0], rgb[1], rgb[2], 1.f), ImGuiColorEditFlags_NoAlpha | ImGuiColorEditFlags_NoTooltip,
+                       ImVec2(sw * 1.6f, sw));
+    return changed;
+  }
+
+  void CharacterTab() {
+    const int look = looks::CurrentLook();
+    Heading("Your character");
+    if (look < 0) {
+      Hint("Load a save or start a new game first: the colours are kept with each save.");
+      return;
+    }
+    ImGui::Text("Look: %s", looks::LookName(look));
+    std::string msg;
+    const looks::Masks st = looks::MaskState(&msg);
+    if (st == looks::Masks::Making) Hint(msg.c_str());
+    else if (st == looks::Masks::Failed) {
+      ImGui::PushTextWrapPos(0);
+      ImGui::TextColored(ImVec4(0.75f, 0.25f, 0.15f, 1.f), "%s", msg.c_str());
+      ImGui::PopTextWrapPos();
+    }
+    looks::Colors c = looks::Get();
+    bool changed = false;
+    PushID("hair");
+    changed |= ColourSection(0, "Hair", "Change the hair colour", c.hair_on, c.hair,
+                             {{"Black", 0x26252B}, {"Dark brown", 0x4A3021}, {"Brown", 0x7A4E2D}, {"Auburn", 0x8E3B24},
+                              {"Ginger", 0xC2622D}, {"Blonde", 0xEDCC78}, {"Platinum", 0xE8E2CF}, {"Grey", 0x9A9A9E},
+                              {"Pink", 0xE86FA6}, {"Blue", 0x4F7FD8}, {"Green", 0x4FA060}, {"Purple", 0x8A5BC9}});
+    ImGui::PopID();
+    PushID("eyes");
+    changed |= ColourSection(1, "Eyes", "Change the eye colour", c.eyes_on, c.eyes,
+                             {{"Brown", 0x6B3E22}, {"Hazel", 0x8E7436}, {"Amber", 0xC98A2B}, {"Green", 0x3FA05A},
+                              {"Blue", 0x3A7BD5}, {"Grey", 0x8C98A4}, {"Violet", 0x8A5BC9}, {"Red", 0xC23B3B}});
+    ImGui::PopID();
+    if (changed) looks::Set(c);
+    ImGui::Spacing();
+    Hint("The colours are kept with this save the next time you save in the game (your diary).");
+    // hand-edited masks (looks.h): shown once that folder exists
+    std::error_code ec;
+    if (st == looks::Masks::Ready && fs::is_directory(looks::EditsFolder(), ec)) {
+      Heading("Masks");
+      if (ImGui::Button("Reload edited masks")) looks::ReloadMasks();
+      Hint(("Hand-edited masks from " + looks::EditsFolder() + " (red: hair, green: eyes) replace the made ones of the same name.").c_str());
+    }
+  }
+
+  static void PushID(const char *id) { ImGui::PushID(id); }
+
   void GeneralTab() {
     GeneralSection();
     Heading("Game");
@@ -1524,9 +1617,10 @@ struct Screen {
 
     // the tabs (L1 / R1 or Ctrl+Tab on a keyboard switch them)
     static const char *const start_tabs[] = {"Game", "Display", "Interface", "Mods", "Controls"};
-    static const char *const game_tabs[] = {"General", "Display", "Interface", "Mods", "Controls"};
+    static const char *const game_tabs[] = {"General", "Character", "Display", "Interface", "Mods", "Controls"};
     const char *const *tabs = in_game ? game_tabs : start_tabs;
-    const int ntabs = 5;
+    const int ntabs = in_game ? 6 : 5;
+    if (tab >= ntabs) tab = 0;
     if (!ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId) && !capture.on) {
       if (ImGui::IsKeyPressed(ImGuiKey_GamepadL1)) tab = (tab + ntabs - 1) % ntabs;
       if (ImGui::IsKeyPressed(ImGuiKey_GamepadR1)) tab = (tab + 1) % ntabs;
@@ -1551,10 +1645,13 @@ struct Screen {
     ImGui::PopStyleColor();
     // NWII_UISCROLL=<0..1>: the page scrolled that far (tests: NWII_UISHOT pictures of a long page's end)
     if (static const char *scroll = std::getenv("NWII_UISCROLL"); scroll) ImGui::SetScrollY(ImGui::GetScrollMaxY() * std::atof(scroll));
-    if (tab == 0) in_game ? GeneralTab() : GameTab();
-    else if (tab == 1) DisplayTab();
-    else if (tab == 2) InterfaceTab();
-    else if (tab == 3) ModsTab();
+    const std::string page = tabs[tab];
+    if (page == "Game") GameTab();
+    else if (page == "General") GeneralTab();
+    else if (page == "Character") CharacterTab();
+    else if (page == "Display") DisplayTab();
+    else if (page == "Interface") InterfaceTab();
+    else if (page == "Mods") ModsTab();
     else ControlsTab();
     ImGui::EndChild();
 
@@ -1665,7 +1762,7 @@ bool StartScreen(SDL_Window *window) {
   s.mods = ListMods();
   const char *shot = std::getenv("NWII_UISHOT");
   const bool play_after = std::getenv("NWII_UIPLAY") != nullptr;  // (tests: then Play)
-  if (const char *t = std::getenv("NWII_UITAB")) s.tab = std::clamp(std::atoi(t), 0, 4);
+  if (const char *t = std::getenv("NWII_UITAB")) s.tab = std::clamp(std::atoi(t), 0, 5);
   if (const char *x = std::getenv("NWII_UIEXTRACT"); x && !s.wit.empty()) s.extract.Start(s.wit, x);  // (tests)
   int result = 0, frames = 0;
   bool shot_taken = false;
@@ -1776,6 +1873,11 @@ bool OverlayOpen() { return g_open; }
 bool OverlayPaused() { return g_paused; }
 
 void OverlayDraw(SDL_Window *window) {
+  // NWII_MENUOPENAT=<seconds>: the menu opens that long after the game started (tests, with NWII_MENUSHOT)
+  if (static const char *at = std::getenv("NWII_MENUOPENAT"); at && !g_menu) {
+    static const auto t0 = std::chrono::steady_clock::now();
+    if (std::chrono::steady_clock::now() - t0 > std::chrono::duration<double>(std::atof(at))) g_open = true;
+  }
   if (!g_open && !g_menu) return;
   if (!g_menu) {
     IMGUI_CHECKVERSION();
@@ -1829,7 +1931,7 @@ void OverlayDraw(SDL_Window *window) {
   static const char *shot = std::getenv("NWII_MENUSHOT");
   static int frames = 0;
   if (shot && ++frames == 1)
-    if (const char *t = std::getenv("NWII_UITAB")) g_menu->tab = std::clamp(std::atoi(t), 0, 4);
+    if (const char *t = std::getenv("NWII_UITAB")) g_menu->tab = std::clamp(std::atoi(t), 0, 5);
   if (shot && frames == 20) SavePicture(window, shot);
 }
 

@@ -52,6 +52,7 @@ add_library(nwiiruntime STATIC
     src/hle/ap_menumouse.cpp
     src/hle/ap_transitions.cpp
     src/hle/ap_clothes.cpp
+    src/hle/ap_looks.cpp
     src/hle/ax_dsp.cpp
     src/hle/thp_video.cpp
     src/hle/ap_widescreen.cpp
@@ -142,7 +143,7 @@ FetchContent_Declare(bc7enc
     SOURCE_SUBDIR no-build
 )
 FetchContent_MakeAvailable(bc7enc)
-target_sources(nwiiruntime PRIVATE ${bc7enc_SOURCE_DIR}/bc7enc.cpp)
+target_sources(nwiiruntime PRIVATE ${bc7enc_SOURCE_DIR}/bc7enc.cpp ${bc7enc_SOURCE_DIR}/bc7decomp.cpp)  # (bc7decomp: an HD texture painted with the player's colours, looks.h)
 set_source_files_properties(${bc7enc_SOURCE_DIR}/bc7enc.cpp PROPERTIES COMPILE_OPTIONS "-O3")
 target_include_directories(nwiiruntime PRIVATE ${NWII_SPNG_INCLUDE} ${NWII_XXHASH_INCLUDE} ${bc7enc_SOURCE_DIR})
 # bc7e, the same project's ISPC encoder (Apache 2.0): it uses every BC7 mode, including the

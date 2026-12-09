@@ -90,6 +90,14 @@ public:
     // [textures] cache: where compressed copies of PNG textures are kept ("default":
     // ~/.cache/nwii-animal-parade/textures; "" = none)
     std::string texture_cache = "default";
+    // [looks] clean_textures: cleaned copies of the player's textures to find the hair and eyes on (looks.h)
+    std::string looks_clean;
+    // [looks] masks: a folder of masks made elsewhere (a copy of a PC's ~/.cache/nwii-animal-parade/looks:
+    // a Steam Deck has no mod builder); relative to the config's folder
+    std::string looks_masks;
+    // [looks] edits: hand-edited masks used in place of the made ones (default
+    // ~/.local/share/nwii-animal-parade/looks-edits); relative to the config's folder
+    std::string looks_edits;
 
     
     

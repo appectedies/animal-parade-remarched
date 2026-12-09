@@ -97,6 +97,9 @@ void Config::load(const std::string& filepath) {
             tp->for_each([this](const toml::value<std::string>& v) { texture_packs.push_back(*v); });
         if (auto tv = tbl["textures"]["vram_mb"].value<int64_t>()) texture_vram_mb = (int)*tv;
         if (auto tc = tbl["textures"]["cache"].value<std::string>()) texture_cache = *tc;
+        if (auto lc = tbl["looks"]["clean_textures"].value<std::string>()) looks_clean = *lc;
+        if (auto lm = tbl["looks"]["masks"].value<std::string>()) looks_masks = *lm;
+        if (auto le = tbl["looks"]["edits"].value<std::string>()) looks_edits = *le;
         auto gid = tbl["game"]["id"].value<std::string>();
         if (gid) {
             game_id = *gid;

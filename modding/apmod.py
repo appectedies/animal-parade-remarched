@@ -16,6 +16,7 @@
                                                        readable names (the port reads both)
   apmod.py pack-wrap GAME_FILES OUT.txt [--seen FILE]  which textures the game tiles, mirrors or stretches
                                                        (the padding to upscale each with)
+  apmod.py looks-masks GAME_FILES OUT_DIR [--clean DIR]  where the player's hair and eyes are (the port's Character tab)
 
 GAME_FILES is the extracted disc's "files" folder (the one containing param_la/).
 """
@@ -572,6 +573,12 @@ def cmd_pack_wrap(args):
     print(f"wrote {len(rows)} textures to {args.out}")
     for k, v in sorted(count.items(), key=lambda kv: -kv[1]):
         print(f"  {v:5}  {k}")
+
+
+def cmd_looks_masks(args):
+    from apmod import looks
+    n = looks.make(args.game_files, args.out_dir, clean=args.clean)
+    print(f"wrote {n} masks to {args.out_dir}")
 
 
 def cmd_build(args):
@@ -1461,6 +1468,11 @@ def main():
     p = sub.add_parser("pack-rename", help="copy a Dolphin texture pack with its files renamed to readable names")
     p.add_argument("files"); p.add_argument("pack"); p.add_argument("out")
     p.set_defaults(func=cmd_pack_rename)
+    p = sub.add_parser("looks-masks", help="find the player's hair and eyes on their textures (for the native port's Character tab)")
+    p.add_argument("game_files")
+    p.add_argument("out_dir")
+    p.add_argument("--clean", help="a folder of cleaned player textures (PCCnnn_cmp/tex1_*.png) to look at instead")
+    p.set_defaults(func=cmd_looks_masks)
     p = sub.add_parser("pack-wrap", help="list which textures the game tiles, mirrors or stretches")
     p.add_argument("files"); p.add_argument("out")
     p.add_argument("--seen", action="append", default=[],

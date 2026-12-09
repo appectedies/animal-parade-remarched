@@ -1601,7 +1601,7 @@ words and the children's lines themselves haven't been seen in game yet.
 
 ## Player looks
 
-The new-game screen offers four fixed looks (boy A, girl A with long hair, girl B with short hair,
+The new-game screen offers four fixed looks (boy A, girl A, girl B,
 boy B): world variable 35 is the gender, 32 the look (0/1), 34 the outfit (0-26). Each look is 27
 complete models in `cg/3d/chr/model/PCC` (boy A 0-26, girl A 27-53, boy B 121-147, girl B 148-174;
 54 is a baby, 175 a child), each one figure (face, hair, body and clothes meshes) with a 512x512
@@ -1626,6 +1626,25 @@ archives with `"archive_images": {"cg/2d/lyt/x.arc": {"name.tpl": "file.png"}}` 
 in `cg_la/2d/*/*/lyt` is patched too; the image keeps its size and format, `apmod/u8.py`).
 
 Not done yet: skin tone.
+
+**In the native port: the Character tab.** The in-game menu's Character tab sets the player's hair and
+eye colours (swatches, or hue, saturation and brightness sliders), painted live onto every texture
+above, the game's own and HD pack replacements alike (an HD texture gets the mask scaled up, its soft
+edge decided by the HD picture's own texels). The colours belong to the save: the game writes them
+beside the save slot as `s000N.sv.look` when it saves, reads them when it loads the slot, and a new
+game starts without. World variable 35 is 1 for a girl (32: 0 look A, 1 look B).
+
+Where the hair and eyes are comes from masks `apmod.py looks-masks GAME_FILES OUT_DIR` finds on your
+own copy of the game (`apmod/looks.py`, the same rules as above, with numpy and Pillow only): the port
+runs it in the background the first time colours are used (about half a minute) and keeps the result
+in `~/.cache/nwii-animal-parade/looks`. The game's textures are block-compressed, which makes the masks'
+edges lumpy; `[looks] clean_textures` in the config can point at cleaned copies of the player textures
+(`PCCnnn_cmp/tex1_*.png`, as Dolphin dumps them) to find them on instead.
+
+Fixing a mask by hand: copy it from that folder into `~/.local/share/nwii-animal-parade/looks-edits`
+(`[looks] edits` in the config) under the same name and paint it (red: hair, green: iris, 0-255; at the
+texture's size, or at an HD texture's for finer edges). Masks there win and are never made again; the
+Character tab's "Reload edited masks" shows an edit without restarting.
 
 Children: `param/chara/ChDL_Chd.cd6` gives 4 child types x 5 growth stages; each spouse has four
 weights and the child gets the type with the highest one, so a child's look follows the spouse.

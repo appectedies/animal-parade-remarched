@@ -134,6 +134,12 @@ vram_mb = 2048
 # be copied to another machine (e.g. a Steam Deck) with the same pack.
 cache = "default"
 
+[looks]
+# the in-game menu's Character tab (hair and eye colours) finds the hair and eyes on the game's own
+# textures; clean_textures: cleaned copies of the player textures to look at instead
+# (<folder>/PCCnnn_cmp/tex1_*.png, as Dolphin dumps them)
+# clean_textures = "~/textures/cleaned/chr/model/PCC"
+
 [hle]
 # the guest OS idle loop's back-edge: the time spent there tells the automatic smoothing how much
 # of each frame is spare

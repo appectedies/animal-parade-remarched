@@ -7,6 +7,7 @@
 #include <cstdlib>
 #include "runtime/texture_cache_gl.h"
 #include "runtime/hires_textures.h"
+#include "runtime/looks.h"
 #include "runtime/cpu_context.h"
 namespace nwii::runtime { extern MMU* g_mmu; }
 void nwii_forget_tex_mode(GLuint tex);  // gx/renderer_gl.cpp
@@ -63,6 +64,48 @@ void TextureCache::clear() {
 void TextureCache::begin_batch() {
     ++batch_gen;
     hires::Pump();
+    looks::CurrentLook();  // (notices a save loaded with another look)
+}
+
+namespace {
+// the sizes of the textures that show the player (looks.h): only these are looked up by name
+bool LookSize(uint32_t w, uint32_t h) {
+    return (w == 512 && h == 512) || (w == 256 && h == 256) || (w == 48 && h == 48) || (w == 256 && h == 96) ||
+           (w == 288 && h == 88);
+}
+}  // namespace
+
+// a texture that shows the player, painted again for the current colours (in the same GL texture:
+// another stage of the draw being set up may hold it)
+void TextureCache::refresh_look(CPUContext& ctx, const gx::TexStage& stage, Entry& e) {
+    if (e.look == -2 && looks::IsLook("") < 0) return;  // (still unknown)
+    const int64_t gen = looks::Generation();
+    const std::string name = dolphin_name(ctx, stage);
+    if (e.look == -2 && looks::IsLook(name) != 1) {
+        e.look = -1;
+        return;
+    }
+    e.look = gen;
+    const uint32_t size = texture_data_size(stage.width, stage.height, stage.format);
+    s_win_ptr = gx::FindTextureSnap(stage.base_addr, size);
+    s_win_addr = stage.base_addr;
+    s_win_len = s_win_ptr ? size : 0;
+    Image img = decode_texture(ctx, stage);
+    s_win_len = 0;
+    looks::Paint(name, (int)stage.width, (int)stage.height, (uint8_t*)img.data);
+    glBindTexture(GL_TEXTURE_2D, e.tex);
+    ++nwii_tex_objects_gen;
+    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, stage.width, stage.height, GL_RGBA, GL_UNSIGNED_BYTE, img.data);
+    UnloadImage(img);
+    if (e.hd >= 0 || hires::Any()) {  // (whether the HD replacement is used can change: hires::Find)
+        const uint8_t* data = gx::FindTextureSnap(stage.base_addr, size);
+        if (!data) data = ctx.mmu.get_ptr(stage.base_addr);
+        uint32_t entries = stage.format == 8 ? 16 : stage.format == 9 ? 256 : stage.format == 10 ? 16384 : 0;
+        const uint32_t tl_off = stage.tlut_offset;
+        if (entries && tl_off + entries * 2 > sizeof(gx::g_state.tlutMem))
+            entries = tl_off < sizeof(gx::g_state.tlutMem) ? ((uint32_t)sizeof(gx::g_state.tlutMem) - tl_off) / 2 : 0;
+        e.hd = hires::Find(stage.width, stage.height, stage.format, data, size, gx::g_state.tlutMem + tl_off, entries);
+    }
 }
 
 uint32_t TextureCache::ram_signature(uint32_t addr, uint32_t bytes) {
@@ -202,6 +245,7 @@ GLuint TextureCache::get_texture(CPUContext& ctx, const gx::TexStage& stage) {
                       stage.format, stage.tlut_offset, stage.tlut_format, hash};
     auto it = cache.find(key);
     if (it != cache.end()) {
+        if (it->second.look != -1 && it->second.look != (int64_t)looks::Generation()) refresh_look(ctx, stage, it->second);
         last_use[it->second.tex] = ++use_clock;
         if (it->second.hd >= 0)
             if (GLuint hd = hires::Get(it->second.hd)) return hd;
@@ -219,6 +263,15 @@ GLuint TextureCache::get_texture(CPUContext& ctx, const gx::TexStage& stage) {
     s_win_len = s_win_ptr ? size : 0;
     Image img = decode_texture(ctx, stage);
     s_win_len = 0;
+    // the player's textures: painted with the chosen colours (looks.h)
+    int64_t look = -1;
+    if (LookSize(stage.width, stage.height)) {
+        const int64_t gen = looks::Generation();
+        const std::string name = dolphin_name(ctx, stage);
+        const int known = looks::IsLook(name);
+        if (known < 0) look = -2;
+        else if (known) look = gen, looks::Paint(name, (int)stage.width, (int)stage.height, (uint8_t*)img.data);
+    }
     // NWII_TEXDUMP=<hex addr>: save that texture (decoded RGBA) as a PAM next to the run
     if (const char* td = std::getenv("NWII_TEXDUMP")) {
         // comma-separated list allowed; each address is dumped once
@@ -260,7 +313,7 @@ GLuint TextureCache::get_texture(CPUContext& ctx, const gx::TexStage& stage) {
         if (palette_entries && !entries) data = nullptr;
         hd = hires::Find(stage.width, stage.height, stage.format, data, size, gx::g_state.tlutMem + tl_off, entries);
     }
-    cache[key] = {tex, hd};
+    cache[key] = {tex, hd, look};
     last_use[tex] = ++use_clock;
     if (hd >= 0)
         if (GLuint t = hires::Get(hd)) return t;

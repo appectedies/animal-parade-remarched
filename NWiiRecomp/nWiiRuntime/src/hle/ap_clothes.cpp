@@ -12,6 +12,7 @@
 // The .sv files stay exactly as the game writes them (Dolphin reads them; it just doesn't know
 // these clothes).
 #include "runtime/cpu_context.h"
+#include "runtime/looks.h"
 #include <cstdint>
 #include <cstdio>
 #include <algorithm>
@@ -89,13 +90,17 @@ extern "C" void AP_ClothesSetOwned(CPUContext& ctx) {
   }
 }
 
-// 0x8010FF10 (the save memory cleared), pre-hook
-extern "C" void AP_ClothesForget(CPUContext&) { g_extra.clear(); }
+// 0x8010FF10 (the save memory cleared), pre-hook; the player's colours too (looks.h)
+extern "C" void AP_ClothesForget(CPUContext&) {
+  g_extra.clear();
+  looks::NewGame();
+}
 
 // 0x801E7368 (slot r3 written), pre-hook
 extern "C" void AP_ClothesSave(CPUContext& ctx) {
   const int slot = (int)ctx.gpr[3];
   if (slot < 0 || slot > 2) return;
+  looks::SaveSlot(slot);  // (the player's colours: s000N.sv.look)
   namespace fs = std::filesystem;
   const fs::path file = Companion(slot);
   std::error_code ec;
@@ -123,6 +128,7 @@ extern "C" void AP_ClothesSave(CPUContext& ctx) {
 extern "C" void AP_ClothesLoad(CPUContext& ctx) {
   const int slot = (int)ctx.gpr[3];
   g_extra.clear();
+  looks::LoadSlot(slot);  // (the player's colours: s000N.sv.look)
   if (slot < 0 || slot > 2) return;
   std::ifstream in(Companion(slot));
   std::string line;

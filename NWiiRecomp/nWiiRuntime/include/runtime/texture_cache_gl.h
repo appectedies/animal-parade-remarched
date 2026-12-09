@@ -107,7 +107,10 @@ private:
     std::unordered_map<uint64_t, TexelHash> texel_hash_memo;
 
     // tex: the decoded game texture; hd: its replacement (hires_textures.h), or -1
-    struct Entry { GLuint tex; int hd; };
+    // look: -1 not the player's, -2 a size the player's textures have but not known yet (the game's
+    // texture list is still read), else the looks.h generation it was painted for (painted again when that changes)
+    struct Entry { GLuint tex; int hd; int64_t look = -1; };
+    void refresh_look(CPUContext& ctx, const gx::TexStage& stage, Entry& e);
     std::unordered_map<TextureKey, Entry, TextureKeyHash> cache;
     struct EfbTexture { GLuint tex; uint32_t bytes; uint32_t sig; uint64_t checked_gen = 0; };
     std::unordered_map<uint32_t, EfbTexture> efb_textures;
