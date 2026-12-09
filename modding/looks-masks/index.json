@@ -16,12 +16,12 @@
   "cg/3d/chr/model/PCC/PCC000/T_Mouth": {
    "boy_a": {
     "mask": "cg_3d_chr_model_PCC_PCC000_T_Mouth-boy_a.png",
-    "hair_v": 0.5,
-    "eye_s": 0.4697,
+    "hair_v": 0.3608,
+    "eye_s": 0.4478,
     "skin": [
-     0.9098,
-     0.8,
-     0.6039
+     0.851,
+     0.6667,
+     0.4667
     ]
    }
   },
@@ -40,12 +40,12 @@
   "cg/3d/chr/model/PCC/PCC001/T_Mouth": {
    "boy_a": {
     "mask": "cg_3d_chr_model_PCC_PCC001_T_Mouth-boy_a.png",
-    "hair_v": 0.5,
-    "eye_s": 0.45,
+    "hair_v": 0.3608,
+    "eye_s": 0.4472,
     "skin": [
-     0.9059,
      0.8,
-     0.6118
+     0.6392,
+     0.4235
     ]
    }
   },
@@ -64,12 +64,12 @@
   "cg/3d/chr/model/PCC/PCC002/T_Mouth": {
    "boy_a": {
     "mask": "cg_3d_chr_model_PCC_PCC002_T_Mouth-boy_a.png",
-    "hair_v": 0.5,
-    "eye_s": 0.45,
+    "hair_v": 0.3608,
+    "eye_s": 0.4478,
     "skin": [
-     0.9059,
-     0.8,
-     0.6118
+     0.8549,
+     0.6667,
+     0.4667
     ]
    }
   },
@@ -88,12 +88,12 @@
   "cg/3d/chr/model/PCC/PCC003/T_Mouth": {
    "boy_a": {
     "mask": "cg_3d_chr_model_PCC_PCC003_T_Mouth-boy_a.png",
-    "hair_v": 0.5,
-    "eye_s": 0.45,
+    "hair_v": 0.3608,
+    "eye_s": 0.4478,
     "skin": [
-     0.9059,
-     0.8,
-     0.6118
+     0.8667,
+     0.6863,
+     0.4863
     ]
    }
   },
@@ -112,12 +112,12 @@
   "cg/3d/chr/model/PCC/PCC004/T_Mouth": {
    "boy_a": {
     "mask": "cg_3d_chr_model_PCC_PCC004_T_Mouth-boy_a.png",
-    "hair_v": 0.5,
-    "eye_s": 0.45,
+    "hair_v": 0.3608,
+    "eye_s": 0.4478,
     "skin": [
-     0.9059,
-     0.8,
-     0.6118
+     0.8824,
+     0.7098,
+     0.5098
     ]
    }
   },
@@ -136,12 +136,12 @@
   "cg/3d/chr/model/PCC/PCC005/T_Mouth": {
    "boy_a": {
     "mask": "cg_3d_chr_model_PCC_PCC005_T_Mouth-boy_a.png",
-    "hair_v": 0.5,
-    "eye_s": 0.45,
+    "hair_v": 0.3608,
+    "eye_s": 0.4471,
     "skin": [
-     0.9059,
-     0.8,
-     0.6118
+     0.8706,
+     0.698,
+     0.502
     ]
    }
   },
@@ -160,12 +160,12 @@
   "cg/3d/chr/model/PCC/PCC006/T_Mouth": {
    "boy_a": {
     "mask": "cg_3d_chr_model_PCC_PCC006_T_Mouth-boy_a.png",
-    "hair_v": 0.5,
-    "eye_s": 0.45,
+    "hair_v": 0.3608,
+    "eye_s": 0.4478,
     "skin": [
-     0.9059,
-     0.8,
-     0.6118
+     0.8667,
+     0.698,
+     0.498
     ]
    }
   },
@@ -184,12 +184,12 @@
   "cg/3d/chr/model/PCC/PCC007/T_Mouth": {
    "boy_a": {
     "mask": "cg_3d_chr_model_PCC_PCC007_T_Mouth-boy_a.png",
-    "hair_v": 0.5,
-    "eye_s": 0.45,
+    "hair_v": 0.3608,
+    "eye_s": 0.4478,
     "skin": [
-     0.9059,
-     0.8,
-     0.6118
+     0.8824,
+     0.7137,
+     0.5137
     ]
    }
   },
@@ -208,12 +208,12 @@
   "cg/3d/chr/model/PCC/PCC008/T_Mouth": {
    "boy_a": {
     "mask": "cg_3d_chr_model_PCC_PCC008_T_Mouth-boy_a.png",
-    "hair_v": 0.5,
-    "eye_s": 0.45,
+    "hair_v": 0.3608,
+    "eye_s": 0.4478,
     "skin": [
-     0.9059,
-     0.8,
-     0.6118
+     0.8667,
+     0.6941,
+     0.4941
     ]
    }
   },
@@ -232,12 +232,12 @@
   "cg/3d/chr/model/PCC/PCC009/T_Mouth": {
    "boy_a": {
     "mask": "cg_3d_chr_model_PCC_PCC009_T_Mouth-boy_a.png",
-    "hair_v": 0.5,
-    "eye_s": 0.45,
+    "hair_v": 0.3608,
+    "eye_s": 0.4478,
     "skin": [
-     0.9059,
-     0.8,
-     0.6118
+     0.8588,
+     0.6745,
+     0.4745
     ]
    }
   },
@@ -256,12 +256,12 @@
   "cg/3d/chr/model/PCC/PCC010/T_Mouth": {
    "boy_a": {
     "mask": "cg_3d_chr_model_PCC_PCC010_T_Mouth-boy_a.png",
-    "hair_v": 0.5,
-    "eye_s": 0.45,
+    "hair_v": 0.3608,
+    "eye_s": 0.4478,
     "skin": [
-     0.9059,
-     0.8,
-     0.6118
+     0.8824,
+     0.7137,
+     0.5137
     ]
    }
   },
@@ -280,12 +280,12 @@
   "cg/3d/chr/model/PCC/PCC011/T_Mouth": {
    "boy_a": {
     "mask": "cg_3d_chr_model_PCC_PCC011_T_Mouth-boy_a.png",
-    "hair_v": 0.5,
-    "eye_s": 0.45,
+    "hair_v": 0.3608,
+    "eye_s": 0.4478,
     "skin": [
-     0.9059,
-     0.8,
-     0.6118
+     0.851,
+     0.6667,
+     0.4667
     ]
    }
   },
@@ -304,12 +304,12 @@
   "cg/3d/chr/model/PCC/PCC012/T_Mouth": {
    "boy_a": {
     "mask": "cg_3d_chr_model_PCC_PCC012_T_Mouth-boy_a.png",
-    "hair_v": 0.5,
-    "eye_s": 0.45,
+    "hair_v": 0.3608,
+    "eye_s": 0.4478,
     "skin": [
-     0.9059,
-     0.8,
-     0.6118
+     0.8824,
+     0.7137,
+     0.5137
     ]
    }
   },
@@ -328,12 +328,12 @@
   "cg/3d/chr/model/PCC/PCC013/T_Mouth": {
    "boy_a": {
     "mask": "cg_3d_chr_model_PCC_PCC013_T_Mouth-boy_a.png",
-    "hair_v": 0.5,
-    "eye_s": 0.45,
+    "hair_v": 0.3608,
+    "eye_s": 0.4478,
     "skin": [
-     0.9059,
-     0.8,
-     0.6118
+     0.7922,
+     0.6118,
+     0.4275
     ]
    }
   },
@@ -352,12 +352,12 @@
   "cg/3d/chr/model/PCC/PCC014/T_Mouth": {
    "boy_a": {
     "mask": "cg_3d_chr_model_PCC_PCC014_T_Mouth-boy_a.png",
-    "hair_v": 0.5,
-    "eye_s": 0.45,
+    "hair_v": 0.3608,
+    "eye_s": 0.4478,
     "skin": [
-     0.9059,
-     0.8,
-     0.6118
+     0.7922,
+     0.6118,
+     0.4275
     ]
    }
   },
@@ -376,12 +376,12 @@
   "cg/3d/chr/model/PCC/PCC015/T_Mouth": {
    "boy_a": {
     "mask": "cg_3d_chr_model_PCC_PCC015_T_Mouth-boy_a.png",
-    "hair_v": 0.5,
-    "eye_s": 0.45,
+    "hair_v": 0.3608,
+    "eye_s": 0.4478,
     "skin": [
-     0.9059,
-     0.8,
-     0.6118
+     0.7922,
+     0.6118,
+     0.4275
     ]
    }
   },
@@ -400,12 +400,12 @@
   "cg/3d/chr/model/PCC/PCC016/T_Mouth": {
    "boy_a": {
     "mask": "cg_3d_chr_model_PCC_PCC016_T_Mouth-boy_a.png",
-    "hair_v": 0.5,
-    "eye_s": 0.45,
+    "hair_v": 0.3608,
+    "eye_s": 0.4478,
     "skin": [
-     0.9059,
-     0.8,
-     0.6118
+     0.8431,
+     0.6706,
+     0.4745
     ]
    }
   },
@@ -424,12 +424,12 @@
   "cg/3d/chr/model/PCC/PCC017/T_Mouth": {
    "boy_a": {
     "mask": "cg_3d_chr_model_PCC_PCC017_T_Mouth-boy_a.png",
-    "hair_v": 0.5,
-    "eye_s": 0.45,
+    "hair_v": 0.3608,
+    "eye_s": 0.4478,
     "skin": [
-     0.9059,
-     0.8,
-     0.6118
+     0.7294,
+     0.5843,
+     0.4157
     ]
    }
   },
@@ -448,12 +448,12 @@
   "cg/3d/chr/model/PCC/PCC018/T_Mouth": {
    "boy_a": {
     "mask": "cg_3d_chr_model_PCC_PCC018_T_Mouth-boy_a.png",
-    "hair_v": 0.5,
-    "eye_s": 0.45,
+    "hair_v": 0.3608,
+    "eye_s": 0.4478,
     "skin": [
-     0.9059,
-     0.8,
-     0.6118
+     0.8471,
+     0.6706,
+     0.4745
     ]
    }
   },
@@ -472,12 +472,12 @@
   "cg/3d/chr/model/PCC/PCC019/T_Mouth": {
    "boy_a": {
     "mask": "cg_3d_chr_model_PCC_PCC019_T_Mouth-boy_a.png",
-    "hair_v": 0.5,
-    "eye_s": 0.45,
+    "hair_v": 0.3608,
+    "eye_s": 0.4478,
     "skin": [
-     0.9059,
-     0.8,
-     0.6118
+     0.851,
+     0.6784,
+     0.4824
     ]
    }
   },
@@ -496,12 +496,12 @@
   "cg/3d/chr/model/PCC/PCC020/T_Mouth": {
    "boy_a": {
     "mask": "cg_3d_chr_model_PCC_PCC020_T_Mouth-boy_a.png",
-    "hair_v": 0.5,
-    "eye_s": 0.45,
+    "hair_v": 0.3608,
+    "eye_s": 0.4478,
     "skin": [
-     0.9059,
-     0.8,
-     0.6118
+     0.7922,
+     0.6118,
+     0.4275
     ]
    }
   },
@@ -520,12 +520,12 @@
   "cg/3d/chr/model/PCC/PCC021/T_Mouth": {
    "boy_a": {
     "mask": "cg_3d_chr_model_PCC_PCC021_T_Mouth-boy_a.png",
-    "hair_v": 0.5,
-    "eye_s": 0.45,
+    "hair_v": 0.3608,
+    "eye_s": 0.4478,
     "skin": [
-     0.9059,
-     0.8,
-     0.6118
+     0.851,
+     0.6784,
+     0.4824
     ]
    }
   },
@@ -544,12 +544,12 @@
   "cg/3d/chr/model/PCC/PCC022/T_Mouth": {
    "boy_a": {
     "mask": "cg_3d_chr_model_PCC_PCC022_T_Mouth-boy_a.png",
-    "hair_v": 0.5,
-    "eye_s": 0.45,
+    "hair_v": 0.3608,
+    "eye_s": 0.4478,
     "skin": [
-     0.9059,
-     0.8,
-     0.6118
+     0.8039,
+     0.6196,
+     0.4275
     ]
    }
   },
@@ -568,12 +568,12 @@
   "cg/3d/chr/model/PCC/PCC023/T_Mouth": {
    "boy_a": {
     "mask": "cg_3d_chr_model_PCC_PCC023_T_Mouth-boy_a.png",
-    "hair_v": 0.5,
-    "eye_s": 0.45,
+    "hair_v": 0.3608,
+    "eye_s": 0.4478,
     "skin": [
-     0.9059,
-     0.8,
-     0.6118
+     0.8471,
+     0.6745,
+     0.4784
     ]
    }
   },
@@ -592,12 +592,12 @@
   "cg/3d/chr/model/PCC/PCC024/T_Mouth": {
    "boy_a": {
     "mask": "cg_3d_chr_model_PCC_PCC024_T_Mouth-boy_a.png",
-    "hair_v": 0.5,
-    "eye_s": 0.45,
+    "hair_v": 0.3608,
+    "eye_s": 0.4478,
     "skin": [
-     0.9059,
-     0.8,
-     0.6118
+     0.851,
+     0.6784,
+     0.4824
     ]
    }
   },
@@ -616,12 +616,12 @@
   "cg/3d/chr/model/PCC/PCC025/T_Mouth": {
    "boy_a": {
     "mask": "cg_3d_chr_model_PCC_PCC025_T_Mouth-boy_a.png",
-    "hair_v": 0.5,
-    "eye_s": 0.45,
+    "hair_v": 0.3608,
+    "eye_s": 0.4478,
     "skin": [
-     0.9059,
-     0.8,
-     0.6118
+     0.7922,
+     0.6118,
+     0.4275
     ]
    }
   },
@@ -640,12 +640,12 @@
   "cg/3d/chr/model/PCC/PCC026/T_Mouth": {
    "boy_a": {
     "mask": "cg_3d_chr_model_PCC_PCC026_T_Mouth-boy_a.png",
-    "hair_v": 0.5,
-    "eye_s": 0.45,
+    "hair_v": 0.3608,
+    "eye_s": 0.4478,
     "skin": [
-     0.9059,
-     0.8,
-     0.6118
+     0.851,
+     0.6588,
+     0.4549
     ]
    }
   },
@@ -730,12 +730,12 @@
   "cg/3d/chr/model/PCC/PCC027/T_BrowL": {
    "girl_a": {
     "mask": "cg_3d_chr_model_PCC_PCC027_T_BrowL-girl_a.png",
-    "hair_v": 0.5,
-    "eye_s": 0.3919,
+    "hair_v": 0.4863,
+    "eye_s": 0.3871,
     "skin": [
-     0.9686,
-     0.7961,
-     0.6275
+     0.8745,
+     0.6588,
+     0.4824
     ]
    }
   },
@@ -754,12 +754,12 @@
   "cg/3d/chr/model/PCC/PCC028/T_BrowL": {
    "girl_a": {
     "mask": "cg_3d_chr_model_PCC_PCC028_T_BrowL-girl_a.png",
-    "hair_v": 0.5,
-    "eye_s": 0.4016,
+    "hair_v": 0.4863,
+    "eye_s": 0.3871,
     "skin": [
-     0.9686,
-     0.7961,
-     0.6314
+     0.8745,
+     0.6588,
+     0.4824
     ]
    }
   },
@@ -778,12 +778,12 @@
   "cg/3d/chr/model/PCC/PCC029/T_BrowL": {
    "girl_a": {
     "mask": "cg_3d_chr_model_PCC_PCC029_T_BrowL-girl_a.png",
-    "hair_v": 0.5,
-    "eye_s": 0.4016,
+    "hair_v": 0.4863,
+    "eye_s": 0.3871,
     "skin": [
-     0.9686,
-     0.7961,
-     0.6314
+     0.8784,
+     0.6588,
+     0.4784
     ]
    }
   },
@@ -802,12 +802,12 @@
   "cg/3d/chr/model/PCC/PCC030/T_BrowL": {
    "girl_a": {
     "mask": "cg_3d_chr_model_PCC_PCC030_T_BrowL-girl_a.png",
-    "hair_v": 0.5,
-    "eye_s": 0.4016,
+    "hair_v": 0.4863,
+    "eye_s": 0.3871,
     "skin": [
-     0.9686,
-     0.7961,
-     0.6314
+     0.8784,
+     0.6667,
+     0.502
     ]
    }
   },
@@ -826,12 +826,12 @@
   "cg/3d/chr/model/PCC/PCC031/T_BrowL": {
    "girl_a": {
     "mask": "cg_3d_chr_model_PCC_PCC031_T_BrowL-girl_a.png",
-    "hair_v": 0.5,
-    "eye_s": 0.4016,
+    "hair_v": 0.4863,
+    "eye_s": 0.3871,
     "skin": [
-     0.9686,
-     0.7961,
-     0.6314
+     0.8745,
+     0.6588,
+     0.4824
     ]
    }
   },
@@ -850,12 +850,12 @@
   "cg/3d/chr/model/PCC/PCC032/T_BrowL": {
    "girl_a": {
     "mask": "cg_3d_chr_model_PCC_PCC032_T_BrowL-girl_a.png",
-    "hair_v": 0.5,
-    "eye_s": 0.4016,
+    "hair_v": 0.4863,
+    "eye_s": 0.3871,
     "skin": [
-     0.9686,
-     0.7961,
-     0.6314
+     0.8824,
+     0.6627,
+     0.4863
     ]
    }
   },
@@ -874,12 +874,12 @@
   "cg/3d/chr/model/PCC/PCC033/T_BrowL": {
    "girl_a": {
     "mask": "cg_3d_chr_model_PCC_PCC033_T_BrowL-girl_a.png",
-    "hair_v": 0.5,
-    "eye_s": 0.4016,
+    "hair_v": 0.4863,
+    "eye_s": 0.3871,
     "skin": [
-     0.9686,
-     0.7961,
-     0.6314
+     0.8745,
+     0.6588,
+     0.4863
     ]
    }
   },
@@ -898,12 +898,12 @@
   "cg/3d/chr/model/PCC/PCC034/T_BrowL": {
    "girl_a": {
     "mask": "cg_3d_chr_model_PCC_PCC034_T_BrowL-girl_a.png",
-    "hair_v": 0.5,
-    "eye_s": 0.4016,
+    "hair_v": 0.4863,
+    "eye_s": 0.3871,
     "skin": [
-     0.9686,
-     0.7961,
-     0.6314
+     0.8745,
+     0.6549,
+     0.4784
     ]
    }
   },
@@ -922,12 +922,12 @@
   "cg/3d/chr/model/PCC/PCC035/T_BrowL": {
    "girl_a": {
     "mask": "cg_3d_chr_model_PCC_PCC035_T_BrowL-girl_a.png",
-    "hair_v": 0.5,
-    "eye_s": 0.4016,
+    "hair_v": 0.4863,
+    "eye_s": 0.3871,
     "skin": [
-     0.9686,
-     0.7961,
-     0.6314
+     0.8824,
+     0.6745,
+     0.5059
     ]
    }
   },
@@ -946,12 +946,12 @@
   "cg/3d/chr/model/PCC/PCC036/T_BrowL": {
    "girl_a": {
     "mask": "cg_3d_chr_model_PCC_PCC036_T_BrowL-girl_a.png",
-    "hair_v": 0.5,
-    "eye_s": 0.4016,
+    "hair_v": 0.4863,
+    "eye_s": 0.3871,
     "skin": [
-     0.9686,
-     0.7961,
-     0.6314
+     0.8706,
+     0.6549,
+     0.4824
     ]
    }
   },
@@ -970,12 +970,12 @@
   "cg/3d/chr/model/PCC/PCC037/T_BrowL": {
    "girl_a": {
     "mask": "cg_3d_chr_model_PCC_PCC037_T_BrowL-girl_a.png",
-    "hair_v": 0.5,
-    "eye_s": 0.4016,
+    "hair_v": 0.4863,
+    "eye_s": 0.3871,
     "skin": [
-     0.9686,
-     0.7961,
-     0.6314
+     0.8706,
+     0.6667,
+     0.502
     ]
    }
   },
@@ -994,12 +994,12 @@
   "cg/3d/chr/model/PCC/PCC038/T_BrowL": {
    "girl_a": {
     "mask": "cg_3d_chr_model_PCC_PCC038_T_BrowL-girl_a.png",
-    "hair_v": 0.5,
-    "eye_s": 0.4016,
+    "hair_v": 0.4863,
+    "eye_s": 0.3871,
     "skin": [
-     0.9686,
-     0.7961,
-     0.6314
+     0.8745,
+     0.6588,
+     0.4863
     ]
    }
   },
@@ -1018,12 +1018,12 @@
   "cg/3d/chr/model/PCC/PCC039/T_BrowL": {
    "girl_a": {
     "mask": "cg_3d_chr_model_PCC_PCC039_T_BrowL-girl_a.png",
-    "hair_v": 0.5,
-    "eye_s": 0.4016,
+    "hair_v": 0.4863,
+    "eye_s": 0.3871,
     "skin": [
-     0.9686,
-     0.7961,
-     0.6314
+     0.8745,
+     0.6627,
+     0.498
     ]
    }
   },
@@ -1042,12 +1042,12 @@
   "cg/3d/chr/model/PCC/PCC040/T_BrowL": {
    "girl_a": {
     "mask": "cg_3d_chr_model_PCC_PCC040_T_BrowL-girl_a.png",
-    "hair_v": 0.5,
-    "eye_s": 0.4016,
+    "hair_v": 0.4863,
+    "eye_s": 0.3871,
     "skin": [
-     0.9686,
-     0.7961,
-     0.6314
+     0.7412,
+     0.5137,
+     0.3961
     ]
    }
   },
@@ -1066,12 +1066,12 @@
   "cg/3d/chr/model/PCC/PCC041/T_BrowL": {
    "girl_a": {
     "mask": "cg_3d_chr_model_PCC_PCC041_T_BrowL-girl_a.png",
-    "hair_v": 0.5,
-    "eye_s": 0.4016,
+    "hair_v": 0.4863,
+    "eye_s": 0.3871,
     "skin": [
-     0.9686,
-     0.7961,
-     0.6314
+     0.7608,
+     0.5922,
+     0.3804
     ]
    }
   },
@@ -1090,12 +1090,12 @@
   "cg/3d/chr/model/PCC/PCC042/T_BrowL": {
    "girl_a": {
     "mask": "cg_3d_chr_model_PCC_PCC042_T_BrowL-girl_a.png",
-    "hair_v": 0.5,
-    "eye_s": 0.4016,
+    "hair_v": 0.4863,
+    "eye_s": 0.3871,
     "skin": [
-     0.9686,
-     0.7961,
-     0.6314
+     0.8706,
+     0.651,
+     0.4667
     ]
    }
   },
@@ -1114,12 +1114,12 @@
   "cg/3d/chr/model/PCC/PCC043/T_BrowL": {
    "girl_a": {
     "mask": "cg_3d_chr_model_PCC_PCC043_T_BrowL-girl_a.png",
-    "hair_v": 0.5,
-    "eye_s": 0.4016,
+    "hair_v": 0.4863,
+    "eye_s": 0.3871,
     "skin": [
-     0.9686,
-     0.7961,
-     0.6314
+     0.8745,
+     0.651,
+     0.4667
     ]
    }
   },
@@ -1138,12 +1138,12 @@
   "cg/3d/chr/model/PCC/PCC044/T_BrowL": {
    "girl_a": {
     "mask": "cg_3d_chr_model_PCC_PCC044_T_BrowL-girl_a.png",
-    "hair_v": 0.5,
-    "eye_s": 0.4016,
+    "hair_v": 0.4863,
+    "eye_s": 0.3871,
     "skin": [
-     0.9686,
-     0.7961,
-     0.6314
+     0.8706,
+     0.651,
+     0.4667
     ]
    }
   },
@@ -1162,12 +1162,12 @@
   "cg/3d/chr/model/PCC/PCC045/T_BrowL": {
    "girl_a": {
     "mask": "cg_3d_chr_model_PCC_PCC045_T_BrowL-girl_a.png",
-    "hair_v": 0.5,
-    "eye_s": 0.4016,
+    "hair_v": 0.4863,
+    "eye_s": 0.3871,
     "skin": [
-     0.9686,
-     0.7961,
-     0.6314
+     0.8706,
+     0.6431,
+     0.4706
     ]
    }
   },
@@ -1186,12 +1186,12 @@
   "cg/3d/chr/model/PCC/PCC046/T_BrowL": {
    "girl_a": {
     "mask": "cg_3d_chr_model_PCC_PCC046_T_BrowL-girl_a.png",
-    "hair_v": 0.5,
-    "eye_s": 0.4016,
+    "hair_v": 0.4863,
+    "eye_s": 0.3871,
     "skin": [
-     0.9686,
-     0.7961,
-     0.6314
+     0.8745,
+     0.6549,
+     0.4863
     ]
    }
   },
@@ -1210,12 +1210,12 @@
   "cg/3d/chr/model/PCC/PCC047/T_BrowL": {
    "girl_a": {
     "mask": "cg_3d_chr_model_PCC_PCC047_T_BrowL-girl_a.png",
-    "hair_v": 0.5,
-    "eye_s": 0.4016,
+    "hair_v": 0.4863,
+    "eye_s": 0.3871,
     "skin": [
-     0.9686,
-     0.7961,
-     0.6314
+     0.8706,
+     0.6471,
+     0.4667
     ]
    }
   },
@@ -1234,12 +1234,12 @@
   "cg/3d/chr/model/PCC/PCC048/T_BrowL": {
    "girl_a": {
     "mask": "cg_3d_chr_model_PCC_PCC048_T_BrowL-girl_a.png",
-    "hair_v": 0.5,
-    "eye_s": 0.4016,
+    "hair_v": 0.4863,
+    "eye_s": 0.3871,
     "skin": [
-     0.9686,
-     0.7961,
-     0.6314
+     0.8784,
+     0.6588,
+     0.4902
     ]
    }
   },
@@ -1258,12 +1258,12 @@
   "cg/3d/chr/model/PCC/PCC049/T_BrowL": {
    "girl_a": {
     "mask": "cg_3d_chr_model_PCC_PCC049_T_BrowL-girl_a.png",
-    "hair_v": 0.5,
-    "eye_s": 0.4016,
+    "hair_v": 0.4863,
+    "eye_s": 0.3871,
     "skin": [
-     0.9686,
-     0.7961,
-     0.6314
+     0.8745,
+     0.6588,
+     0.4902
     ]
    }
   },
@@ -1282,12 +1282,12 @@
   "cg/3d/chr/model/PCC/PCC050/T_BrowL": {
    "girl_a": {
     "mask": "cg_3d_chr_model_PCC_PCC050_T_BrowL-girl_a.png",
-    "hair_v": 0.5,
-    "eye_s": 0.4016,
+    "hair_v": 0.4863,
+    "eye_s": 0.3871,
     "skin": [
-     0.9686,
-     0.7961,
-     0.6314
+     0.8745,
+     0.6588,
+     0.4902
     ]
    }
   },
@@ -1306,12 +1306,12 @@
   "cg/3d/chr/model/PCC/PCC051/T_BrowL": {
    "girl_a": {
     "mask": "cg_3d_chr_model_PCC_PCC051_T_BrowL-girl_a.png",
-    "hair_v": 0.5,
-    "eye_s": 0.4016,
+    "hair_v": 0.4863,
+    "eye_s": 0.3871,
     "skin": [
-     0.9686,
-     0.7961,
-     0.6314
+     0.8745,
+     0.6588,
+     0.4863
     ]
    }
   },
@@ -1330,12 +1330,12 @@
   "cg/3d/chr/model/PCC/PCC052/T_BrowL": {
    "girl_a": {
     "mask": "cg_3d_chr_model_PCC_PCC052_T_BrowL-girl_a.png",
-    "hair_v": 0.5,
-    "eye_s": 0.4016,
+    "hair_v": 0.4863,
+    "eye_s": 0.3871,
     "skin": [
-     0.9686,
-     0.7961,
-     0.6314
+     0.8784,
+     0.6667,
+     0.498
     ]
    }
   },
@@ -1354,12 +1354,12 @@
   "cg/3d/chr/model/PCC/PCC053/T_BrowL": {
    "girl_a": {
     "mask": "cg_3d_chr_model_PCC_PCC053_T_BrowL-girl_a.png",
-    "hair_v": 0.5,
-    "eye_s": 0.4016,
+    "hair_v": 0.4863,
+    "eye_s": 0.3871,
     "skin": [
-     0.9686,
-     0.7961,
-     0.6314
+     0.9216,
+     0.6863,
+     0.5137
     ]
    }
   },
@@ -1402,12 +1402,12 @@
   "cg/3d/chr/model/PCC/PCC121/T_Mouth": {
    "boy_b": {
     "mask": "cg_3d_chr_model_PCC_PCC121_T_Mouth-boy_b.png",
-    "hair_v": 0.5,
-    "eye_s": 0.4156,
+    "hair_v": 0.3569,
+    "eye_s": 0.377,
     "skin": [
-     0.9059,
-     0.7961,
-     0.6157
+     0.8039,
+     0.6235,
+     0.4314
     ]
    }
   },
@@ -1426,12 +1426,12 @@
   "cg/3d/chr/model/PCC/PCC122/T_Mouth": {
    "boy_b": {
     "mask": "cg_3d_chr_model_PCC_PCC122_T_Mouth-boy_b.png",
-    "hair_v": 0.5,
-    "eye_s": 0.4211,
+    "hair_v": 0.3569,
+    "eye_s": 0.3726,
     "skin": [
-     0.9059,
-     0.7961,
-     0.6118
+     0.8235,
+     0.6392,
+     0.4431
     ]
    }
   },
@@ -1450,12 +1450,12 @@
   "cg/3d/chr/model/PCC/PCC123/T_Mouth": {
    "boy_b": {
     "mask": "cg_3d_chr_model_PCC_PCC123_T_Mouth-boy_b.png",
-    "hair_v": 0.5,
-    "eye_s": 0.4211,
+    "hair_v": 0.3569,
+    "eye_s": 0.375,
     "skin": [
-     0.9059,
-     0.7961,
-     0.6118
+     0.7451,
+     0.5882,
+     0.4235
     ]
    }
   },
@@ -1474,12 +1474,12 @@
   "cg/3d/chr/model/PCC/PCC124/T_Mouth": {
    "boy_b": {
     "mask": "cg_3d_chr_model_PCC_PCC124_T_Mouth-boy_b.png",
-    "hair_v": 0.5,
-    "eye_s": 0.4211,
+    "hair_v": 0.3569,
+    "eye_s": 0.3747,
     "skin": [
-     0.9059,
-     0.7961,
-     0.6118
+     0.8314,
+     0.6431,
+     0.451
     ]
    }
   },
@@ -1498,12 +1498,12 @@
   "cg/3d/chr/model/PCC/PCC125/T_Mouth": {
    "boy_b": {
     "mask": "cg_3d_chr_model_PCC_PCC125_T_Mouth-boy_b.png",
-    "hair_v": 0.5,
-    "eye_s": 0.4211,
+    "hair_v": 0.3569,
+    "eye_s": 0.375,
     "skin": [
-     0.9059,
-     0.7961,
-     0.6118
+     0.8627,
+     0.6784,
+     0.4745
     ]
    }
   },
@@ -1522,12 +1522,12 @@
   "cg/3d/chr/model/PCC/PCC126/T_Mouth": {
    "boy_b": {
     "mask": "cg_3d_chr_model_PCC_PCC126_T_Mouth-boy_b.png",
-    "hair_v": 0.5,
-    "eye_s": 0.4211,
+    "hair_v": 0.3569,
+    "eye_s": 0.379,
     "skin": [
-     0.9059,
-     0.7961,
-     0.6118
+     0.851,
+     0.6824,
+     0.4824
     ]
    }
   },
@@ -1546,12 +1546,12 @@
   "cg/3d/chr/model/PCC/PCC127/T_Mouth": {
    "boy_b": {
     "mask": "cg_3d_chr_model_PCC_PCC127_T_Mouth-boy_b.png",
-    "hair_v": 0.5,
-    "eye_s": 0.4211,
+    "hair_v": 0.3569,
+    "eye_s": 0.375,
     "skin": [
-     0.9059,
-     0.7961,
-     0.6118
+     0.851,
+     0.6784,
+     0.4784
     ]
    }
   },
@@ -1570,12 +1570,12 @@
   "cg/3d/chr/model/PCC/PCC128/T_Mouth": {
    "boy_b": {
     "mask": "cg_3d_chr_model_PCC_PCC128_T_Mouth-boy_b.png",
-    "hair_v": 0.5,
-    "eye_s": 0.4211,
+    "hair_v": 0.3569,
+    "eye_s": 0.375,
     "skin": [
-     0.9059,
-     0.7961,
-     0.6118
+     0.8627,
+     0.6784,
+     0.4745
     ]
    }
   },
@@ -1594,12 +1594,12 @@
   "cg/3d/chr/model/PCC/PCC129/T_Mouth": {
    "boy_b": {
     "mask": "cg_3d_chr_model_PCC_PCC129_T_Mouth-boy_b.png",
-    "hair_v": 0.5,
-    "eye_s": 0.4211,
+    "hair_v": 0.3569,
+    "eye_s": 0.375,
     "skin": [
-     0.9059,
-     0.7961,
-     0.6118
+     0.8471,
+     0.6745,
+     0.4784
     ]
    }
   },
@@ -1618,12 +1618,12 @@
   "cg/3d/chr/model/PCC/PCC130/T_Mouth": {
    "boy_b": {
     "mask": "cg_3d_chr_model_PCC_PCC130_T_Mouth-boy_b.png",
-    "hair_v": 0.5,
-    "eye_s": 0.4211,
+    "hair_v": 0.3569,
+    "eye_s": 0.375,
     "skin": [
-     0.9059,
-     0.7961,
-     0.6118
+     0.8196,
+     0.6392,
+     0.4431
     ]
    }
   },
@@ -1642,12 +1642,12 @@
   "cg/3d/chr/model/PCC/PCC131/T_Mouth": {
    "boy_b": {
     "mask": "cg_3d_chr_model_PCC_PCC131_T_Mouth-boy_b.png",
-    "hair_v": 0.5,
-    "eye_s": 0.4211,
+    "hair_v": 0.3569,
+    "eye_s": 0.375,
     "skin": [
-     0.9059,
-     0.7961,
-     0.6118
+     0.8667,
+     0.6941,
+     0.4941
     ]
    }
   },
@@ -1666,12 +1666,12 @@
   "cg/3d/chr/model/PCC/PCC132/T_Mouth": {
    "boy_b": {
     "mask": "cg_3d_chr_model_PCC_PCC132_T_Mouth-boy_b.png",
-    "hair_v": 0.5,
-    "eye_s": 0.4211,
+    "hair_v": 0.3569,
+    "eye_s": 0.375,
     "skin": [
-     0.9059,
-     0.7961,
-     0.6118
+     0.8039,
+     0.6235,
+     0.4314
     ]
    }
   },
@@ -1690,12 +1690,12 @@
   "cg/3d/chr/model/PCC/PCC133/T_Mouth": {
    "boy_b": {
     "mask": "cg_3d_chr_model_PCC_PCC133_T_Mouth-boy_b.png",
-    "hair_v": 0.5,
-    "eye_s": 0.4211,
+    "hair_v": 0.3569,
+    "eye_s": 0.375,
     "skin": [
-     0.9059,
-     0.7961,
-     0.6118
+     0.8627,
+     0.6784,
+     0.4745
     ]
    }
   },
@@ -1714,12 +1714,12 @@
   "cg/3d/chr/model/PCC/PCC134/T_Mouth": {
    "boy_b": {
     "mask": "cg_3d_chr_model_PCC_PCC134_T_Mouth-boy_b.png",
-    "hair_v": 0.5,
-    "eye_s": 0.4211,
+    "hair_v": 0.3569,
+    "eye_s": 0.3744,
     "skin": [
-     0.9059,
-     0.7961,
-     0.6118
+     0.7333,
+     0.5804,
+     0.4235
     ]
    }
   },
@@ -1738,12 +1738,12 @@
   "cg/3d/chr/model/PCC/PCC135/T_Mouth": {
    "boy_b": {
     "mask": "cg_3d_chr_model_PCC_PCC135_T_Mouth-boy_b.png",
-    "hair_v": 0.5,
-    "eye_s": 0.4211,
+    "hair_v": 0.3569,
+    "eye_s": 0.3736,
     "skin": [
-     0.9059,
-     0.7961,
-     0.6118
+     0.7333,
+     0.5804,
+     0.4235
     ]
    }
   },
@@ -1762,12 +1762,12 @@
   "cg/3d/chr/model/PCC/PCC136/T_Mouth": {
    "boy_b": {
     "mask": "cg_3d_chr_model_PCC_PCC136_T_Mouth-boy_b.png",
-    "hair_v": 0.5,
-    "eye_s": 0.4211,
+    "hair_v": 0.3569,
+    "eye_s": 0.3744,
     "skin": [
-     0.9059,
-     0.7961,
-     0.6118
+     0.7333,
+     0.5804,
+     0.4235
     ]
    }
   },
@@ -1786,12 +1786,12 @@
   "cg/3d/chr/model/PCC/PCC137/T_Mouth": {
    "boy_b": {
     "mask": "cg_3d_chr_model_PCC_PCC137_T_Mouth-boy_b.png",
-    "hair_v": 0.5,
-    "eye_s": 0.4211,
+    "hair_v": 0.3569,
+    "eye_s": 0.375,
     "skin": [
-     0.9059,
-     0.7961,
-     0.6118
+     0.8196,
+     0.6392,
+     0.4471
     ]
    }
   },
@@ -1810,12 +1810,12 @@
   "cg/3d/chr/model/PCC/PCC138/T_Mouth": {
    "boy_b": {
     "mask": "cg_3d_chr_model_PCC_PCC138_T_Mouth-boy_b.png",
-    "hair_v": 0.5,
-    "eye_s": 0.4211,
+    "hair_v": 0.3569,
+    "eye_s": 0.375,
     "skin": [
-     0.9059,
-     0.7961,
-     0.6118
+     0.7098,
+     0.5725,
+     0.4157
     ]
    }
   },
@@ -1834,12 +1834,12 @@
   "cg/3d/chr/model/PCC/PCC139/T_Mouth": {
    "boy_b": {
     "mask": "cg_3d_chr_model_PCC_PCC139_T_Mouth-boy_b.png",
-    "hair_v": 0.5,
-    "eye_s": 0.4211,
+    "hair_v": 0.3569,
+    "eye_s": 0.3729,
     "skin": [
-     0.9059,
-     0.7961,
-     0.6118
+     0.8196,
+     0.6392,
+     0.4471
     ]
    }
   },
@@ -1858,12 +1858,12 @@
   "cg/3d/chr/model/PCC/PCC140/T_Mouth": {
    "boy_b": {
     "mask": "cg_3d_chr_model_PCC_PCC140_T_Mouth-boy_b.png",
-    "hair_v": 0.5,
-    "eye_s": 0.4211,
+    "hair_v": 0.3569,
+    "eye_s": 0.375,
     "skin": [
-     0.9059,
-     0.7961,
-     0.6118
+     0.8275,
+     0.6471,
+     0.451
     ]
    }
   },
@@ -1882,12 +1882,12 @@
   "cg/3d/chr/model/PCC/PCC141/T_Mouth": {
    "boy_b": {
     "mask": "cg_3d_chr_model_PCC_PCC141_T_Mouth-boy_b.png",
-    "hair_v": 0.5,
-    "eye_s": 0.4211,
+    "hair_v": 0.3569,
+    "eye_s": 0.3729,
     "skin": [
-     0.9059,
-     0.7961,
-     0.6118
+     0.7333,
+     0.5804,
+     0.4235
     ]
    }
   },
@@ -1906,12 +1906,12 @@
   "cg/3d/chr/model/PCC/PCC142/T_Mouth": {
    "boy_b": {
     "mask": "cg_3d_chr_model_PCC_PCC142_T_Mouth-boy_b.png",
-    "hair_v": 0.5,
-    "eye_s": 0.4211,
+    "hair_v": 0.3569,
+    "eye_s": 0.375,
     "skin": [
-     0.9059,
-     0.7961,
-     0.6118
+     0.8275,
+     0.6471,
+     0.451
     ]
    }
   },
@@ -1930,12 +1930,12 @@
   "cg/3d/chr/model/PCC/PCC143/T_Mouth": {
    "boy_b": {
     "mask": "cg_3d_chr_model_PCC_PCC143_T_Mouth-boy_b.png",
-    "hair_v": 0.5,
-    "eye_s": 0.4211,
+    "hair_v": 0.3569,
+    "eye_s": 0.377,
     "skin": [
-     0.9059,
-     0.7961,
-     0.6118
+     0.7373,
+     0.5804,
+     0.4235
     ]
    }
   },
@@ -1954,12 +1954,12 @@
   "cg/3d/chr/model/PCC/PCC144/T_Mouth": {
    "boy_b": {
     "mask": "cg_3d_chr_model_PCC_PCC144_T_Mouth-boy_b.png",
-    "hair_v": 0.5,
-    "eye_s": 0.4211,
+    "hair_v": 0.3569,
+    "eye_s": 0.375,
     "skin": [
-     0.9059,
-     0.7961,
-     0.6118
+     0.8196,
+     0.6392,
+     0.4471
     ]
    }
   },
@@ -1978,12 +1978,12 @@
   "cg/3d/chr/model/PCC/PCC145/T_Mouth": {
    "boy_b": {
     "mask": "cg_3d_chr_model_PCC_PCC145_T_Mouth-boy_b.png",
-    "hair_v": 0.5,
-    "eye_s": 0.4211,
+    "hair_v": 0.3569,
+    "eye_s": 0.375,
     "skin": [
-     0.9059,
-     0.7961,
-     0.6118
+     0.8275,
+     0.6471,
+     0.451
     ]
    }
   },
@@ -2002,12 +2002,12 @@
   "cg/3d/chr/model/PCC/PCC146/T_Mouth": {
    "boy_b": {
     "mask": "cg_3d_chr_model_PCC_PCC146_T_Mouth-boy_b.png",
-    "hair_v": 0.5,
-    "eye_s": 0.4211,
+    "hair_v": 0.3569,
+    "eye_s": 0.375,
     "skin": [
-     0.9059,
-     0.7961,
-     0.6118
+     0.7333,
+     0.5804,
+     0.4235
     ]
    }
   },
@@ -2026,12 +2026,12 @@
   "cg/3d/chr/model/PCC/PCC147/T_EyeL": {
    "boy_b": {
     "mask": "cg_3d_chr_model_PCC_PCC147_T_EyeL-boy_b.png",
-    "hair_v": 0.5,
-    "eye_s": 0.4211,
+    "hair_v": 0.3608,
+    "eye_s": 0.375,
     "skin": [
-     0.9059,
-     0.7961,
-     0.6118
+     0.8235,
+     0.6314,
+     0.4314
     ]
    }
   },
@@ -2074,12 +2074,12 @@
   "cg/3d/chr/model/PCC/PCC148/T_BrowL": {
    "girl_b": {
     "mask": "cg_3d_chr_model_PCC_PCC148_T_BrowL-girl_b.png",
-    "hair_v": 0.5,
-    "eye_s": 0.4143,
+    "hair_v": 0.4706,
+    "eye_s": 0.4309,
     "skin": [
-     0.9647,
-     0.8235,
-     0.6314
+     0.8549,
+     0.6784,
+     0.4588
     ]
    }
   },
@@ -2098,12 +2098,12 @@
   "cg/3d/chr/model/PCC/PCC149/T_BrowL": {
    "girl_b": {
     "mask": "cg_3d_chr_model_PCC_PCC149_T_BrowL-girl_b.png",
-    "hair_v": 0.5,
-    "eye_s": 0.4211,
+    "hair_v": 0.4706,
+    "eye_s": 0.431,
     "skin": [
-     0.9686,
-     0.8275,
-     0.6314
+     0.8588,
+     0.6784,
+     0.4588
     ]
    }
   },
@@ -2122,12 +2122,12 @@
   "cg/3d/chr/model/PCC/PCC150/T_BrowL": {
    "girl_b": {
     "mask": "cg_3d_chr_model_PCC_PCC150_T_BrowL-girl_b.png",
-    "hair_v": 0.5,
-    "eye_s": 0.4211,
+    "hair_v": 0.4706,
+    "eye_s": 0.4302,
     "skin": [
-     0.9686,
-     0.8275,
-     0.6314
+     0.8588,
+     0.6784,
+     0.4588
     ]
    }
   },
@@ -2146,12 +2146,12 @@
   "cg/3d/chr/model/PCC/PCC151/T_BrowL": {
    "girl_b": {
     "mask": "cg_3d_chr_model_PCC_PCC151_T_BrowL-girl_b.png",
-    "hair_v": 0.5,
-    "eye_s": 0.4211,
+    "hair_v": 0.4706,
+    "eye_s": 0.432,
     "skin": [
-     0.9686,
-     0.8275,
-     0.6314
+     0.8627,
+     0.6863,
+     0.4863
     ]
    }
   },
@@ -2170,12 +2170,12 @@
   "cg/3d/chr/model/PCC/PCC152/T_BrowL": {
    "girl_b": {
     "mask": "cg_3d_chr_model_PCC_PCC152_T_BrowL-girl_b.png",
-    "hair_v": 0.5,
-    "eye_s": 0.4211,
+    "hair_v": 0.4706,
+    "eye_s": 0.4309,
     "skin": [
-     0.9686,
-     0.8275,
-     0.6314
+     0.851,
+     0.6706,
+     0.4549
     ]
    }
   },
@@ -2194,12 +2194,12 @@
   "cg/3d/chr/model/PCC/PCC153/T_BrowL": {
    "girl_b": {
     "mask": "cg_3d_chr_model_PCC_PCC153_T_BrowL-girl_b.png",
-    "hair_v": 0.5,
-    "eye_s": 0.4211,
+    "hair_v": 0.4706,
+    "eye_s": 0.4309,
     "skin": [
-     0.9686,
-     0.8275,
-     0.6314
+     0.8667,
+     0.6824,
+     0.4627
     ]
    }
   },
@@ -2218,12 +2218,12 @@
   "cg/3d/chr/model/PCC/PCC154/T_BrowL": {
    "girl_b": {
     "mask": "cg_3d_chr_model_PCC_PCC154_T_BrowL-girl_b.png",
-    "hair_v": 0.5,
-    "eye_s": 0.4211,
+    "hair_v": 0.4706,
+    "eye_s": 0.4313,
     "skin": [
-     0.9686,
-     0.8275,
-     0.6314
+     0.8549,
+     0.6784,
+     0.4667
     ]
    }
   },
@@ -2242,12 +2242,12 @@
   "cg/3d/chr/model/PCC/PCC155/T_BrowL": {
    "girl_b": {
     "mask": "cg_3d_chr_model_PCC_PCC155_T_BrowL-girl_b.png",
-    "hair_v": 0.5,
-    "eye_s": 0.4211,
+    "hair_v": 0.4706,
+    "eye_s": 0.4313,
     "skin": [
-     0.9686,
-     0.8275,
-     0.6314
+     0.851,
+     0.6706,
+     0.4549
     ]
    }
   },
@@ -2266,12 +2266,12 @@
   "cg/3d/chr/model/PCC/PCC156/T_BrowL": {
    "girl_b": {
     "mask": "cg_3d_chr_model_PCC_PCC156_T_BrowL-girl_b.png",
-    "hair_v": 0.5,
-    "eye_s": 0.4211,
+    "hair_v": 0.4706,
+    "eye_s": 0.431,
     "skin": [
-     0.9686,
-     0.8275,
-     0.6314
+     0.8549,
+     0.6824,
+     0.4784
     ]
    }
   },
@@ -2290,12 +2290,12 @@
   "cg/3d/chr/model/PCC/PCC157/T_BrowL": {
    "girl_b": {
     "mask": "cg_3d_chr_model_PCC_PCC157_T_BrowL-girl_b.png",
-    "hair_v": 0.5,
-    "eye_s": 0.4211,
+    "hair_v": 0.4667,
+    "eye_s": 0.4309,
     "skin": [
-     0.9686,
-     0.8275,
-     0.6314
+     0.851,
+     0.6706,
+     0.4627
     ]
    }
   },
@@ -2314,12 +2314,12 @@
   "cg/3d/chr/model/PCC/PCC158/T_BrowL": {
    "girl_b": {
     "mask": "cg_3d_chr_model_PCC_PCC158_T_BrowL-girl_b.png",
-    "hair_v": 0.5,
-    "eye_s": 0.4211,
+    "hair_v": 0.4667,
+    "eye_s": 0.431,
     "skin": [
-     0.9686,
-     0.8275,
-     0.6314
+     0.8392,
+     0.6706,
+     0.4745
     ]
    }
   },
@@ -2338,12 +2338,12 @@
   "cg/3d/chr/model/PCC/PCC159/T_BrowL": {
    "girl_b": {
     "mask": "cg_3d_chr_model_PCC_PCC159_T_BrowL-girl_b.png",
-    "hair_v": 0.5,
-    "eye_s": 0.4211,
+    "hair_v": 0.4706,
+    "eye_s": 0.4311,
     "skin": [
-     0.9686,
-     0.8275,
-     0.6314
+     0.8588,
+     0.6784,
+     0.4667
     ]
    }
   },
@@ -2362,12 +2362,12 @@
   "cg/3d/chr/model/PCC/PCC160/T_BrowL": {
    "girl_b": {
     "mask": "cg_3d_chr_model_PCC_PCC160_T_BrowL-girl_b.png",
-    "hair_v": 0.5,
-    "eye_s": 0.4211,
+    "hair_v": 0.4706,
+    "eye_s": 0.431,
     "skin": [
-     0.9686,
-     0.8275,
-     0.6314
+     0.851,
+     0.6784,
+     0.4784
     ]
    }
   },
@@ -2386,12 +2386,12 @@
   "cg/3d/chr/model/PCC/PCC161/T_BrowL": {
    "girl_b": {
     "mask": "cg_3d_chr_model_PCC_PCC161_T_BrowL-girl_b.png",
-    "hair_v": 0.5,
-    "eye_s": 0.4211,
+    "hair_v": 0.4667,
+    "eye_s": 0.4312,
     "skin": [
-     0.9686,
-     0.8275,
-     0.6314
+     0.8431,
+     0.6627,
+     0.4471
     ]
    }
   },
@@ -2410,12 +2410,12 @@
   "cg/3d/chr/model/PCC/PCC162/T_BrowL": {
    "girl_b": {
     "mask": "cg_3d_chr_model_PCC_PCC162_T_BrowL-girl_b.png",
-    "hair_v": 0.5,
-    "eye_s": 0.4211,
+    "hair_v": 0.4706,
+    "eye_s": 0.431,
     "skin": [
-     0.9686,
-     0.8275,
-     0.6314
+     0.7569,
+     0.5961,
+     0.3725
     ]
    }
   },
@@ -2434,12 +2434,12 @@
   "cg/3d/chr/model/PCC/PCC163/T_BrowL": {
    "girl_b": {
     "mask": "cg_3d_chr_model_PCC_PCC163_T_BrowL-girl_b.png",
-    "hair_v": 0.5,
-    "eye_s": 0.4211,
+    "hair_v": 0.4667,
+    "eye_s": 0.432,
     "skin": [
-     0.9686,
-     0.8275,
-     0.6314
+     0.8392,
+     0.6627,
+     0.4431
     ]
    }
   },
@@ -2458,12 +2458,12 @@
   "cg/3d/chr/model/PCC/PCC164/T_BrowL": {
    "girl_b": {
     "mask": "cg_3d_chr_model_PCC_PCC164_T_BrowL-girl_b.png",
-    "hair_v": 0.5,
-    "eye_s": 0.4211,
+    "hair_v": 0.4667,
+    "eye_s": 0.4313,
     "skin": [
-     0.9686,
-     0.8275,
-     0.6314
+     0.8431,
+     0.6627,
+     0.4471
     ]
    }
   },
@@ -2482,12 +2482,12 @@
   "cg/3d/chr/model/PCC/PCC165/T_BrowL": {
    "girl_b": {
     "mask": "cg_3d_chr_model_PCC_PCC165_T_BrowL-girl_b.png",
-    "hair_v": 0.5,
-    "eye_s": 0.4211,
+    "hair_v": 0.4706,
+    "eye_s": 0.431,
     "skin": [
-     0.9686,
-     0.8275,
-     0.6314
+     0.8431,
+     0.6588,
+     0.4471
     ]
    }
   },
@@ -2506,12 +2506,12 @@
   "cg/3d/chr/model/PCC/PCC166/T_BrowL": {
    "girl_b": {
     "mask": "cg_3d_chr_model_PCC_PCC166_T_BrowL-girl_b.png",
-    "hair_v": 0.5,
-    "eye_s": 0.4211,
+    "hair_v": 0.4706,
+    "eye_s": 0.4315,
     "skin": [
-     0.9686,
-     0.8275,
-     0.6314
+     0.8353,
+     0.6549,
+     0.4471
     ]
    }
   },
@@ -2530,12 +2530,12 @@
   "cg/3d/chr/model/PCC/PCC167/T_BrowL": {
    "girl_b": {
     "mask": "cg_3d_chr_model_PCC_PCC167_T_BrowL-girl_b.png",
-    "hair_v": 0.5,
-    "eye_s": 0.4211,
+    "hair_v": 0.4667,
+    "eye_s": 0.4307,
     "skin": [
-     0.9686,
-     0.8275,
-     0.6314
+     0.8431,
+     0.6706,
+     0.4627
     ]
    }
   },
@@ -2554,12 +2554,12 @@
   "cg/3d/chr/model/PCC/PCC168/T_BrowL": {
    "girl_b": {
     "mask": "cg_3d_chr_model_PCC_PCC168_T_BrowL-girl_b.png",
-    "hair_v": 0.5,
-    "eye_s": 0.4211,
+    "hair_v": 0.4706,
+    "eye_s": 0.4315,
     "skin": [
-     0.9686,
-     0.8275,
-     0.6314
+     0.7843,
+     0.6353,
+     0.4275
     ]
    }
   },
@@ -2578,12 +2578,12 @@
   "cg/3d/chr/model/PCC/PCC169/T_BrowL": {
    "girl_b": {
     "mask": "cg_3d_chr_model_PCC_PCC169_T_BrowL-girl_b.png",
-    "hair_v": 0.5,
-    "eye_s": 0.4211,
+    "hair_v": 0.4706,
+    "eye_s": 0.4309,
     "skin": [
-     0.9686,
-     0.8275,
-     0.6314
+     0.8549,
+     0.6706,
+     0.451
     ]
    }
   },
@@ -2602,12 +2602,12 @@
   "cg/3d/chr/model/PCC/PCC170/T_BrowL": {
    "girl_b": {
     "mask": "cg_3d_chr_model_PCC_PCC170_T_BrowL-girl_b.png",
-    "hair_v": 0.5,
-    "eye_s": 0.4211,
+    "hair_v": 0.4706,
+    "eye_s": 0.431,
     "skin": [
-     0.9686,
-     0.8275,
-     0.6314
+     0.851,
+     0.6706,
+     0.4706
     ]
    }
   },
@@ -2626,12 +2626,12 @@
   "cg/3d/chr/model/PCC/PCC171/T_BrowL": {
    "girl_b": {
     "mask": "cg_3d_chr_model_PCC_PCC171_T_BrowL-girl_b.png",
-    "hair_v": 0.5,
-    "eye_s": 0.4211,
+    "hair_v": 0.4706,
+    "eye_s": 0.4313,
     "skin": [
-     0.9686,
-     0.8275,
-     0.6314
+     0.851,
+     0.6706,
+     0.4706
     ]
    }
   },
@@ -2650,12 +2650,12 @@
   "cg/3d/chr/model/PCC/PCC172/T_BrowL": {
    "girl_b": {
     "mask": "cg_3d_chr_model_PCC_PCC172_T_BrowL-girl_b.png",
-    "hair_v": 0.5,
-    "eye_s": 0.4211,
+    "hair_v": 0.4706,
+    "eye_s": 0.431,
     "skin": [
-     0.9686,
-     0.8275,
-     0.6314
+     0.8471,
+     0.6667,
+     0.4471
     ]
    }
   },
@@ -2674,12 +2674,12 @@
   "cg/3d/chr/model/PCC/PCC173/T_BrowL": {
    "girl_b": {
     "mask": "cg_3d_chr_model_PCC_PCC173_T_BrowL-girl_b.png",
-    "hair_v": 0.5,
-    "eye_s": 0.4211,
+    "hair_v": 0.4667,
+    "eye_s": 0.4315,
     "skin": [
-     0.9686,
-     0.8275,
-     0.6314
+     0.8549,
+     0.6706,
+     0.451
     ]
    }
   },
@@ -2698,12 +2698,12 @@
   "cg/3d/chr/model/PCC/PCC174/T_BrowL": {
    "girl_b": {
     "mask": "cg_3d_chr_model_PCC_PCC174_T_BrowL-girl_b.png",
-    "hair_v": 0.5,
-    "eye_s": 0.4211,
+    "hair_v": 0.4667,
+    "eye_s": 0.431,
     "skin": [
-     0.9686,
-     0.8275,
-     0.6314
+     0.9137,
+     0.7176,
+     0.498
     ]
    }
   },

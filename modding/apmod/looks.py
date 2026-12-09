@@ -478,10 +478,30 @@ def make(files, out, log=print, clean=None):
         if sk is not None:
             skin[:, col * sw:(col + 1) * sw] = sk
         put("cg/2d/lyt/menu_OTHR_001a/arc/timg/OTHR_001_PC", look, save[..., :3] / 255, hair, eyes, hv, skin)
+    same_reference(index)
     shared = shared_regions(files, out)
     (out / "index.json").write_text(json.dumps({"version": VERSION, "textures": index, "shared": shared},
                                                indent=1) + "\n")
     return count
+
+
+def same_reference(index):
+    """An expression sheet's patches (eyes, brows, mouth, with skin around them) are drawn over the face
+    and match it in the game, so the sheet is painted with its outfit's body texture's reference colours
+    (skin, hair_v, eye_s): the same change for both, and the patches keep matching. (The sheet's own skin
+    is lighter than the body texture's, so measured separately the patches stood out as rectangles.)"""
+    bodies = {}
+    for name, per in index.items():
+        model_, tex = name.rsplit("/", 1)
+        if "/chr/model/PCC/" in name and tex.startswith("T_Body"):
+            bodies[model_] = per
+    for name, per in index.items():
+        model_, tex = name.rsplit("/", 1)
+        if "/chr/model/PCC/" in name and not tex.startswith("T_Body") and model_ in bodies:
+            for look, e in per.items():
+                b = bodies[model_].get(look)
+                if b:
+                    e.update(skin=b["skin"], hair_v=b["hair_v"], eye_s=b["eye_s"])
 
 
 def shared_regions(files, out):
