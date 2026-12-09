@@ -4,9 +4,10 @@ the eyes are on every texture that shows the player, found from the player's own
     apmod.py looks-masks GAME_FILES OUT_DIR
 
 writes OUT_DIR/index.json and one PNG per texture and look: red = how much of a texel is hair, green =
-how much is iris (0-255). index.json:
-    {"version": 1, "textures": {"<readable texture name>": {"<look>": {"mask": "<file>.png",
-                                 "hair_v": <the hair's median brightness>, "eye_s": <the iris's median saturation>}}}}
+how much is iris, blue = how much is skin (0-255; the three add up to at most 255). index.json:
+    {"version": 3, "textures": {"<readable texture name>": {"<look>": {"mask": "<file>.png",
+                                 "hair_v": <the hair's median brightness>, "eye_s": <the iris's median saturation>,
+                                 "skin": <the skin's median colour, sRGB 0-1>}}}}
 The readable names are the texture-pack ones (apmod/texnames.py); the port finds the textures by them.
 The looks are boy_a, girl_a, boy_b and girl_b (the four on the new-game screen).
 
@@ -22,6 +23,14 @@ pixels in the face corner of the texture (the hairline and the hair behind the n
 face mesh), leaving out the painted eye. The iris: the non-skin blob in the eye area, minus the lash line
 and the eye-white. The 2D pictures use eye boxes measured by hand.
 
+Finding the skin: on a body texture, the face, arm, hand and leg meshes' texture areas (and the body's,
+for necks and bare shoulders), the texels close to the face's own skin colour (more leeway in shadow),
+in patches whose typical colour is skin too (gloves - most outfits have white work gloves - and
+cream-coloured clothes are left out). On an
+expression sheet and the 2D pictures, the most common light skin colour there and what is like it.
+The 2D pictures are small and cel-shaded: their skin masks are rough (clothes of a similar colour), the
+first place hand edits help.
+
 Only numpy and Pillow (a release's bundled Python has those): the few image operations needed are below.
 """
 import json
@@ -32,7 +41,7 @@ from PIL import Image, ImageDraw
 
 from . import model, tpl, u8
 
-VERSION = 2   # (2: the busts' pale shine band across the top of the head counts as hair)
+VERSION = 3   # (2: the busts' pale shine band counts as hair; 3: skin, the blue channel)
 LOOKS = {"boy_a": 0, "girl_a": 27, "boy_b": 121, "girl_b": 148}   # first model of each look's 27 outfits
 
 # ---- image operations (as scipy.ndimage does them, with its default 4-neighbour structure)
@@ -293,6 +302,67 @@ def bust_masks(rgba, boxes, hair_bottom):
     return gauss(hm, 0.5), gauss(iris, 0.4), float(np.median(v[hm]))
 
 
+def _uv_area(m, parts, W, H):
+    im = Image.new("L", (W, H), 0)
+    draw = ImageDraw.Draw(im)
+    for mesh in m["meshes"]:
+        if mesh.get("name", "").lower().replace("shape", "") in parts and mesh["uv"]:
+            for t in mesh["tris"]:
+                draw.polygon([(mesh["uv"][v[3]][0] % 1 * W, mesh["uv"][v[3]][1] % 1 * H) for v in t], fill=255)
+    return np.array(im) > 0
+
+
+def skin_weights(m, tex, hair, eyes):
+    """0-1 weight per texel of a body texture: how much of it is skin."""
+    H, W = tex.shape[:2]
+    h, s, v = hsv(np.clip(tex, 0, 1))
+    face = _uv_area(m, {"face"}, W, H)
+    area = dilate(_uv_area(m, {"face", "arm", "hand", "hands", "leg", "body"}, W, H), 3)
+    limbs = dilate(_uv_area(m, {"face", "arm", "hand", "hands", "leg"}, W, H), 2)
+    warm = ((h < 0.14) | (h > 0.96)) & (s > 0.08) & (s < 0.65) & (v > 0.45)
+    core = face & warm & (v > 0.75)
+    if hair is not None:
+        core &= hair < 0.2
+    if core.sum() < 200:
+        return None
+    hh, ss, vv = np.median(h[core]), np.median(s[core]), np.median(v[core])
+    like = (_hue_d(h, hh) < 0.045) & (abs(s - ss) < 0.13 + 0.25 * np.clip(vv - v, 0, 1)) & (v > vv - 0.4)
+    cand = like & area
+    if hair is not None:
+        cand &= hair < 0.5
+    if eyes is not None:
+        cand &= eyes < 0.3
+    lab, n = label(cand)
+    sz = sizes(lab, n)
+    touch = np.bincount(lab[limbs], minlength=n + 1)[1:]
+    ok = ((sz >= 60) & (touch >= 20)) | (sz >= 1500)
+    for i in np.flatnonzero(ok):      # a patch whose typical colour isn't skin: gloves, cream clothes
+        c = lab == i + 1
+        if abs(np.median(s[c]) - ss) > 0.08 or _hue_d(np.median(h[c]), hh) > 0.025 or np.median(v[c]) < vv - 0.2:
+            ok[i] = False
+    keep = fill_holes(closing(np.isin(lab, np.flatnonzero(ok) + 1), 1)) & area
+    if hair is not None:
+        keep &= hair < 0.5
+    return gauss(keep, 0.7, "nearest")
+
+
+def skin_plain(rgb, alpha, exclude, min_size=20, flat=False):
+    """Skin on an expression sheet (flat=False) or a 2D picture (flat=True: cel shading), from the most
+    common light skin colour there; exclude: hair and eyes."""
+    h, s, v = hsv(np.clip(rgb, 0, 1))
+    warm = ((h < 0.14) | (h > 0.96)) & (s > 0.08) & (s < 0.5) & (v > 0.75) & alpha & ~exclude
+    if warm.sum() < 30:
+        return None
+    hh, ss, vv = np.median(h[warm]), np.median(s[warm]), np.median(v[warm])
+    if flat:
+        like = alpha & ~exclude & (_hue_d(h, hh) < 0.035) & (s > 0.05) & (s < 0.42) & (v > 0.6)
+    else:   # (no hole filling: the brow and closed-eye lines stay out)
+        like = alpha & ~exclude & (_hue_d(h, hh) < 0.045) & (abs(s - ss) < 0.13 + 0.25 * np.clip(vv - v, 0, 1)) & (v > vv - 0.35)
+    lab, n = label(like)
+    keep = np.isin(lab, np.flatnonzero(sizes(lab, n) >= min_size) + 1)
+    return gauss(keep, 0.5)
+
+
 def _eye_s(rgb, w):
     s = hsv(np.clip(rgb, 0, 1))[1]
     return float(np.median(s[w > 0.5])) if (w > 0.5).any() else 0.5
@@ -324,19 +394,22 @@ def make(files, out, log=print, clean=None):
     index = {}
     count = 0
 
-    def put(name, look, rgb, hair, eyes, hair_v):
+    def put(name, look, rgb, hair, eyes, hair_v, skin=None):
         nonlocal count
-        if hair is None and eyes is None:
+        if hair is None and eyes is None and skin is None:
             return
         H, W = rgb.shape[:2]
         z = np.zeros((H, W))
         hair = z if hair is None else np.clip(hair, 0, 1)
-        eyes = z if eyes is None else np.clip(eyes, 0, 1)
-        img = np.stack([hair, eyes, z], -1)
+        eyes = np.minimum(z if eyes is None else np.clip(eyes, 0, 1), 1 - hair)
+        skin = np.clip(np.minimum(z if skin is None else skin, 1 - hair - eyes), 0, 1)
+        img = np.stack([hair, eyes, skin], -1)
         file = name.replace("/", "_") + f"-{look}.png"
         Image.fromarray((img * 255 + 0.5).astype(np.uint8), "RGB").save(out / file, optimize=True)
+        ref = np.median(rgb[skin > 0.5], axis=0) if (skin > 0.5).sum() >= 10 else np.array([0.96, 0.82, 0.70])
         index.setdefault(name, {})[look] = {"mask": file, "hair_v": round(hair_v or 0.5, 4),
-                                            "eye_s": round(_eye_s(rgb, eyes), 4)}
+                                            "eye_s": round(_eye_s(rgb, eyes), 4),
+                                            "skin": [round(float(x), 4) for x in ref]}
         count += 1
 
     for look, first in LOOKS.items():
@@ -358,7 +431,7 @@ def make(files, out, log=print, clean=None):
             eyes = iris_in(tex, (H * 80 // 512, H * 165 // 512, H * 10 // 512, H * 105 // 512))
             if eyes is None:
                 log(f"PCC{n:03d}: no eye found on the body texture")
-            put(f"{rel}/{body}", look, tex, hair, eyes, vref)
+            put(f"{rel}/{body}", look, tex, hair, eyes, vref, skin_weights(m, tex, hair, eyes))
             sheet = next((x for x in names if x and x != body and m["textures"][names.index(x)].shape[0] == 256), None)
             if sheet:
                 st = m["textures"][names.index(sheet)]
@@ -370,30 +443,40 @@ def make(files, out, log=print, clean=None):
                     t = iris_in(st, (r_ * T, (r_ + 1) * T, c_ * T, (c_ + 1) * T))
                     if t is not None:
                         w = np.maximum(w, t)
-                put(f"{rel}/{sheet}", look, st, None, w if w.any() else None, None)
+                alpha = m["textures"][names.index(sheet)][..., 3] > 100
+                put(f"{rel}/{sheet}", look, st, None, w if w.any() else None, None, skin_plain(st, alpha, w > 0.3))
         num, boxes = PORTRAITS[look]
         rel = f"cg/2d/face_icon/pc/icon_CHR_{num:03d}"
         (_, fmt, w_, h_, data, pal, pf, _), = tpl.parse_tpl((files / (rel + ".tpl")).read_bytes(), 0)
         rgba = tpl.decode(fmt, data, w_, h_, pal, pf)
         hair, eyes, hv = portrait_masks(rgba, boxes)
-        put(rel, look, rgba[..., :3] / 255, hair, eyes, hv)
+        skin = skin_plain(rgba[..., :3] / 255, rgba[..., 3] > 128, (hair > 0.5) | (eyes > 0.3), 6, flat=True)
+        put(rel, look, rgba[..., :3] / 255, hair, eyes, hv, skin)
         letter, boxes = HUD[look]
         strip = _archive_image(files, f"menu_FLD_000{letter}.arc", f"FLD_000{letter}_PC.tpl")
         fw = strip.shape[1] // 4
-        hair, eyes = np.zeros(strip.shape[:2]), np.zeros(strip.shape[:2])
+        hair, eyes, skin = (np.zeros(strip.shape[:2]) for _ in range(3))
         hvs = []
         for k in range(4):
-            a, b, hv = bust_masks(strip[:, k * fw:(k + 1) * fw], boxes, int(strip.shape[0] * 0.61))
+            part = strip[:, k * fw:(k + 1) * fw]
+            a, b, hv = bust_masks(part, boxes, int(strip.shape[0] * 0.61))
             hair[:, k * fw:(k + 1) * fw], eyes[:, k * fw:(k + 1) * fw] = a, b
+            sk = skin_plain(part[..., :3] / 255, part[..., 3] > 100, (a > 0.5) | (b > 0.3), 10, flat=True)
+            if sk is not None:
+                skin[:, k * fw:(k + 1) * fw] = sk
             hvs.append(hv)
         put(f"cg/2d/lyt/menu_FLD_000{letter}/arc/timg/FLD_000{letter}_PC", look, strip[..., :3] / 255, hair, eyes,
-            float(np.median(hvs)))
+            float(np.median(hvs)), skin)
         col, boxes = SAVE[look]
         save = _archive_image(files, "menu_OTHR_001a.arc", "OTHR_001_PC.tpl")
         sw = save.shape[1] // 4
-        hair, eyes = np.zeros(save.shape[:2]), np.zeros(save.shape[:2])
-        a, b, hv = bust_masks(save[:, col * sw:(col + 1) * sw], boxes, int(save.shape[0] * 0.68))
+        hair, eyes, skin = (np.zeros(save.shape[:2]) for _ in range(3))
+        part = save[:, col * sw:(col + 1) * sw]
+        a, b, hv = bust_masks(part, boxes, int(save.shape[0] * 0.68))
         hair[:, col * sw:(col + 1) * sw], eyes[:, col * sw:(col + 1) * sw] = a, b
-        put("cg/2d/lyt/menu_OTHR_001a/arc/timg/OTHR_001_PC", look, save[..., :3] / 255, hair, eyes, hv)
+        sk = skin_plain(part[..., :3] / 255, part[..., 3] > 100, (a > 0.5) | (b > 0.3), 10, flat=True)
+        if sk is not None:
+            skin[:, col * sw:(col + 1) * sw] = sk
+        put("cg/2d/lyt/menu_OTHR_001a/arc/timg/OTHR_001_PC", look, save[..., :3] / 255, hair, eyes, hv, skin)
     (out / "index.json").write_text(json.dumps({"version": VERSION, "textures": index}, indent=1) + "\n")
     return count

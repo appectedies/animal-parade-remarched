@@ -1625,26 +1625,32 @@ Mods replace standalone 2D images with `"images": {"path.tpl": "file.png"}` and 
 archives with `"archive_images": {"cg/2d/lyt/x.arc": {"name.tpl": "file.png"}}` (every language's copy
 in `cg_la/2d/*/*/lyt` is patched too; the image keeps its size and format, `apmod/u8.py`).
 
-Not done yet: skin tone.
+Skin tone: the native port's Character tab (below).
 
 **In the native port: the Character tab.** The in-game menu's Character tab sets the player's hair and
-eye colours (swatches, or hue, saturation and brightness sliders), painted live onto every texture
-above, the game's own and HD pack replacements alike (an HD texture gets the mask scaled up, its soft
-edge decided by the HD picture's own texels). The colours belong to the save: the game writes them
-beside the save slot as `s000N.sv.look` when it saves, reads them when it loads the slot, and a new
-game starts without. World variable 35 is 1 for a girl (32: 0 look A, 1 look B).
+eye colours (swatches, or hue, saturation and brightness sliders) and skin tone (a tone from light to
+deep and a warmth), painted live onto every texture above, the game's own and HD pack replacements
+alike (an HD texture gets the mask scaled up, its soft edge decided by the HD picture's own texels).
+Skin keeps its shading and blush: each texel's lightness is scaled by the new tone's over the old skin's,
+and its colour keeps its difference from the old skin's (CIE Lab). The colours belong to the save: the
+game writes them beside the save slot as `s000N.sv.look` when it saves, reads them when it loads the
+slot, and a new game starts without. World variable 35 is 1 for a girl (32: 0 look A, 1 look B).
 
-Where the hair and eyes are comes from masks `apmod.py looks-masks GAME_FILES OUT_DIR` finds on your
-own copy of the game (`apmod/looks.py`, the same rules as above, with numpy and Pillow only): the port
-runs it in the background the first time colours are used (about half a minute) and keeps the result
-in `~/.cache/nwii-animal-parade/looks`. The game's textures are block-compressed, which makes the masks'
-edges lumpy; `[looks] clean_textures` in the config can point at cleaned copies of the player textures
-(`PCCnnn_cmp/tex1_*.png`, as Dolphin dumps them) to find them on instead.
+Where the hair, eyes and skin are comes from masks: PNGs with red = hair, green = iris, blue = skin
+(0-255, together at most 255), one per texture and look. `looks-masks/` beside `apmod.py` holds the ones
+that come with the port, made from cleaned copies of the textures and fixed by hand; they're shapes only,
+no picture. Without them, `apmod.py looks-masks GAME_FILES OUT_DIR [--clean DIR]` makes them from your
+own copy of the game (`apmod/looks.py`, numpy and Pillow only): the port runs it in the background the
+first time colours are used (about a minute) and keeps the result in `~/.cache/nwii-animal-parade/looks`.
+The game's textures are block-compressed, which makes the masks' edges lumpy; `[looks] clean_textures`
+in the config can point at cleaned copies of the player textures (`PCCnnn_cmp/tex1_*.png`, as Dolphin
+dumps them) to find them on instead. The 2D pictures' skin is the roughest (small, cel-shaded, clothes
+of similar colours).
 
-Fixing a mask by hand: copy it from that folder into `~/.local/share/nwii-animal-parade/looks-edits`
-(`[looks] edits` in the config) under the same name and paint it (red: hair, green: iris, 0-255; at the
-texture's size, or at an HD texture's for finer edges). Masks there win and are never made again; the
-Character tab's "Reload edited masks" shows an edit without restarting.
+Fixing a mask by hand: copy it into `~/.local/share/nwii-animal-parade/looks-edits` (`[looks] edits`
+in the config) under the same name and paint it (at the texture's size, or at an HD texture's for finer
+edges). Masks there win and are never made again; the Character tab's "Reload edited masks" shows an
+edit without restarting.
 
 Children: `param/chara/ChDL_Chd.cd6` gives 4 child types x 5 growth stages; each spouse has four
 weights and the child gets the type with the highest one, so a child's look follows the spouse.

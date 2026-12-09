@@ -1367,6 +1367,49 @@ struct Screen {
     return changed;
   }
 
+  // skin: a tone from light to deep and a warmth, not any colour (looks::SkinTone)
+  float skin_tone = 0.4f, skin_warmth = 0.f, skin_seen[3] = {-1, -1, -1};
+
+  bool SkinSection(looks::Colors &c) {
+    Heading("Skin");
+    bool changed = ImGui::Checkbox("Change the skin tone", &c.skin_on);
+    if (!c.skin_on) return changed;
+    if (std::memcmp(skin_seen, c.skin, sizeof skin_seen)) {
+      looks::ToneOf(c.skin, &skin_tone, &skin_warmth);
+      std::memcpy(skin_seen, c.skin, sizeof skin_seen);
+    }
+    const float sw = ImGui::GetFrameHeight() * 1.3f;
+    static const float tones[] = {0.04f, 0.18f, 0.32f, 0.46f, 0.6f, 0.74f, 0.88f, 1.f};
+    for (int i = 0; i < 8; ++i) {
+      float rgb[3];
+      looks::SkinTone(tones[i], 0, rgb);
+      if (i) ImGui::SameLine();
+      ImGui::PushID(i);
+      if (ImGui::ColorButton("##tone", ImVec4(rgb[0], rgb[1], rgb[2], 1), ImGuiColorEditFlags_NoAlpha | ImGuiColorEditFlags_NoTooltip,
+                             ImVec2(sw, sw))) {
+        skin_tone = tones[i], skin_warmth = 0, changed = true;
+        looks::SkinTone(skin_tone, skin_warmth, c.skin);
+        std::memcpy(skin_seen, c.skin, sizeof skin_seen);
+      }
+      ImGui::PopID();
+    }
+    const float w = ImGui::GetContentRegionAvail().x * 0.45f;
+    bool moved = false;
+    ImGui::SetNextItemWidth(w);
+    moved |= ImGui::SliderFloat("Tone (light - deep)", &skin_tone, 0.f, 1.f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+    ImGui::SetNextItemWidth(w);
+    moved |= ImGui::SliderFloat("Warmth (cool - warm)", &skin_warmth, -1.f, 1.f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+    if (moved) {
+      looks::SkinTone(skin_tone, skin_warmth, c.skin);
+      std::memcpy(skin_seen, c.skin, sizeof skin_seen);
+      changed = true;
+    }
+    ImGui::SameLine();
+    ImGui::ColorButton("##now", ImVec4(c.skin[0], c.skin[1], c.skin[2], 1.f), ImGuiColorEditFlags_NoAlpha | ImGuiColorEditFlags_NoTooltip,
+                       ImVec2(sw * 1.6f, sw));
+    return changed;
+  }
+
   void CharacterTab() {
     const int look = looks::CurrentLook();
     Heading("Your character");
@@ -1396,6 +1439,9 @@ struct Screen {
                              {{"Brown", 0x6B3E22}, {"Hazel", 0x8E7436}, {"Amber", 0xC98A2B}, {"Green", 0x3FA05A},
                               {"Blue", 0x3A7BD5}, {"Grey", 0x8C98A4}, {"Violet", 0x8A5BC9}, {"Red", 0xC23B3B}});
     ImGui::PopID();
+    ImGui::PushID("skin");
+    changed |= SkinSection(c);
+    ImGui::PopID();
     if (changed) looks::Set(c);
     ImGui::Spacing();
     Hint("The colours are kept with this save the next time you save in the game (your diary).");
@@ -1404,7 +1450,7 @@ struct Screen {
     if (st == looks::Masks::Ready && fs::is_directory(looks::EditsFolder(), ec)) {
       Heading("Masks");
       if (ImGui::Button("Reload edited masks")) looks::ReloadMasks();
-      Hint(("Hand-edited masks from " + looks::EditsFolder() + " (red: hair, green: eyes) replace the made ones of the same name.").c_str());
+      Hint(("Hand-edited masks from " + looks::EditsFolder() + " (red: hair, green: eyes, blue: skin) replace the others of the same name.").c_str());
     }
   }
 

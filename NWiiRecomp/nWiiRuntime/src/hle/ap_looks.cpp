@@ -1,4 +1,4 @@
-// The player's hair and eye colours: include/runtime/looks.h. Local addition for Harvest Moon: Animal
+// The player's hair, eye and skin colours: include/runtime/looks.h. Local addition for Harvest Moon: Animal
 // Parade (RBIEE9).
 //
 // The painting follows apmod/looks.py's notes: hair keeps each texel's shading (the new colour times the
@@ -37,7 +37,7 @@ namespace nwii::runtime::looks {
 namespace {
 
 namespace fs = std::filesystem;
-constexpr int kMaskVersion = 2;  // apmod/looks.py VERSION
+constexpr int kMaskVersion = 3;  // apmod/looks.py VERSION
 const char *const kLookKeys[4] = {"boy_a", "girl_a", "boy_b", "girl_b"};
 
 std::mutex g_mu;  // g_colors, g_message, the masks' pixels
@@ -52,6 +52,7 @@ std::string g_message;
 struct Mask {
   std::string file;
   float hair_v = 0.5f, eye_s = 0.5f;
+  float skin[3] = {0.96f, 0.82f, 0.70f};  // the skin's median colour (sRGB 0-1): what the new tone replaces
   int w = 0, h = 0;
   std::vector<uint8_t> px;  // RGB, loaded when first needed (g_mu)
   bool tried = false;
@@ -160,6 +161,8 @@ bool ReadIndex(const fs::path &dir) {
       m->file = (dir / e.value("mask", "")).string();
       m->hair_v = std::max(0.05f, e.value("hair_v", 0.5f));
       m->eye_s = std::max(0.02f, e.value("eye_s", 0.5f));
+      if (e.contains("skin") && e["skin"].is_array() && e["skin"].size() == 3)
+        for (int k = 0; k < 3; ++k) m->skin[k] = std::clamp(e["skin"][k].get<float>(), 0.02f, 1.f);
       g_mask_files[name + "|" + look] = std::move(m);
     }
   return true;
@@ -182,6 +185,15 @@ void MakeMasks() {
     }
     return;
   }
+  // the masks that come with the mod builder (looks-masks beside apmod.py: made from cleaned textures
+  // and fixed by hand); made here only when they're missing or out of date
+  const std::string builder = Home(Config::get().mods_builder);
+  if (!builder.empty() && ReadIndex(fs::path(builder).parent_path() / "looks-masks")) {
+    std::cout << "[Looks] masks: " << (fs::path(builder).parent_path() / "looks-masks").string() << std::endl;
+    g_masks = (int)Masks::Ready;
+    g_gen++;
+    return;
+  }
   const fs::path dir = MaskDir();
   {
     std::ifstream sf(dir / "source.txt");
@@ -193,7 +205,6 @@ void MakeMasks() {
       return;
     }
   }
-  const std::string builder = Home(Config::get().mods_builder);
   if (builder.empty() || !fs::exists(builder, ec)) {
     std::lock_guard<std::mutex> lk(g_mu);
     g_message = "Colours need the mod builder (apmod.py: [mods] builder in the config).";
@@ -305,6 +316,26 @@ float HueDist(float a, float b) {
   return std::min(d, 1 - d);
 }
 
+// CIE Lab (D65) <-> sRGB 0-1: skin keeps its blush and shading as differences from the skin's own colour
+float Lin(float c) { return c <= 0.04045f ? c / 12.92f : std::pow((c + 0.055f) / 1.055f, 2.4f); }
+float Gam(float c) { return c <= 0.0031308f ? c * 12.92f : 1.055f * std::pow(c, 1 / 2.4f) - 0.055f; }
+void ToLab(const float *rgb, float *lab) {
+  const float r = Lin(rgb[0]), g = Lin(rgb[1]), b = Lin(rgb[2]);
+  const float x = (0.4124f * r + 0.3576f * g + 0.1805f * b) / 0.95047f, y = 0.2126f * r + 0.7152f * g + 0.0722f * b,
+              z = (0.0193f * r + 0.1192f * g + 0.9505f * b) / 1.08883f;
+  auto f = [](float t) { return t > 0.008856f ? std::cbrt(t) : 7.787f * t + 16.f / 116; };
+  const float fx = f(x), fy = f(y), fz = f(z);
+  lab[0] = 116 * fy - 16, lab[1] = 500 * (fx - fy), lab[2] = 200 * (fy - fz);
+}
+void FromLab(const float *lab, float *rgb) {
+  const float fy = (lab[0] + 16) / 116, fx = fy + lab[1] / 500, fz = fy - lab[2] / 200;
+  auto f = [](float t) { return t > 0.2069f ? t * t * t : (t - 16.f / 116) / 7.787f; };
+  const float x = f(fx) * 0.95047f, y = f(fy), z = f(fz) * 1.08883f;
+  const float r = 3.2406f * x - 1.5372f * y - 0.4986f * z, g = -0.9689f * x + 1.8758f * y + 0.0415f * z,
+              b = 0.0557f * x - 0.2040f * y + 1.0570f * z;
+  rgb[0] = Gam(std::clamp(r, 0.f, 1.f)), rgb[1] = Gam(std::clamp(g, 0.f, 1.f)), rgb[2] = Gam(std::clamp(b, 0.f, 1.f));
+}
+
 // separable Gaussian blur of a w x h plane, mirrored at the edges (as scipy's "reflect")
 void Blur(std::vector<float> &a, int w, int h, float sigma) {
   const int r = (int)(4 * sigma + 0.5f);
@@ -377,6 +408,8 @@ std::vector<float> ScaledPlane(const Mask &m, int ch, const uint8_t *rgba, int w
     } else if (ch == 0) {
       const bool like = HueDist(c[i].h, hh) < 0.05f && std::fabs(c[i].s - hsat) < 0.25f;
       sharp[i] = like ? std::clamp((vhi + 0.02f - c[i].v) / 0.08f, 0.f, 1.f) : 0.f;
+    } else if (ch == 2) {
+      sharp[i] = HueDist(c[i].h, hh) < 0.05f && std::fabs(c[i].s - hsat) < 0.2f;
     } else {
       const Hsv &p = c[i];
       const bool sclera = (p.h > 0.35f && p.h < 0.75f && p.s > 0.04f) || (p.s < 0.12f && p.v > 0.75f);
@@ -391,7 +424,7 @@ std::vector<float> ScaledPlane(const Mask &m, int ch, const uint8_t *rgba, int w
 // the scaled masks of the HD pictures last painted (making one takes a while)
 struct Scaled {
   std::string key;
-  std::vector<float> hair, eyes;
+  std::vector<float> hair, eyes, skin;
 };
 std::list<Scaled> g_scaled;  // g_mu
 
@@ -456,7 +489,7 @@ void Set(const Colors &c) {
     std::lock_guard<std::mutex> lk(g_mu);
     g_colors = c;
   }
-  if (c.hair_on || c.eyes_on) PrepareMasks();
+  if (c.hair_on || c.eyes_on || c.skin_on) PrepareMasks();
   g_gen++;
 }
 
@@ -500,7 +533,7 @@ bool Wants(const std::string &dolphin_name) {
   const Tex *t = Find(dolphin_name);
   if (!t || !(t->looks >> look & 1)) return false;
   std::lock_guard<std::mutex> lk(g_mu);
-  return (g_colors.hair_on || g_colors.eyes_on) && MaskFor(*t, look);
+  return (g_colors.hair_on || g_colors.eyes_on || g_colors.skin_on) && MaskFor(*t, look);
 }
 
 bool Paint(const std::string &dolphin_name, int w, int h, uint8_t *rgba) {
@@ -509,41 +542,56 @@ bool Paint(const std::string &dolphin_name, int w, int h, uint8_t *rgba) {
   const Tex *t = Find(dolphin_name);
   if (!t || !(t->looks >> look & 1)) return false;
   Colors col;
-  std::vector<float> hair, eyes;
-  float hair_v, eye_s;
+  std::vector<float> hair, eyes, skin;
+  float hair_v, eye_s, skin_ref[3];
   const Mask *m;
   std::string key;
   {
     std::lock_guard<std::mutex> lk(g_mu);
     col = g_colors;
-    if (!col.hair_on && !col.eyes_on) return false;
+    if (!col.hair_on && !col.eyes_on && !col.skin_on) return false;
     Mask *mm = MaskFor(*t, look);
     if (!mm || !LoadMask(*mm)) return false;
     m = mm;  // (its pixels don't change once read)
     hair_v = m->hair_v, eye_s = m->eye_s;
+    std::copy(m->skin, m->skin + 3, skin_ref);
     if (w == m->w && h == m->h) {
-      hair.resize((size_t)w * h), eyes.resize((size_t)w * h);
-      for (size_t i = 0; i < hair.size(); ++i) hair[i] = m->px[i * 3] / 255.f, eyes[i] = m->px[i * 3 + 1] / 255.f;
+      hair.resize((size_t)w * h), eyes.resize((size_t)w * h), skin.resize((size_t)w * h);
+      for (size_t i = 0; i < hair.size(); ++i)
+        hair[i] = m->px[i * 3] / 255.f, eyes[i] = m->px[i * 3 + 1] / 255.f, skin[i] = m->px[i * 3 + 2] / 255.f;
     } else {
       key = m->file + "@" + std::to_string(w) + "x" + std::to_string(h) + "#" + dolphin_name;
       auto it = std::find_if(g_scaled.begin(), g_scaled.end(), [&](const Scaled &s) { return s.key == key; });
-      if (it != g_scaled.end()) hair = it->hair, eyes = it->eyes, key.clear();
+      if (it != g_scaled.end()) hair = it->hair, eyes = it->eyes, skin = it->skin, key.clear();
     }
   }
   if (!key.empty()) {  // (made outside the lock: it takes a while on a large picture)
-    hair = ScaledPlane(*m, 0, rgba, w, h), eyes = ScaledPlane(*m, 1, rgba, w, h);
+    hair = ScaledPlane(*m, 0, rgba, w, h), eyes = ScaledPlane(*m, 1, rgba, w, h), skin = ScaledPlane(*m, 2, rgba, w, h);
     std::lock_guard<std::mutex> lk(g_mu);
-    g_scaled.push_front({key, hair, eyes});
+    g_scaled.push_front({key, hair, eyes, skin});
     if (g_scaled.size() > 6) g_scaled.pop_back();
   }
   const Hsv eye = ToHsv(col.eyes[0], col.eyes[1], col.eyes[2]);
   const float vscale = 0.6f + 0.4f * eye.v / 0.6f;
+  // skin: lightness scaled by the new tone's over the old, colour moved by the same amount (blush, lips'
+  // edges and shading keep their difference from the skin, a little less of it on a darker tone)
+  float ref_lab[3], tone_lab[3];
+  ToLab(skin_ref, ref_lab), ToLab(col.skin, tone_lab);
+  const float lscale = tone_lab[0] / std::max(ref_lab[0], 1.f), cscale = std::clamp(lscale, 0.6f, 1.f);
   bool changed = false;
   for (size_t i = 0; i < hair.size(); ++i) {
-    const float wh = col.hair_on ? hair[i] : 0.f, we = col.eyes_on ? eyes[i] : 0.f;
-    if (wh <= 0.f && we <= 0.f) continue;
+    const float wh = col.hair_on ? hair[i] : 0.f, we = col.eyes_on ? eyes[i] : 0.f, ws = col.skin_on ? skin[i] : 0.f;
+    if (wh <= 0.f && we <= 0.f && ws <= 0.f) continue;
     uint8_t *p = rgba + i * 4;
     float c[3] = {p[0] / 255.f, p[1] / 255.f, p[2] / 255.f};
+    if (ws > 0) {
+      float lab[3], n[3];
+      ToLab(c, lab);
+      lab[0] = std::clamp(lab[0] * lscale, 0.f, 100.f);
+      lab[1] = tone_lab[1] + (lab[1] - ref_lab[1]) * cscale, lab[2] = tone_lab[2] + (lab[2] - ref_lab[2]) * cscale;
+      FromLab(lab, n);
+      for (int k = 0; k < 3; ++k) c[k] = c[k] * (1 - ws) + n[k] * ws;
+    }
     if (wh > 0) {
       float r = std::max({c[0], c[1], c[2]}) / hair_v;
       if (r > 1) r = 1 + (r - 1) * 0.35f;
@@ -566,7 +614,7 @@ void SaveSlot(int slot) {
   const Colors c = Get();
   std::error_code ec;
   const fs::path file = Companion(slot);
-  if (!c.hair_on && !c.eyes_on) {
+  if (!c.hair_on && !c.eyes_on && !c.skin_on) {
     fs::remove(file, ec);
     return;
   }
@@ -574,6 +622,7 @@ void SaveSlot(int slot) {
   out << "# the player's colours (Animal Parade port: the in-game menu's Character tab)\n";
   if (c.hair_on) out << "hair " << Hex(c.hair) << "\n";
   if (c.eyes_on) out << "eyes " << Hex(c.eyes) << "\n";
+  if (c.skin_on) out << "skin " << Hex(c.skin) << "\n";
   if (!out) std::cerr << "[Looks] couldn't write " << file.string() << std::endl;
 }
 
@@ -585,23 +634,50 @@ void LoadSlot(int slot) {
     while (in >> key >> value) {
       if (key == "hair") c.hair_on = ParseHex(value, c.hair);
       else if (key == "eyes") c.eyes_on = ParseHex(value, c.eyes);
+      else if (key == "skin") c.skin_on = ParseHex(value, c.skin);
     }
   }
-  // NWII_LOOKS="hair=#RRGGBB,eyes=#RRGGBB": these colours for any save loaded (tests)
+  // NWII_LOOKS="hair=#RRGGBB,eyes=#RRGGBB,skin=#RRGGBB": these colours for any save loaded (tests)
   if (const char *env = std::getenv("NWII_LOOKS")) {
     std::stringstream ss(env);
     std::string part;
     while (std::getline(ss, part, ',')) {
       if (part.rfind("hair=", 0) == 0) c.hair_on = ParseHex(part.substr(5), c.hair);
       if (part.rfind("eyes=", 0) == 0) c.eyes_on = ParseHex(part.substr(5), c.eyes);
+      if (part.rfind("skin=", 0) == 0) c.skin_on = ParseHex(part.substr(5), c.skin);
     }
   }
-  if (c.hair_on || c.eyes_on)
+  if (c.hair_on || c.eyes_on || c.skin_on)
     std::cout << "[Looks] slot " << slot + 1 << ":" << (c.hair_on ? " hair " + Hex(c.hair) : "")
-              << (c.eyes_on ? " eyes " + Hex(c.eyes) : "") << std::endl;
+              << (c.eyes_on ? " eyes " + Hex(c.eyes) : "") << (c.skin_on ? " skin " + Hex(c.skin) : "") << std::endl;
   Set(c);
 }
 
 void NewGame() { Set(Colors{}); }
+
+void SkinTone(float tone, float warmth, float *rgb) {
+  // light to deep along natural skin colours, then warmer (yellow-red) or cooler (pink)
+  static const float stops[6][3] = {{0.984f, 0.902f, 0.843f}, {0.949f, 0.796f, 0.690f}, {0.886f, 0.682f, 0.533f},
+                                    {0.776f, 0.557f, 0.400f}, {0.604f, 0.400f, 0.267f}, {0.369f, 0.231f, 0.153f}};
+  const float f = std::clamp(tone, 0.f, 1.f) * 5;
+  const int i = std::min(4, (int)f);
+  const float t = f - i;
+  float c[3], lab[3];
+  for (int k = 0; k < 3; ++k) c[k] = stops[i][k] * (1 - t) + stops[i + 1][k] * t;
+  ToLab(c, lab);
+  lab[1] += std::clamp(warmth, -1.f, 1.f) * 3.f, lab[2] += std::clamp(warmth, -1.f, 1.f) * 9.f;
+  FromLab(lab, rgb);
+}
+
+void ToneOf(const float *rgb, float *tone, float *warmth) {
+  float best = 1e9f;
+  for (int i = 0; i <= 100; ++i)
+    for (int j = -10; j <= 10; ++j) {
+      float c[3];
+      SkinTone(i / 100.f, j / 10.f, c);
+      const float d = (c[0] - rgb[0]) * (c[0] - rgb[0]) + (c[1] - rgb[1]) * (c[1] - rgb[1]) + (c[2] - rgb[2]) * (c[2] - rgb[2]);
+      if (d < best) best = d, *tone = i / 100.f, *warmth = j / 10.f;
+    }
+}
 
 }  // namespace nwii::runtime::looks
