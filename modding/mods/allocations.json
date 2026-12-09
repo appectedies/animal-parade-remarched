@@ -3,14 +3,11 @@
   "template-heart-chain/part1": 465,
   "template-heart-chain/part2_no": 467,
   "template-heart-chain/part2_yes": 466,
-  "template-heart-chain/part3": 468,
-  "test-chain-boost/boost": 487,
-  "test-named-ids/part2": 280
+  "template-heart-chain/part3": 468
  },
  "flags": {
   "template-heart-chain/garden": 321,
-  "template-heart-chain/step": 320,
-  "test-named-ids/greeted": 319
+  "template-heart-chain/step": 320
  },
  "messages": {
   "template-heart-chain/p1_answers": 28005,
@@ -30,9 +27,6 @@
   "template-heart-chain/p3_gift": 28017,
   "template-heart-chain/p3_got": 28018,
   "template-heart-chain/p3_hello": 28015,
-  "template-heart-chain/p3_story": 28016,
-  "test-chain-boost/done": 28020,
-  "test-named-ids/bye": 28001,
-  "test-named-ids/hello": 28000
+  "template-heart-chain/p3_story": 28016
  }
 }

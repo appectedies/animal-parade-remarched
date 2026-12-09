@@ -9,10 +9,5 @@ ghidra/AnimalParade.gpr
 ghidra/main.elf
 # the HD texture pack (7 GB; lives in Dolphin's Load/Textures folder too)
 mods/hd-textures/textures/
-# made by mods/test-furniture/make_textures.py from the player's game
-mods/test-furniture/blue_cabinet.png
-mods/test-house-themes/*.png
-mods/test-clothes/*.png
-mods/test-new-clothes/*.png
 mods/example-radish/*.png
 mods/example-radish/*.glb

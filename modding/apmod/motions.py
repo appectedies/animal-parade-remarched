@@ -1,5 +1,5 @@
-"""Names for cutscene motions and effects, from watching them in the game (mods/test-motion-catalog,
-2026-11-22: each one played with a caption and photographed three times, at about 0.4, 1 and 2 s).
+"""Names for cutscene motions and effects, from watching them in the game
+(2026-11-22: each one played with a caption and photographed three times, at about 0.4, 1 and 2 s).
 
 Motions: actor_motion(actor, n, 1, 0, ~-1f, ~-1f), after motion_load(actor, n). A number means the same
 move for every character with the same body type (cg/3d/chr/mot/MOCnn). The names describe what the

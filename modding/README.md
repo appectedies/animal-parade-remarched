@@ -510,13 +510,13 @@ every fish and every fishing area with each fish's share, `reference/fishing.jso
   an outdoor map (`"map"`, the numbers in `reference/fishing.txt`) or a mine map (`"mine"`), even one
   with no fishing yet. `size` is the box's whole width (confirmed in-game).
 
-`mods/test-fishing` (switch it on to try it) is an area finder: every area catches only the fish
-numbered like it (area 19 catches fish 19, the Saury), in any weather, time and season.
-Confirmed in-game (2026-12-01): with it on, the pond on Area 3 (PC-Mtn) caught Saury in its middle (area
+A handy way to find an area: make every area catch only the fish numbered like it (area 19 catches
+fish 19, the Saury), in any weather, time and season, then fish where you want to know.
+Confirmed in-game (2026-12-01): that way the pond on Area 3 (PC-Mtn) caught Saury in its middle (area
 19, the box `FLD052fpl000`), so the areas, the boxes' rows and fish edits (weight, "when") all work.
-`mods/test-fishing-boxes` tests the boxes on that pond: its big box re-pointed to area 48 (Swordfish),
-the bank boxes sunk out of the way, and a new 10-wide box at the centre for area 49 (Sardine) - Sardine
-only in the middle means `size` is the whole width, almost everywhere means half. Confirmed in-game
+Boxes were tested on that pond: its big box re-pointed to area 48 (Swordfish), the bank boxes sunk out
+of the way, and a new 10-wide box at the centre for area 49 (Sardine) - Sardine only in the middle
+means `size` is the whole width, almost everywhere means half. Confirmed in-game
 (2026-12-01): Swordfish at the edges and Sardine around the middle, so editing and adding boxes work
 and `size` is the whole width.
 
@@ -535,7 +535,7 @@ phone order) sells pieces by their slot number.
  "shops": {"13": {"add": [{"copy_from": {"id": 63, "tab": 0}, "id": 175, "name": "Test Cabinet", "price": 10}]}}
 ```
 
-`mods/test-furniture` is that example. Confirmed in-game (2026-12-02): the Test Cabinet was sold at the
+Confirmed in-game (2026-12-02): a Test Cabinet made this way was sold at the
 carpenter, delivered, and placed in the house.
 
 New furniture can have its own model: `furniture_models` copies a furniture model (`"PRP063"`, or a
@@ -550,8 +550,8 @@ item models and new events (183 in all).
  "furniture": {"176": {"copy_from": 63, "name": "Blue Cabinet", "model": "blue_cabinet", "variant": 0}}
 ```
 
-`mods/test-furniture` adds that Blue Cabinet too (run its `make_textures.py` first: it paints the
-texture from your copy of the game). Confirmed in-game (2026-12-02): the Blue Cabinet was bought,
+Mods can't ship the game's textures: paint a recolour from your own copy of the game (export the
+model, edit its texture). Confirmed in-game (2026-12-02): a Blue Cabinet made this way was bought,
 placed, and shows its blue model.
 
 House themes (`apmod/house_themes.py`): the carpenter's remodels (shop 12 tab 1, orders 11-14 in
@@ -571,9 +571,9 @@ loaded (by `build` and by the port), so it works in Dolphin and the port alike:
 ```
 
 `reference/house_themes.txt` lists each theme's files and textures (names and sizes). The level is
-the shop's House Lv. (2-4). `mods/test-house-themes` paints every theme's roof purple and tints its
-rooms green at Lv. 2-4 (run its `make_textures.py` first). Checked offscreen: the port loads it
-(24 textures in 24 files) and the late-game save's room shows the green tint. Confirmed in-game (2026-12-02): the house's roof shows purple. A new fifth theme
+the shop's House Lv. (2-4). A test that painted every theme's roof purple and tinted its
+rooms green at Lv. 2-4 was checked offscreen (the port loads 24 textures in 24 files, and the
+late-game save's room shows the green tint) and confirmed in-game (2026-12-02): the house's roof shows purple. A new fifth theme
 would need port code (the 13-model layout is fixed in the game's code) and isn't supported.
 
 Clothes (`param_la/<lang>/<gender>/menu/costume.dat` and `costume_text.dat`, the copies the game reads;
@@ -603,9 +603,9 @@ What each record looks like (`costume_dat.looks()`; the model or textures are li
   and Red Straw Hats are one model, styles 0 and 1).
 
 Recolouring uses the `textures` section on those files (by texture name, or number for unnamed ones).
-`mods/test-clothes` recolours the Normal outfit's clothes for both players (and the second set),
-leaving face, skin and hair alone, and the Blue Straw Hat (style 0 of ATC070 / ATC148); run its
-`make_textures.py` first. Checked offscreen: it builds, and the port loads its 6 textures. Confirmed in-game (2026-12-03): the recoloured Normal outfit and straw hat show. Children's
+A test recoloured the Normal outfit's clothes for both players (and the second set), leaving face,
+skin and hair alone, and the Blue Straw Hat (style 0 of ATC070 / ATC148). Checked offscreen: it builds,
+and the port loads its 6 textures. Confirmed in-game (2026-12-03): the recoloured Normal outfit and straw hat show. Children's
 outfit textures (`.tex`) are another format, not handled yet.
 
 `clothes` changes a record's text and fields by number (all 12 language copies get the same text):
@@ -641,8 +641,8 @@ ATC model with new textures (or a `.glb` shape) into a spare file, like `furnitu
 
 (An accessory entry is `model`, `attach` point, `variant` = texture within the model, `flag`.) New
 **player outfits** aren't possible yet: each body's model table (`ChDL_Pc.cd0`) has exactly 27 outfit
-slots, all used. `mods/test-new-clothes` adds a Green Straw Hat for the male and female player, sold
-for 10G on the clothing shop's accessories tab (run its `make_textures.py` first). Checked offscreen:
+slots, all used. A test added a Green Straw Hat for the male and female player, sold
+for 10G on the clothing shop's accessories tab. Checked offscreen:
 the build makes both models and 472 records in every language copy, and the port reads a slot's
 `.clothes` file when the slot loads. Confirmed in-game (2026-12-03): the Green Straw Hat was bought, worn, and still
 owned after saving and loading the save again.
@@ -695,7 +695,7 @@ makes it appraisable: the game finds rows by item number (main.dol 0x801B11EC-0x
 the row count from the file, with no fixed list of Wonderfuls or ores. To make a new Wonderful or ore
 type, copy an existing one into a free slot, give it a row here, and put it in a floor's
 `crystal_items` (16 slots, 6 used) or `rock_items` (16 slots, 7 used) with a weight.
-`mods/test-appraisal` does both (new Moonstone from Red Wonderfuls; a new Pink Wonderful in the
+A test did both (new Moonstone from Red Wonderfuls; a new Pink Wonderful in the
 Garmon Lower Mine, floors 1-3). Confirmed in-game 2026-12-01: a Red Wonderful appraised to the new
 Moonstone; the new Pink Wonderful turned up in the mine's crystal rocks and appraised to the new
 Rose Quartz, so new Wonderful types work end to end.
@@ -769,7 +769,7 @@ the mix's seed item:
 - `only`: `true` = just the listed crops. `log`: `true` = a line in the game's log per planted tile.
 - A new mix is a seed item the game lets you plant: 70-143 (126-143 and 89 are free; the build makes
   them seeds). Make it a copy of a seed mix on the Items tab (`copy_from` 116 keeps its model and
-  icon), name it and add it to a shop. `mods/test-seed-mixes` has a spring mix of only Strawberries and
+  icon), name it and add it to a shop. Tested with a spring mix of only Strawberries and
   Turnips (3:1) and a Winter Seed Mix (item 126).
 
 The port answers the game's seed-to-crop-row lookup (0x80156FE8) when it is called from the planting
@@ -1249,7 +1249,7 @@ the mod.json and in event scripts (not in comments). Where the numbers come from
   `matsuzawa/`, which events 256-258 use); item models share the same pool.
 
 `build` warns when two mods set the same message, and stops when two mods patch the same code bytes.
-`mods/test-named-ids` shows all of it.
+`mods/template-heart-chain` uses named events, flags and messages.
 
 ### Adding a new event
 `events` adds an event in one of the game's empty event slots: main.dol's event table (0x80485160,
@@ -1314,7 +1314,7 @@ block (the game skips an event that has no block at all) (`mods/example-hamilton
   that raises or lowers affection and gives a gift, and a flag that records the answer for follow-up
   events. Its `heart.opal` marks every line to change with `CHANGE`.
 - **Motions and effects in cutscenes** (a survey of all 1280 event scripts, then each one watched in
-  the game with `mods/test-motion-catalog`, 2026-11-22). The names are in `apmod/motions.py`.
+  the game, each played with a caption, 2026-11-22). The names are in `apmod/motions.py`.
   - `motion_load(actor, n)` (before `wait_loaded(0)`) loads, `actor_motion(actor, n, 1, 0, ~-1f, ~-1f)`
     plays motion n. Motions are files `cg/3d/chr/mot/MOCnn/mocnn0NNN.motma`, one folder per body type,
     so a number means the same move for everyone who shares a body. Some are one character's own:
@@ -1340,9 +1340,6 @@ block (the game skips an event that has no block at all) (`mods/example-hamilton
   - Faces (`actor_face(actor, n)`, 0-15, the same numbers emote presets use): 0 normal, 1 happy,
     2 troubled, 3 annoyed, 4 laughing, 6 upset, 7 angry, 10 / 11 shocked, 8 / 12 / 15 eyes closed
     (`apmod/motions.py`).
-  - `mods/test-motion-catalog` (off by default) plays them all, each with a caption: step out of your
-    house and press A to go on. Change its lists and run `make_catalog.py` to see others
-    (`--faces`, `--effects-only` or `--effects=55,135` for shorter runs).
 - Script commands for variables: `add_var(40, #500)` adds 500 G (world variable 40 = money; `set_var`
   sets), `add_chara_var(17, 1, #100)` adds 100 affection with Hamilton (`set_chara_var`, `sub_chara_var`).
 
@@ -1469,9 +1466,8 @@ after adding a flag). On loading a save the log lists each rule and whether it c
 (or which condition blocks it). Dolphin can't run them.
 
 Checked offscreen: the engine loads, resolves named flags and evaluates the conditions against the
-save (an evening-only rule blocked at 6:40 am, a spring rule passing). A rule actually being said in a
-conversation is not yet tested: `mods/test-talk-rules` (disabled) makes Hamilton greet you and answer
-with new lines; enable it and talk to him.
+save (an evening-only rule blocked at 6:40 am, a spring rule passing). Confirmed in-game (2026-11-23):
+a greeting rule and a main-line rule for Hamilton were said in conversation.
 
 The gift-related lines, the same numbers in every villager's talk file:
 
@@ -1581,11 +1577,9 @@ Princess, Harvest King and Wizard are unchanged. `mod.json` is generated from yo
 Confirmed in-game with a female player and Renee (2026-10-18): her first love event, romantic talk, and
 the rival block. Not yet reached: later love events, the Blue Feather proposal (`0x312` schedules the
 wedding: world variable 190 = partner, 78 = engaged), the wedding, living together and children.
-`mods/test-romance-boost` (disabled) sets Renee to 5 hearts for testing.
-`mods/test-proposal` (disabled) readies Renee's proposal (event 773: affection 900, flag 2067 = her
-last heart event, the Blue Feather held, house level 1+ (world variable 85, 0-4), not engaged): walk into
-Town Hall once (and a second time if your house hasn't been extended), then hold the Blue Feather and
-talk to Renee. The wedding (775) follows on the wedding day the proposal puts on the calendar.
+Renee's proposal (event 773) needs affection 900, flag 2067 (her
+last heart event), the Blue Feather held, house level 1+ (world variable 85, 0-4) and not being engaged;
+then hold the Blue Feather and talk to her. The wedding (775) follows on the wedding day the proposal puts on the calendar.
 
 **What villagers call your spouse** (native port, `romance.lua`): `param_la/<language>/<gender>/chara/
 ptnrCallName_W.stb` (wife) or `_M` (husband) holds, per villager, your spouse's name and, for their
@@ -1699,7 +1693,7 @@ Script command handlers get their arguments through r6 (Ghidra shows it as `in_r
 - [x] text tables (`.db`) read/written byte-identically; `event_triggers` and `event_conditions` editing, confirmed in-game: the mayor's Harmony Day visit (sub event 349) made to play every time you leave the house (2026-10-16). Main-story events stay gated by story flags
 - [x] villager schedules (`schedules`): confirmed in-game (2026-10-17): day types, days off by area, multi-step days, a new Church Grounds visit (in through the church, out its door); farm visits by non-family don't happen
 - [x] gift values per villager (`gifts`): confirmed in-game, Apple Pie at 100 for Hamilton gave his top reaction and a full heart (2026-10-17)
-- [x] weather and festival conditions confirmed in-game (`test-weather-festival`, 2026-10-17): festival day, sunny (code 1), cloudy, rain, thunderstorm; clear (0), typhoon and snow codes not seen yet; wind strength = world variable 7, confirmed in-game
+- [x] weather and festival conditions confirmed in-game (2026-10-17): festival day, sunny (code 1), cloudy, rain, thunderstorm; clear (0), typhoon and snow codes not seen yet; wind strength = world variable 7, confirmed in-game
 - [x] template heart event (`template-heart-event`, sub event 213): talk trigger with time window, 2-heart condition, three-answer choice, +1 heart with gift and -1 heart confirmed in-game (2026-10-16)
 - [x] movement: walking and camera glides confirmed in-game (`example-hamilton-walk`, 2026-10-16); mode 1 = glide without walk animation
 - [x] talk-triggered events and readable conditions, confirmed in-game with `example-hamilton-talk`: talk trigger, talk camera, item in rucksack, hour, money via `add_var` (2026-10-16); `add_chara_var(17, 1, #100)` = +1 heart in the Friends menu, confirmed (2026-10-16)
@@ -1711,7 +1705,7 @@ Script command handlers get their arguments through r6 (Ghidra shows it as `in_r
 - [x] player hair recolor (`mods/recolor-look`): confirmed in-game 2026-10-19 (girl A blonde on character select, girl B black in play); eyes, map marker, HUD bust and save screen confirmed in-game 2026-10-19 (small pale shine band can remain in 2D hair); skin not yet
 - [x] same-sex romance: love events, romantic talk, rival block confirmed (2026-10-18), rival events return after marrying someone else (port, 2026-11-25); proposal/wedding/children untested
 - [x] `.tak` DAT chunk decoded (line chances, via Ghidra); `talk_chances` confirmed in-game (2026-10-18: Hamilton gave no gift reaction with lines 0-4 at 0%, line 15 still played)
-- [x] custom talk rules (`talk_rules`, native port): greeting rule and main-line rule confirmed in-game with `test-talk-rules` (2026-11-23)
+- [x] custom talk rules (`talk_rules`, native port): greeting rule and main-line rule confirmed in-game (2026-11-23)
 - [x] models: meshes, materials, textures, node placement decoded; OBJ export for 1,657 of 1,697 files (2026-10-14)
 - [x] models: glTF (.glb) export with names, vertex colors, transparency, glows, season/hour view (2026-10-14)
 - [x] models: renaming material tags via `model_names` (light hours confirmed in-game, 2026-10-14)
