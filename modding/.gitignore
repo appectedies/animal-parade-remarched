@@ -9,5 +9,5 @@ ghidra/AnimalParade.gpr
 ghidra/main.elf
 # the HD texture pack (7 GB; lives in Dolphin's Load/Textures folder too)
 mods/hd-textures/textures/
-mods/example-radish/*.png
-mods/example-radish/*.glb
+examples/example-radish/*.png
+examples/example-radish/*.glb

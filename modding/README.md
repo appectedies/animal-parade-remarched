@@ -375,6 +375,9 @@ Make `mods/<your-mod>/mod.json`. List only what you change; several mods can tou
 item or shop. `"priority"` (default 0) sets the order: higher numbers apply later and win.
 `"enabled": false` skips a mod.
 
+Worked examples and templates are in `examples/`, outside the mods folder so they don't fill the mod
+list. To try one, or to start from one, copy its folder into your mods folder.
+
 ```json
 {
  "name": "Cheap Turnips",
@@ -447,7 +450,7 @@ from `export-model`'s output) and `textures` are applied like the model-file sec
 names, using the original's mesh, material and texture names. Afterwards the copy's names take its
 number (`T_CRP037_KABU` → `T_CRP300_KABU`). Without `copy_from` the existing model of that number is
 edited in place. Point a crop at the new models with `"models": [0, 300, 301, ...]`. The archives
-rebuild byte-identical when nothing changes. `mods/example-radish` makes its PNG and GLB files with
+rebuild byte-identical when nothing changes. `examples/example-radish` makes its PNG and GLB files with
 `make_radish.py GAME_FILES` from your own copy of the game, so the mod itself contains no game assets.
 
 **New crops:** use crop row 19 or rows **55–73**. A seed must be item 70 + its crop row (every vanilla
@@ -457,7 +460,7 @@ mod uses item 89 or 124–143 the build adds small code patches (Riivolution `<m
 against the original instructions) that make them seeds too. Row 54 is not free: it's the withered
 crop a plant turns into when its season ends (pulled out, not harvested; the game checks for row 54 by
 number), and rows without seeds can still have models (124–135 are rocks, stumps and ore veins).
-Copy an existing crop row with `copy_from` so its model groups and flag come along. `mods/example-radish` (confirmed in-game)
+Copy an existing crop row with `copy_from` so its model groups and flag come along. `examples/example-radish` (confirmed in-game)
 adds Radish in row 55: seed item 125 copied from Turnip Seeds and sold at Marimba's, the crop row
 copied from turnip, and four new harvest items in unused slots.
 
@@ -739,7 +742,7 @@ The player's choices are saved in the mod's folder as `settings.json` (`{"price"
 missing or out of range uses the default (numbers are clamped to `min`/`max`). Don't ship a
 `settings.json` with a mod, so updating the mod keeps the player's choices. Settings apply when the
 mods are built (on Play, or after a restart when changed in the game's menu); `apmod.py build`
-applies them too, for Dolphin. `mods/example-cheap-turnips` uses all three.
+applies them too, for Dolphin. `examples/example-cheap-turnips` uses all three.
 
 In the Mod Manager (`apmod-gui.py`), the **Mod settings** tab edits a mod's settings (add, remove,
 reorder; ID, label, type, description, lowest/highest/step, options, default; renaming an ID renames
@@ -975,7 +978,7 @@ Material and mesh names (FNTD name table) carry tags that the game parses at loa
 | `_RT...`, `_wdRT...`, `_wtRT...` | mesh | Rotation / wind sway animation (e.g. the bushes' `wdRTxB003xB006000`: axis `x`, then two strengths, the second always double the first). The sway follows the day's wind level (none, light, strong, typhoon/blizzard), so the two numbers may be strengths for different wind levels; not decoded yet. |
 
 A mod can rename these with `model_names` (path of the model, then old name -> new name; the new
-name must be the same length). `mods/example-noon-lights` turns the starting house's lights on at
+name must be the same length). `examples/example-noon-lights` turns the starting house's lights on at
 12:00 (confirmed in-game):
 
 ```json
@@ -1196,7 +1199,7 @@ The event system is data-driven, and most of it is plain text that the game pars
 - `msglang/<lang>/<gender>/*.mpc`: the events' dialogue (see Dialogue).
 
 ### Writing an event scene
-`scripts` replaces an event's script with one written as text (`mods/example-mayor-gift/mayor_gift.opal`):
+`scripts` replaces an event's script with one written as text (`examples/example-mayor-gift/mayor_gift.opal`):
 
 ```
 actor_load(17)                         // Hamilton
@@ -1249,14 +1252,14 @@ the mod.json and in event scripts (not in comments). Where the numbers come from
   `matsuzawa/`, which events 256-258 use); item models share the same pool.
 
 `build` warns when two mods set the same message, and stops when two mods patch the same code bytes.
-`mods/template-heart-chain` uses named events, flags and messages.
+`examples/template-heart-chain` uses named events, flags and messages.
 
 ### Adding a new event
 `events` adds an event in one of the game's empty event slots: main.dol's event table (0x80485160,
 3322 x [category 0 main / 1 sub / 2 love, script file number, character variant]) has entries with no
 script and no trigger, e.g. sub events 208-226. The build puts the script into a spare disc file,
 points the table entry at it with a Riivolution memory patch, and adds the trigger and a condition
-block (the game skips an event that has no block at all) (`mods/example-hamilton-errand`):
+block (the game skips an event that has no block at all) (`examples/example-hamilton-errand`):
 
 ```
 "events": {"208": {"script": "errand_1.opal",
@@ -1296,9 +1299,9 @@ block (the game skips an event that has no block at all) (`mods/example-hamilton
   Seasons have 28 days. (From `festival.dat` and the check at 0x8012E15C.)
 - Triggers: `"type": "map"` (entering a map, see trigger keys) or `"type": "talk"` with `"charaId"`
   (talking to that villager, optionally only on `mapCtg`/`mapId`). A talk event plays wherever you
-  stand, so its script uses the talk camera instead of positions (`mods/example-hamilton-talk`):
+  stand, so its script uses the talk camera instead of positions (`examples/example-hamilton-talk`):
   `cam_talk(0, 17)`, then `actor_turn_to(17, 0, ~0.6f, 1)` / `actor_turn_wait(17)`.
-- Movement (`mods/example-hamilton-walk`): `actor_walk(17, x, z, 0)` starts Hamilton walking (mode 1
+- Movement (`examples/example-hamilton-walk`): `actor_walk(17, x, z, 0)` starts Hamilton walking (mode 1
   glides the actor without a walking animation, keeping whatever motion is playing; the game has
   no run mode here) and the script goes straight on, so several actors and the
   camera can move at once; `actor_move_wait(17)` waits until he has arrived. `cam_move_pos(x, y, z,
@@ -1309,7 +1312,7 @@ block (the game skips an event that has no block at all) (`mods/example-hamilton
   Walking speed scales with distance (same walk animation, played faster for a longer move; tested
   with 2, 4.6 and 10 units), so a move takes roughly the same time however far it goes. For a slow,
   long walk, chain several short `actor_walk` + `actor_move_wait` legs.
-- **Template:** `mods/template-heart-event` is a complete heart event to copy: a talk trigger with a
+- **Template:** `examples/template-heart-event` is a complete heart event to copy: a talk trigger with a
   time window, an affection condition (100 points per heart), the talk camera, a three-answer choice
   that raises or lowers affection and gives a gift, and a flag that records the answer for follow-up
   events. Its `heart.opal` marks every line to change with `CHANGE`.
@@ -1332,7 +1335,7 @@ block (the game skips an event that has no block at all) (`mods/example-hamilton
     110 scribble bubble (confused), 111 sweat drop, 112 blush, 113 music note, 114 flash lines
     (startled), 116 twinkling stars, 117 clovers, 118 tear, 120 music notes; 17 / 19 / 21 item-get
     sparkles. (102, 107, 109, 115, 119, 822 and 823 showed nothing on Hamilton.)
-  - **Handing over an item**, as the game's own scenes do it (120 scenes; `mods/template-heart-event`
+  - **Handing over an item**, as the game's own scenes do it (120 scenes; `examples/template-heart-event`
     now does it): the jingle `sound?(211)`, an effect slot on the player `cmd_28b(#0, 0, 0)`, a sparkle
     `cmd_28d(#0, 19, 1, -1, 0f, 0f, 0f)` (or 17 / 21), the player's receive motion
     `actor_motion(0, 166, 1, 0, ~-1f, ~-1f)` (loaded with `motion_load(0, 166)`), then
@@ -1596,7 +1599,7 @@ game's language). Seen working in test runs: the wife names chosen at load for a
 woman, and swapped in after a test marriage mid-game (the game kept running normally); the family
 words and the children's lines themselves haven't been seen in game yet.
 
-## Player looks (`mods/recolor-look`)
+## Player looks
 
 The new-game screen offers four fixed looks (boy A, girl A with long hair, girl B with short hair,
 boy B): world variable 35 is the gender, 32 the look (0/1), 34 the outfit (0-26). Each look is 27
@@ -1605,10 +1608,8 @@ complete models in `cg/3d/chr/model/PCC` (boy A 0-26, girl A 27-53, boy B 121-14
 `T_Body` texture holding skin, hair, eyes and clothes, and a 256x256 sheet of eye/brow/mouth
 expressions. So changing a look means repainting the same parts of 27 textures.
 
-`mods/recolor-look/make.py` does that for hair and eyes: set `settings.json`
-(`{"looks": {"girl_b": {"hair": "#26252B", "eyes": "#3A7BD5"}}}`, each color optional), run
-`python3 mods/recolor-look/make.py`, then build. It writes, from your disc (the images aren't part of the
-mod; `.gitignore` keeps them out):
+A proof-of-concept recolour (not included; an in-game character customisation mod is planned instead)
+did that for hair and eyes, from the player's disc. What it painted:
 
 - the 27 body textures: hair found from the hair mesh's own texture area plus darker hair-colored
   pixels in the face corner (the hairline and the hair behind the neck are painted on the face mesh),
@@ -1701,8 +1702,8 @@ Script command handlers get their arguments through r6 (Ghidra shows it as `in_r
 - [x] OPAL scripts: format, VM, command table, ~60 commands named, text assembler; new scene `example-mayor-gift` confirmed in-game: dialogue, choice and `give_item` (0x306); a full rucksack gets the game's own throw-away screen after the event (2026-10-16)
 - [ ] remaining OPAL commands
 - [x] named events/flags/messages + allocations.json, 1373 event slots, 183 spare script files, clash checks; confirmed in-game 2026-10-19 (love-category slot 847, named sub event 280, flag 319, message ids 28000+)
-- [x] heart event chain template (`mods/template-heart-chain`): confirmed in-game 2026-10-19 (parts 1, 2 "yes" with seeds, 3 with Apple Pie; the "not now" version untested)
-- [x] player hair recolor (`mods/recolor-look`): confirmed in-game 2026-10-19 (girl A blonde on character select, girl B black in play); eyes, map marker, HUD bust and save screen confirmed in-game 2026-10-19 (small pale shine band can remain in 2D hair); skin not yet
+- [x] heart event chain template (`examples/template-heart-chain`): confirmed in-game 2026-10-19 (parts 1, 2 "yes" with seeds, 3 with Apple Pie; the "not now" version untested)
+- [x] player hair recolor (proof of concept, not included): confirmed in-game 2026-10-19 (girl A blonde on character select, girl B black in play); eyes, map marker, HUD bust and save screen confirmed in-game 2026-10-19 (small pale shine band can remain in 2D hair); skin not yet
 - [x] same-sex romance: love events, romantic talk, rival block confirmed (2026-10-18), rival events return after marrying someone else (port, 2026-11-25); proposal/wedding/children untested
 - [x] `.tak` DAT chunk decoded (line chances, via Ghidra); `talk_chances` confirmed in-game (2026-10-18: Hamilton gave no gift reaction with lines 0-4 at 0%, line 15 still played)
 - [x] custom talk rules (`talk_rules`, native port): greeting rule and main-line rule confirmed in-game (2026-11-23)

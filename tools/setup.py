@@ -241,7 +241,7 @@ def write_config(game_folder):
         raise Failed(f"{BASE_CONFIG.name} has no input_game_dir line")
     if WORK != ROOT:   # the config is in the work folder: point it at the mod builder here, and mods there
         mods = WORK / "mods"
-        if not mods.exists():   # the example mods (all switched off) to start from
+        if not mods.exists():   # the bundled mods (all switched off) to start from; examples stay in modding/examples
             shutil.copytree(ROOT / "modding/mods", mods, ignore=shutil.ignore_patterns("__pycache__"))
         for key, value in (("builder", ROOT / "modding/apmod.py"), ("folder", mods)):
             new, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{value.as_posix()}"', new)
