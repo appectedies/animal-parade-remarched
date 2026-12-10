@@ -29,6 +29,7 @@ out=release/$name
 mkdir -p release
 
 echo "== the kit and the recompiler (cross-compiled with Zig)"
+mkdir -p kit-build/win
 sh tools/build-win.sh "$zig" nwiirecomp AnimalParade > kit-build/win/build.log 2>&1 || true
 [ -f kit-build/win/cmake/nWiiRecomp/nwiirecomp.exe ] ||
   { echo "the recompiler didn't build: see kit-build/win/build.log"; exit 1; }
