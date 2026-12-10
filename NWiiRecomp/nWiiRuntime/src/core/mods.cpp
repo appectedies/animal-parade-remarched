@@ -9,6 +9,7 @@
 #include "runtime/cpu_context.h"
 #include "runtime/riivolution.h"
 #include "runtime/virtual_disc.h"
+#include "runtime/host.h"
 #include <SDL.h>
 #include <algorithm>
 #include <chrono>
@@ -47,6 +48,8 @@ void Warn(const std::string &msg) {
   const char *drv = SDL_GetCurrentVideoDriver();
   SDL_Window *w = SDL_GL_GetCurrentWindow();
   if (!w || !drv || !std::strcmp(drv, "offscreen") || !std::strcmp(drv, "dummy")) return;
+  // (nor in scripted runs - recorded input, tests on a hidden display - which no one is there to click)
+  if (std::getenv("NWII_INPUT_REPLAY") || std::getenv("NWII_HEADLESS")) return;
   SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_WARNING, "Animal Parade mods", msg.c_str(), w);
 }
 // The port's own version of the mod builder's "[dolphin]" seed-slot patches (Animal Parade, RBIEE9): the
@@ -81,17 +84,11 @@ std::string CodePatchKey(const std::vector<std::pair<uint32_t, std::string>> &pa
 // shipped beside the game works wherever the game is started from)
 static std::string Home(std::string p) {
   if (!p.empty() && p[0] == '~') {
-    if (const char *home = std::getenv("HOME")) p = home + p.substr(1);
+    p = nwii::runtime::host::ExpandHome(p);
   } else if (!p.empty() && p != "0" && std::filesystem::path(p).is_relative() && !Config::get().config_dir.empty()) {
     p = (std::filesystem::path(Config::get().config_dir) / p).lexically_normal().string();
   }
   return p;
-}
-
-static std::string ShellQuote(const std::string &s) {
-  std::string q = "'";
-  for (char c : s) q += c == '\'' ? std::string("'\\''") : std::string(1, c);
-  return q + "'";
 }
 
 // Runs the mod builder when a mod changed since the patch was written (or there is none yet):
@@ -133,19 +130,24 @@ static void BuildIfStale(const std::string &xml) {
     return;
   }
   // NWII_PYTHON=<program>: the Python to build with (a release's launcher sets its own bundled one;
-  // default python3)
-  const char *py = std::getenv("NWII_PYTHON");
-  const std::string cmd = ShellQuote(py && *py ? py : "python3") + " " + ShellQuote(builder) + " build " + ShellQuote(Config::get().game_dir + "/files") +
-                          " " + ShellQuote(folder) + " --dolphin " + ShellQuote(dolphin.string()) + " 2>&1";
+  // default python3, python on Windows)
+  const std::vector<std::string> args = {nwii::runtime::host::Python(), builder, "build",
+                                         Config::get().game_dir + "/files", folder, "--dolphin", nwii::runtime::host::Utf8(dolphin)};
+  std::string cmd;
+  for (const auto &a : args) cmd += (cmd.empty() ? "" : " ") + a;
   std::cout << "[Mods] a mod changed: building (" << cmd << ")" << std::endl;
-  std::string out;
-  if (FILE *f = popen(cmd.c_str(), "r")) {
-    char line[512];
-    while (std::fgets(line, sizeof line, f)) out += line, std::cout << "[Mods] | " << line;
-    if (pclose(f) == 0) {
-      std::ofstream(stamp) << here << "\n";
-      return;
+  std::string out, line;
+  const int rc = nwii::runtime::host::Run(args, [&](const std::string &o) {
+    out += o;
+    for (char c : o) {
+      line += c;
+      if (c == '\n') std::cout << "[Mods] | " << line, line.clear();
     }
+  });
+  if (!line.empty()) std::cout << "[Mods] | " << line << std::endl;
+  if (rc == 0) {
+    std::ofstream(stamp) << here << "\n";
+    return;
   }
   const size_t tail = out.size() > 1500 ? out.size() - 1500 : 0;
   Warn("Building the mods failed, so the game starts with the mods as they were last built.\n\n" + out.substr(tail));
@@ -185,7 +187,7 @@ void Init() {
       if (const char *dump = std::getenv("NWII_MODDUMP")) {
         const std::filesystem::path p = std::filesystem::path(dump) / disc.substr(1);
         std::filesystem::create_directories(p.parent_path());
-        if (FILE *f = std::fopen(p.c_str(), "wb")) std::fwrite(data->data(), 1, data->size(), f), std::fclose(f);
+        if (FILE *f = std::fopen(p.string().c_str(), "wb")) std::fwrite(data->data(), 1, data->size(), f), std::fclose(f);
       }
     }
     for (const std::string &disc : loose.originals) files.erase(disc);

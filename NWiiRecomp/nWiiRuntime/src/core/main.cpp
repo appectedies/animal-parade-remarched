@@ -271,6 +271,13 @@ static void FeedAudio(SDL_AudioDeviceID dev) {
 extern "C" void __gcov_dump(void) __attribute__((weak));
 
 int main(int argc, char **argv) {
+  SDL_SetMainReady();  // (Windows: SDL_MAIN_HANDLED, main is the program's own)
+#ifdef _WIN32
+  // (output to a file or pipe - the launcher's logs/last-run.log - is otherwise held in a buffer, and
+  // lost if the game stops abruptly: Windows has no line buffering)
+  std::setvbuf(stdout, nullptr, _IONBF, 0);
+  std::setvbuf(stderr, nullptr, _IONBF, 0);
+#endif
   nwii_prof_init(); // NWII_PROF=<start s>: built-in sampling profiler (src/core/prof.cpp)
   if (const char *e = std::getenv("NWII_PGO_DUMPAT"); e && __gcov_dump) {
     const double secs = std::atof(e);

@@ -68,6 +68,8 @@ def set_work(folder):
     WORK = folder
     GAME_CONFIG, OUT, STAGING, LOGS = (WORK / "game-config.toml", WORK / "out-nwii", WORK / "out-nwii.staging",
                                        WORK / "logs")
+WINDOWS = os.name == "nt"
+EXE = ".exe" if WINDOWS else ""   # (programs' names on Windows: wit.exe, zig.exe, AnimalParade.exe)
 IMAGE_TYPES = {".iso", ".wbfs", ".ciso", ".wia", ".wdf", ".gcz", ".wbi"}
 KIT_TARGET = ["-target", "x86_64-linux-gnu.2.31"]   # what tools/build-kit.sh builds the kit for
 
@@ -119,8 +121,8 @@ def need(program, why):
 
 def find_wit():
     """The release's own copy of wit (bin/wit, Wiimms ISO Tools, unmodified), else one installed."""
-    bundled = ROOT / "bin/wit"
-    if bundled.is_file() and os.access(bundled, os.X_OK):
+    bundled = ROOT / f"bin/wit{EXE}"
+    if bundled.is_file() and (WINDOWS or os.access(bundled, os.X_OK)):
         return str(bundled)
     if shutil.which("wit"):
         return shutil.which("wit")
@@ -297,7 +299,10 @@ def kit_build(zig, kit, jobs, progress):
     if k.get("format") != 1:
         raise Failed(f"{kit / 'kit.json'} is of another format: update the port")
     includes = [x for kind, rel in k["includes"] for x in (kind, str(kit / rel))]
-    flags = [*KIT_TARGET, *k["cxx_flags"], *k["defines"], *includes]
+    # (the kit says what it was built for: a Windows kit, tools/build-win.sh, says x86_64-windows-gnu)
+    target = ["-target", k["target"]] if k.get("target") else KIT_TARGET
+    windows = "windows" in target[1]
+    flags = [*target, *k["cxx_flags"], *k["defines"], *includes]
     if k.get("profile"):   # profile-guided optimisation: the counts of training runs (tools/kit/pgo-train.sh)
         flags += [f"-fprofile-instr-use={kit / k['profile']}", "-Wno-profile-instr-unprofiled",
                   "-Wno-profile-instr-out-of-date"]
@@ -346,15 +351,19 @@ def kit_build(zig, kit, jobs, progress):
         raise Failed(f"{len(failures)} file(s) didn't compile, e.g. {failures[0][0]}; see {log}:\n"
                      + failures[0][1][-1500:])
     stamp.write_text(signature)
-    program = build / "AnimalParade"
-    inputs = [*sorted((kit / "obj").glob("*.o")), *[objs / (s.stem + ".o") for s in sources]]   # (main.o, divti3.o)
+    program = build / ("AnimalParade.exe" if windows else "AnimalParade")
+    kit_objs = sorted([*(kit / "obj").glob("*.o"), *(kit / "obj").glob("*.obj"),
+                       *(kit / "obj").glob("*.res")])   # (main, divti3; Windows: the manifest)
+    inputs = [*kit_objs, *[objs / (s.stem + ".o") for s in sources]]
     libs = [kit / lib for lib in k["libs"]]
     if todo or not program.is_file() or any(p.stat().st_mtime > program.stat().st_mtime for p in inputs + libs):
         built[0] = True
         progress.say(1, "Linking the game")
-        run([zig, "c++", *KIT_TARGET, *inputs, *libs, *k["link_options"], "-o", str(program) + ".tmp"],
+        # (the .tmp name: Windows wants a program to end in .exe, so the name goes last there)
+        tmp = program.with_name("new-" + program.name) if windows else Path(str(program) + ".tmp")
+        run([zig, "c++", *target, *inputs, *libs, *k["link_options"], "-o", str(tmp)],
             LOGS / "setup-link.log")
-        os.replace(str(program) + ".tmp", program)
+        os.replace(tmp, program)
     return program
 
 
@@ -374,10 +383,16 @@ def cmake_build(jobs, progress):
     progress.begin("build", "Building the game")
     run(["cmake", "--build", OUT / "build", "-j", str(jobs)], LOGS / "setup-build.log",
         on_line=cmake_progress(progress, "Building the game"))
-    return OUT / "build/AnimalParade"
+    return OUT / f"build/AnimalParade{EXE}"
 
 
 def write_play_script(game_folder, program):
+    if WINDOWS:   # play.cmd: the same, for Windows (the launcher starts the game itself)
+        play = WORK / "play.cmd"
+        rel = program.relative_to(WORK)
+        play.write_text("@echo off\r\nrem Starts Animal Parade Remarched (written by tools/setup.py)\r\n"
+                        f'cd /d "%~dp0" && "{rel}" "{game_folder.resolve()}" game-config.toml %*\r\n')
+        return play
     play = WORK / "play.sh"
     rel = program.relative_to(WORK).as_posix()
     # (on a Steam Deck, the camera's view at 2x is off unless the menu's Photos checkbox turns it on)
@@ -397,7 +412,7 @@ def main():
     ap.add_argument("--dest", type=Path)
     ap.add_argument("--jobs", type=int, default=os.cpu_count() or 4)
     ap.add_argument("--kit", type=Path, default=ROOT / "kit")
-    ap.add_argument("--zig", type=Path, default=ROOT / "zig/zig")
+    ap.add_argument("--zig", type=Path, default=ROOT / f"zig/zig{EXE}")
     ap.add_argument("--recompiler", type=Path)
     ap.add_argument("--cmake", action="store_true")
     ap.add_argument("--check", action="store_true")
@@ -410,9 +425,9 @@ def main():
     progress = Progress(args.launcher)
     kit, zig = args.kit.expanduser().resolve(), args.zig.expanduser().resolve()
     kit_mode = not args.cmake and (kit / "kit.json").is_file() and zig.is_file()
-    prebuilt = ROOT / "bin/nwiirecomp"
+    prebuilt = ROOT / f"bin/nwiirecomp{EXE}"
     recompiler = (args.recompiler.expanduser().resolve() if args.recompiler
-                  else prebuilt if prebuilt.is_file() else ROOT / "NWiiRecomp/build/nWiiRecomp/nwiirecomp")
+                  else prebuilt if prebuilt.is_file() else ROOT / f"NWiiRecomp/build/nWiiRecomp/nwiirecomp{EXE}")
     try:
         # 1. the copy
         progress.begin("check", "Checking your copy of the game")
@@ -482,7 +497,7 @@ def main():
         # 4. translate
         progress.begin("translate", "Translating the game's code")
         write_config(folder)
-        had_program = (OUT / "build-kit/AnimalParade").is_file() if kit_mode else (OUT / "build/AnimalParade").is_file()
+        had_program = (OUT / f"build-kit/AnimalParade{EXE}").is_file() if kit_mode else (OUT / f"build/AnimalParade{EXE}").is_file()
         changed = translate(recompiler, kit_mode)
         progress.note(f"{changed} generated file(s) changed")
         progress.say(1, "Translated")
@@ -499,7 +514,7 @@ def main():
         write_play_script(folder, program)
         progress.say(1, "Already built" if had_program and not changed and not built[0] else "Done")
         if not args.launcher:
-            print(f"\nAll set. To play, run {os.environ.get('APR_PLAY_HINT') or WORK / 'play.sh'}")
+            print(f"\nAll set. To play, run {os.environ.get('APR_PLAY_HINT') or WORK / ('play.cmd' if WINDOWS else 'play.sh')}")
         return 0
     except WrongInput as e:
         if args.launcher:

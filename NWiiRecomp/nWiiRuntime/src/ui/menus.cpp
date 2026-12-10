@@ -6,6 +6,7 @@
 #include "runtime/user_settings.h"
 #include "runtime/mod_settings.h"
 #include "runtime/looks.h"
+#include "runtime/host.h"
 #include <SDL.h>
 #define XXH_INLINE_ALL
 #include <xxhash.h>
@@ -22,10 +23,6 @@
 #include <chrono>
 #include <mutex>
 #include <thread>
-#include <unistd.h>
-#include <signal.h>
-#include <spawn.h>
-#include <sys/wait.h>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -40,7 +37,6 @@
 #include <vector>
 
 namespace fs = std::filesystem;
-extern char **environ;  // (the extractor passes it on to wit)
 
 void nwii_set_smooth_mode(int mode);  // hle/ap_gameinterp.cpp: 0 off, 1 auto, 2 always (live)
 
@@ -53,11 +49,7 @@ constexpr uint64_t kDolSize = 5078016, kDolHash = 0x91f3d6b3cf7196daULL;
 
 void Restart();  // (the in-game menu: the program again, as it was started)
 
-std::string Home(std::string p) {
-  if (!p.empty() && p[0] == '~')
-    if (const char *home = std::getenv("HOME")) p = home + p.substr(1);
-  return p;
-}
+std::string Home(std::string p) { return host::ExpandHome(p); }
 
 std::string ReadFile(const fs::path &p) {
   std::ifstream f(p, std::ios::binary);
@@ -191,65 +183,35 @@ bool IsDiscImage(const std::string &name) {
 }
 
 // wit: NWII_WIT, next to the program (wit, tools/wit, or an unpacked wit-*/bin/wit), else on PATH
+// (wit.exe on Windows)
 std::string FindWit() {
   std::error_code ec;
-  auto runnable = [](const fs::path &p) { return access(p.c_str(), X_OK) == 0 && !fs::is_directory(p); };
-  if (const char *e = std::getenv("NWII_WIT"); e && runnable(e)) return e;
+  const std::string exe = host::ExeName("wit");
+  if (const char *e = std::getenv("NWII_WIT"); e && host::Runnable(nwii::runtime::host::FromUtf8(e))) return e;
   if (char *b = SDL_GetBasePath()) {
-    const fs::path base = b;
+    const fs::path base = nwii::runtime::host::FromUtf8(b);
     SDL_free(b);
-    for (const fs::path &p : {base / "wit", base / "tools" / "wit"})
-      if (runnable(p)) return p.string();
+    for (const fs::path &p : {base / exe, base / "tools" / exe})
+      if (host::Runnable(p)) return nwii::runtime::host::Utf8(p);
     for (const auto &d : fs::directory_iterator(base, ec))
-      if (d.path().filename().string().rfind("wit-", 0) == 0 && runnable(d.path() / "bin" / "wit"))
-        return (d.path() / "bin" / "wit").string();
+      if (d.path().filename().string().rfind("wit-", 0) == 0 && host::Runnable(d.path() / "bin" / exe))
+        return nwii::runtime::host::Utf8(d.path() / "bin" / exe);
   }
-  if (const char *path = std::getenv("PATH")) {
-    std::stringstream ss(path);
-    std::string dir;
-    while (std::getline(ss, dir, ':'))
-      if (!dir.empty() && runnable(fs::path(dir) / "wit")) return (fs::path(dir) / "wit").string();
-  }
+  for (const fs::path &dir : host::PathDirs())
+    if (host::Runnable(dir / exe)) return nwii::runtime::host::Utf8(dir / exe);
   return "";
 }
 
 // Runs a program, its output (stdout and stderr) to on_output as it comes; returns its exit status
-// (-1: it couldn't start). pid: set while it runs (for stopping it)
-int Run(const std::vector<std::string> &args, std::atomic<pid_t> &pid, const std::function<void(const std::string &)> &on_output) {
-  int fd[2];
-  if (pipe(fd) != 0) return -1;
-  posix_spawn_file_actions_t fa;
-  posix_spawn_file_actions_init(&fa);
-  posix_spawn_file_actions_adddup2(&fa, fd[1], 1);
-  posix_spawn_file_actions_adddup2(&fa, fd[1], 2);
-  posix_spawn_file_actions_addclose(&fa, fd[0]);
-  std::vector<char *> av;
-  for (const std::string &a : args) av.push_back(const_cast<char *>(a.c_str()));
-  av.push_back(nullptr);
-  pid_t p = 0;
-  const int rc = posix_spawn(&p, args[0].c_str(), &fa, nullptr, av.data(), environ);
-  posix_spawn_file_actions_destroy(&fa);
-  close(fd[1]);
-  if (rc != 0) {
-    close(fd[0]);
-    return -1;
-  }
-  pid = p;
-  char buf[4096];
-  ssize_t n;
-  while ((n = read(fd[0], buf, sizeof buf)) > 0) on_output(std::string(buf, (size_t)n));
-  close(fd[0]);
-  int status = 0;
-  waitpid(p, &status, 0);
-  pid = 0;
-  return WIFEXITED(status) ? WEXITSTATUS(status) : 128;
+// (-1: it couldn't start). proc: for stopping it
+int Run(const std::vector<std::string> &args, host::Process &proc, const std::function<void(const std::string &)> &on_output) {
+  return host::Run(args, on_output, &proc);
 }
 
 // The folder extracted games go to: ~/.local/share/nwii-animal-parade/game ($XDG_DATA_HOME), or
 // game-2, game-3... when that holds something else
 std::string ExtractFolder() {
-  const char *xdg = std::getenv("XDG_DATA_HOME"), *home = std::getenv("HOME");
-  const fs::path base = (xdg && *xdg ? fs::path(xdg) : fs::path(home ? home : ".") / ".local" / "share") / "nwii-animal-parade";
+  const fs::path base = host::DataHome() / "nwii-animal-parade";
   std::error_code ec;
   for (int i = 1;; ++i) {
     const fs::path p = base / (i == 1 ? std::string("game") : "game-" + std::to_string(i));
@@ -260,7 +222,7 @@ std::string ExtractFolder() {
 struct Extractor {
   enum State { Idle, Running, Done, Failed, Cancelled };
   std::atomic<int> state{Idle}, percent{0};
-  std::atomic<pid_t> pid{0};
+  host::Process pid;
   std::atomic<bool> cancel{false};
   std::mutex mu;
   std::string dest, message;  // (under mu while it runs)
@@ -272,7 +234,7 @@ struct Extractor {
   }
   void Stop() {
     cancel = true;
-    if (const pid_t p = pid) kill(p, SIGTERM);
+    pid.Stop();
   }
   std::string Message() {
     std::lock_guard<std::mutex> l(mu);
@@ -498,15 +460,11 @@ struct Updates {
   void Start() {
     state = 1;
     std::thread([this] {
-      const std::string cmd = "curl -fsSL --max-time 10 -H 'Accept: application/vnd.github+json' "
-                              "'https://api.github.com/repos/" + repo + "/releases/latest' 2> /dev/null";
-      std::string out;
-      if (FILE *f = popen(cmd.c_str(), "r")) {
-        char buf[4096];
-        size_t n;
-        while ((n = std::fread(buf, 1, sizeof buf, f)) > 0 && out.size() < (1u << 20)) out.append(buf, n);
-        pclose(f);
-      }
+      // (curl: on Linux systems, and in Windows 10 and 11; -s without -S: no messages in the output)
+      std::string out = host::Capture({host::ExeName("curl"), "-fsL", "--max-time", "10", "-H",
+                                       "Accept: application/vnd.github+json",
+                                       "https://api.github.com/repos/" + repo + "/releases/latest"});
+      if (out.size() > (1u << 20)) out.clear();
       std::string tag;
       try {
         const auto j = nlohmann::json::parse(out);
@@ -1755,10 +1713,8 @@ std::string CheckGameDir(const std::string &dir) {
     return "No game here: the folder should hold sys (with boot.bin and main.dol) and files.";
   if (!fs::is_directory(p / "files", ec)) return "The files folder is missing.";
   char id[7] = {};
-  if (FILE *f = std::fopen((p / "sys" / "boot.bin").c_str(), "rb")) {
-    if (std::fread(id, 1, 6, f) != 6) id[0] = 0;
-    std::fclose(f);
-  }
+  if (std::ifstream f(p / "sys" / "boot.bin", std::ios::binary); f)
+    if (!f.read(id, 6)) id[0] = 0;
   if (std::strcmp(id, "RBIEE9") != 0)
     return std::string("This is another game or version (") + (id[0] ? id : "unreadable") +
            "): the port needs the USA disc of Animal Parade (RBIEE9).";
@@ -1866,15 +1822,7 @@ std::vector<std::string> g_args;
 std::unique_ptr<Screen> g_menu;   // (and its ImGui context, made on the presenting thread)
 int g_built_w = 0, g_built_h = 0;  // the window size its fonts were made for
 
-void Restart() {
-  std::vector<char *> av;
-  for (std::string &a : g_args) av.push_back(a.data());
-  av.push_back(nullptr);
-  std::cout << "[Menu] restarting" << std::endl;
-  std::fflush(nullptr);
-  execv("/proc/self/exe", av.data());
-  std::cerr << "[Menu] restart failed: " << std::strerror(errno) << std::endl;
-}
+void Restart() { host::Restart(g_args); }
 
 // a key, mouse button or controller button still held (the one that closed the menu, say)
 bool AnythingHeld() {

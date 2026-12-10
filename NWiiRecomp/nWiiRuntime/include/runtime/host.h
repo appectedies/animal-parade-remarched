@@ -1,0 +1,59 @@
+// What differs between the systems the runtime runs on (Linux, Windows): the player's folders, running
+// other programs, restarting itself. (Local addition for Harvest Moon: Animal Parade, RBIEE9.)
+//
+// Folders: the XDG variables when set (on any system: the tests set them), else
+//   Linux:   ~/.local/share, ~/.cache, ~/.config, ~/Pictures
+//   Windows: %APPDATA% (data and settings), %LOCALAPPDATA% (cache), the Pictures folder
+// each with the program's own folder inside added by the caller (nwii-animal-parade).
+#pragma once
+#include <atomic>
+#include <cstdint>
+#include <filesystem>
+#include <functional>
+#include <string>
+#include <vector>
+
+namespace nwii::runtime::host {
+
+// a path as UTF-8 text (what the rest of the runtime keeps paths in), and back
+std::string Utf8(const std::filesystem::path &p);
+std::filesystem::path FromUtf8(const std::string &s);
+
+std::filesystem::path HomeDir();
+std::filesystem::path DataHome();
+std::filesystem::path CacheHome();
+std::filesystem::path ConfigHome();
+std::filesystem::path PicturesDir();
+// "~/x" -> the home folder's x (other paths as they are)
+std::string ExpandHome(const std::string &p);
+
+// a program's file name on this system ("wit" -> "wit.exe" on Windows)
+std::string ExeName(const std::string &name);
+// whether p is a program that can be run
+bool Runnable(const std::filesystem::path &p);
+// the folders in PATH
+std::vector<std::filesystem::path> PathDirs();
+// this program's own file
+std::filesystem::path SelfExe();
+// the Python to run the mod builder with: NWII_PYTHON (a release's launcher sets its own), else
+// python3 (python on Windows)
+std::string Python();
+
+// a running program, for stopping it from another thread
+struct Process {
+  std::atomic<intptr_t> id{0};  // (the process id; 0 when none runs)
+  void Stop();                  // asks it to end (Linux: SIGTERM; Windows: ends it)
+};
+// Runs a program (args[0]: its file; no shell), its output (stdout and stderr together) to on_output
+// as it comes; returns its exit status (-1: it couldn't start). env: extra NAME=value settings for it.
+int Run(const std::vector<std::string> &args, const std::function<void(const std::string &)> &on_output,
+        Process *proc = nullptr, const std::vector<std::string> &env = {});
+// Runs a program and returns its output; *status: its exit status (-1: it couldn't start)
+std::string Capture(const std::vector<std::string> &args, int *status = nullptr,
+                    const std::vector<std::string> &env = {});
+
+// replaces this program with a new run of itself with these arguments (args[0] included); returns
+// only if that failed
+void Restart(const std::vector<std::string> &args);
+
+}  // namespace nwii::runtime::host

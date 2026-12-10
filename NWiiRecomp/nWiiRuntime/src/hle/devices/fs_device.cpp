@@ -1,3 +1,4 @@
+#include "runtime/host.h"
 #include "runtime/devices.h"
 #include "runtime/config.h"
 #include "runtime/cpu_context.h"
@@ -99,9 +100,7 @@ static std::filesystem::path nand_root() {
     static const std::filesystem::path root = [] {
         std::filesystem::path r;
         if (const char* e = std::getenv("NWII_NAND_DIR")) r = e;
-        else if (const char* x = std::getenv("XDG_DATA_HOME")) r = std::filesystem::path(x) / "nwii-animal-parade" / "nand";
-        else if (const char* h = std::getenv("HOME")) r = std::filesystem::path(h) / ".local/share/nwii-animal-parade/nand";
-        else r = "nand";
+        else r = nwii::runtime::host::DataHome() / "nwii-animal-parade" / "nand";
         std::error_code ec;
         std::filesystem::create_directories(r, ec);
         std::cout << "[FS] save data folder: " << r.string() << std::endl;

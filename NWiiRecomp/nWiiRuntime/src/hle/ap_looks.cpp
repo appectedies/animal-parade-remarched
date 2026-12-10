@@ -7,6 +7,7 @@
 // of a texel is hair, green how much is iris.
 #include "runtime/looks.h"
 #include "runtime/config.h"
+#include "runtime/host.h"
 #include "runtime/hires_textures.h"
 #include <nlohmann/json.hpp>
 #include <spng.h>
@@ -119,23 +120,9 @@ void KnowTextures() {
 
 // ---- the masks
 
-fs::path MaskDir() {
-  const char *xdg = std::getenv("XDG_CACHE_HOME");
-  const char *home = std::getenv("HOME");
-  return fs::path(xdg && *xdg ? xdg : std::string(home ? home : ".") + "/.cache") / "nwii-animal-parade" / "looks";
-}
+fs::path MaskDir() { return host::CacheHome() / "nwii-animal-parade" / "looks"; }
 
-std::string Home(std::string p) {
-  if (!p.empty() && p[0] == '~')
-    if (const char *home = std::getenv("HOME")) p = home + p.substr(1);
-  return p;
-}
-
-std::string Quote(const std::string &s) {
-  std::string q = "'";
-  for (char c : s) q += c == '\'' ? std::string("'\\''") : std::string(1, c);
-  return q + "'";
-}
+std::string Home(std::string p) { return host::ExpandHome(p); }
 
 // what the masks are made from (a different one makes them again)
 std::string Source() {
@@ -217,19 +204,17 @@ void MakeMasks() {
   }
   const fs::path tmp = dir.string() + ".new";
   fs::remove_all(tmp, ec);
-  const char *py = std::getenv("NWII_PYTHON");
-  std::string cmd = Quote(py && *py ? py : "python3") + " " + Quote(builder) + " looks-masks " +
-                    Quote(Config::get().game_dir + "/files") + " " + Quote(tmp.string());
-  if (!Config::get().looks_clean.empty()) cmd += " --clean " + Quote(Home(Config::get().looks_clean));
-  cmd += " 2>&1";
+  std::vector<std::string> args = {host::Python(), builder, "looks-masks", Config::get().game_dir + "/files",
+                                   nwii::runtime::host::Utf8(tmp)};
+  if (!Config::get().looks_clean.empty()) args.insert(args.end(), {"--clean", Home(Config::get().looks_clean)});
+  std::string cmd;
+  for (const auto &a : args) cmd += (cmd.empty() ? "" : " ") + a;
   std::cout << "[Looks] making the masks: " << cmd << std::endl;
   std::string out;
-  int rc = -1;
-  if (FILE *f = popen(cmd.c_str(), "r")) {
-    char line[512];
-    while (std::fgets(line, sizeof line, f)) out += line, std::cout << "[Looks] | " << line;
-    rc = pclose(f);
-  }
+  const int rc = host::Run(args, [&](const std::string &o) {
+    out += o;
+    std::cout << o;
+  });
   if (rc == 0) {
     std::ofstream(tmp / "source.txt") << Source();
     fs::remove_all(dir, ec);
@@ -256,9 +241,7 @@ fs::path EditsDir() {
     if (dir.is_relative() && !Config::get().config_dir.empty()) dir = fs::path(Config::get().config_dir) / dir;
     return dir;
   }
-  const char *xdg = std::getenv("XDG_DATA_HOME");
-  const char *home = std::getenv("HOME");
-  return fs::path(xdg && *xdg ? xdg : std::string(home ? home : ".") + "/.local/share") / "nwii-animal-parade" / "looks-edits";
+  return host::DataHome() / "nwii-animal-parade" / "looks-edits";
 }
 
 // g_mu held

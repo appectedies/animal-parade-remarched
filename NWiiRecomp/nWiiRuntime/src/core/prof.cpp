@@ -1,4 +1,5 @@
-// Built-in sampling profiler (Linux x86-64), for when perf isn't available.
+// Built-in sampling profiler (Linux x86-64), for when perf isn't available. (Elsewhere - Windows -
+// the captures below keep their frame times, presents and events, without CPU samples.)
 //   NWII_PROF=<start seconds>  NWII_PROF_SECS=<duration, default 20>
 // A SIGPROF timer fires about 1000 times per CPU-second; each sample records
 // the host instruction pointer, the thread id and the guest PC. When the window
@@ -7,22 +8,24 @@
 // working directory. NWII_PROF_STACKS=1 also records each sample's callers (up to 8 return
 // addresses, via the unwinder) as extra columns, to see who calls memcpy or malloc.
 #include "runtime/cpu_context.h"
+#ifdef __linux__
 #include <execinfo.h>
+#include <sys/syscall.h>
+#include <sys/time.h>
+#include <ucontext.h>
+#include <unistd.h>
+#endif
 #include <atomic>
 #include <chrono>
 #include <csignal>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include <sys/syscall.h>
-#include <sys/time.h>
 #include <thread>
 #include <ctime>
 #include <string>
 #include <mutex>
 #include <filesystem>
-#include <ucontext.h>
-#include <unistd.h>
 #include <deque>
 #include <vector>
 #include <algorithm>
@@ -53,6 +56,7 @@ TSample g_ring[kRing];
 std::atomic<uint64_t> g_ring_n{0};
 std::atomic<bool> g_hitch_on{false};
 
+#ifdef __linux__
 void on_prof(int, siginfo_t *, void *uc_void) {
   if (g_hitch_on.load(std::memory_order_relaxed)) {
     TSample &s = g_ring[g_ring_n.fetch_add(1, std::memory_order_relaxed) & (kRing - 1)];
@@ -85,12 +89,16 @@ void set_timer(bool on) {
   if (on) t.it_interval.tv_usec = t.it_value.tv_usec = 1000;
   setitimer(ITIMER_PROF, &t, nullptr);
 }
+#else
+void set_timer(bool) {}  // (no CPU samples)
+#endif
 
 } // namespace
 
 namespace {
 
 void install_handler() {
+#ifdef __linux__
   static bool done = false;
   if (done) return;
   done = true;
@@ -104,6 +112,7 @@ void install_handler() {
   sa.sa_flags = SA_SIGINFO | SA_RESTART;
   sigemptyset(&sa.sa_mask);
   sigaction(SIGPROF, &sa, nullptr);
+#endif
 }
 
 std::atomic<bool> g_busy{false};

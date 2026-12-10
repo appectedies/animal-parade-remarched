@@ -4,6 +4,7 @@
 #include "bc7decomp.h"
 #include "runtime/config.h"
 #include "runtime/mod_models.h"
+#include "runtime/host.h"
 #include <bc7enc.h>
 #ifdef NWII_HAVE_BC7E
 #include <bc7e_ispc.h>
@@ -33,9 +34,9 @@
 #include <sched.h>
 #include <sys/resource.h>
 #include <unistd.h>
+#endif
 bool nwii_hitch_on();                            // core/prof.cpp: the hitch capture is on
 void nwii_hitch_event(const std::string &what);  // ...an event for it
-#endif
 
 void nwii_forget_tex_mode(GLuint tex);  // gx/renderer_gl.cpp
 namespace nwii::runtime::hle { extern uint64_t nwii_tex_objects_gen; }  // texture_cache_gl.cpp
@@ -587,11 +588,7 @@ void Upload(Image &img) {
 
 // ---- packs
 
-std::string Home(std::string p) {
-  if (!p.empty() && p[0] == '~')
-    if (const char *home = std::getenv("HOME")) p = home + p.substr(1);
-  return p;
-}
+std::string Home(std::string p) { return nwii::runtime::host::ExpandHome(p); }
 
 // A PNG's place in the cache. Entries hold a stem ("<cache>/<texture name>_<file size>_<version>"); the file
 // name adds a hash of the PNG's first 64 KB, so an edited PNG gets a new copy, and the same pack on
@@ -792,10 +789,7 @@ void Init() {
   g_budget = (uint64_t)std::max(256, Config::get().texture_vram_mb) << 20;
   std::string cache = Config::get().texture_cache;
   if (const char *env = std::getenv("NWII_TEXCACHE")) cache = env;
-  if (cache == "default") {
-    const char *xdg = std::getenv("XDG_CACHE_HOME");
-    cache = xdg && *xdg ? std::string(xdg) + "/nwii-animal-parade/textures" : "~/.cache/nwii-animal-parade/textures";
-  }
+  if (cache == "default") cache = nwii::runtime::host::Utf8(nwii::runtime::host::CacheHome() / "nwii-animal-parade" / "textures");
   if (!cache.empty() && cache != "0") {
     std::error_code ec;
     g_cache_dir = Home(cache);

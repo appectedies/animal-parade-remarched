@@ -71,3 +71,14 @@ add_subdirectory(${NWII_RUNTIME}/../nWiiRecomp nWiiRecomp)
 add_executable(AnimalParade ${NWII_RUNTIME}/src/core/main.cpp divti3.c)
 target_include_directories(AnimalParade PRIVATE ${NWII_RUNTIME}/src ${NWII_RUNTIME}/include)
 target_link_libraries(AnimalParade PRIVATE nwiiruntime)
+if(WIN32)
+    # a window, no console (the launcher keeps the output in logs/last-run.log), and the manifest
+    # (game.rc -> game.res, given to the link as it is: collect.py puts it in the kit's obj/)
+    set(_res ${CMAKE_CURRENT_BINARY_DIR}/game.res)
+    add_custom_command(OUTPUT ${_res}
+        COMMAND ${CMAKE_RC_COMPILER} /fo ${_res} ${CMAKE_CURRENT_SOURCE_DIR}/game.rc
+        DEPENDS game.rc game.manifest WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+    add_custom_target(game_res DEPENDS ${_res})
+    add_dependencies(AnimalParade game_res)
+    target_link_options(AnimalParade PRIVATE -Wl,--subsystem,windows ${_res})
+endif()

@@ -112,7 +112,7 @@ std::vector<std::string> Recompiler::generate_cpp(uint32_t entry_point) {
   if (config_.split_output) {
     
     std::string header_path = config_.output_dir + "/functions.h";
-    std::ofstream hout(header_path);
+    std::ofstream hout(header_path, std::ios::binary);  // (\n line ends on Windows too)
     hout << "#pragma once\n";
     hout << "#include \"runtime/cpu_context.h\"\n\n";
     hout << "extern \"C\" {\n";
@@ -261,7 +261,7 @@ std::vector<std::string> Recompiler::generate_cpp(uint32_t entry_point) {
         ss << "output_" << file_idx++ << ".cpp";
         std::string fname = ss.str();
         generated_files.push_back(fname);
-        out.open(config_.output_dir + "/" + fname);
+        out.open(config_.output_dir + "/" + fname, std::ios::binary);
         emit_headers(out);
         out << "#include \"functions.h\"\n\n";
       }
@@ -293,7 +293,7 @@ std::vector<std::string> Recompiler::generate_cpp(uint32_t entry_point) {
 
     std::string main_name = "main_output.cpp";
     generated_files.push_back(main_name);
-    out.open(config_.output_dir + "/" + main_name);
+    out.open(config_.output_dir + "/" + main_name, std::ios::binary);
     emit_headers(out);
     out << "#if defined(__GNUC__) || defined(__clang__)\n";
     out << "#pragma GCC optimize (\"O0\")\n";
@@ -345,10 +345,10 @@ std::vector<std::string> Recompiler::generate_cpp(uint32_t entry_point) {
     out << "    if (ctx.pc == 0) ctx.pc = 0x" << std::hex << std::uppercase
         << entry_point << std::dec << ";\n";
     // The exception jump buffer is armed once and again after each exception, not before every
-    // dispatch (a _setjmp per dispatch was a few percent of the game thread): the buffer stays
+    // dispatch (a setjmp per dispatch was a few percent of the game thread): the buffer stays
     // valid while run_game runs, and nothing else arms it.
     out << "    while (ctx.is_running) {\n"
-           "     if (_setjmp(ctx.exception_jmp_buf) != 0) continue;  // (an exception: arm it again)\n"
+           "     if (NWII_SETJMP(ctx.exception_jmp_buf) != 0) continue;  // (an exception: arm it again)\n"
            "     while (ctx.is_running) {\n"
            "      pc_history[pc_history_idx] = ctx.pc;\n"
            "      pc_history_idx = (pc_history_idx + 1) % 10;\n"
@@ -581,7 +581,7 @@ std::vector<std::string> Recompiler::generate_cpp(uint32_t entry_point) {
     
     std::string fname = "output.cpp";
     generated_files.push_back(fname);
-    std::ofstream out(config_.output_dir + "/" + fname);
+    std::ofstream out(config_.output_dir + "/" + fname, std::ios::binary);
     emit_headers(out);
 
     std::set<std::string> emitted_names;
@@ -947,7 +947,7 @@ bool Recompiler::generate_cmake_project(uint32_t entry_point) {
   }
 
   std::string cmake_path = config_.output_dir + "/CMakeLists.txt";
-  std::ofstream out(cmake_path);
+  std::ofstream out(cmake_path, std::ios::binary);
   if (!out.is_open())
     return false;
 

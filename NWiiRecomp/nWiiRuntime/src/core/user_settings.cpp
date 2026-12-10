@@ -1,4 +1,5 @@
 // The player's own settings on top of config.toml (include/runtime/user_settings.h)
+#include "runtime/host.h"
 #include "runtime/user_settings.h"
 #include "runtime/config.h"
 #include "runtime/controls.h"
@@ -31,9 +32,7 @@ std::string InterpName(bool on, bool always) { return !on ? "off" : always ? "al
 
 std::string Path() {
   namespace fs = std::filesystem;
-  const char *xdg = std::getenv("XDG_CONFIG_HOME"), *home = std::getenv("HOME");
-  const fs::path dir = xdg && *xdg ? fs::path(xdg) : fs::path(home ? home : ".") / ".config";
-  return (dir / "nwii-animal-parade" / "settings.toml").string();
+  return nwii::runtime::host::Utf8(host::ConfigHome() / "nwii-animal-parade" / "settings.toml");
 }
 
 User &Get() { return g_user; }
@@ -101,17 +100,13 @@ namespace {
 std::mutex g_photo_mu;  // (photos_on / photo_dir: read on the renderer's thread)
 }
 std::string PhotoDefault() {
-  const char *pics = std::getenv("XDG_PICTURES_DIR"), *home = std::getenv("HOME");
-  return (pics && *pics ? std::string(pics) : std::string(home ? home : ".") + "/Pictures") + "/Animal Parade";
+  return nwii::runtime::host::Utf8(host::PicturesDir() / "Animal Parade");
 }
 std::string PhotoFolder() {
   std::lock_guard<std::mutex> l(g_photo_mu);
   if (!g_user.photos_on) return "";
   if (g_user.photo_dir.empty()) return PhotoDefault();
-  if (g_user.photo_dir[0] == '~') {
-    const char *home = std::getenv("HOME");
-    return std::string(home ? home : ".") + g_user.photo_dir.substr(1);
-  }
+  if (g_user.photo_dir[0] == '~') return host::ExpandHome(g_user.photo_dir);
   return g_user.photo_dir;
 }
 int Msaa() {

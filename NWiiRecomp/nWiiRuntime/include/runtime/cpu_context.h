@@ -14,6 +14,15 @@
 #include <queue>
 #include <stack>
 
+// The exception jump buffer's setjmp without saving the signal mask (glibc's _setjmp). On Windows
+// (MinGW) _setjmp also takes a frame: none, so longjmp jumps straight back instead of unwinding
+// through the frames between, as on Linux.
+#ifdef _WIN32
+#define NWII_SETJMP(buf) _setjmp((buf), nullptr)
+#else
+#define NWII_SETJMP(buf) _setjmp(buf)
+#endif
+
 // A debug switch from the environment, looked up once per call site
 // (std::getenv on every pass through a hot path cost a quarter of the CPU
 // thread's time).

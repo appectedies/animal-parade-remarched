@@ -79,6 +79,7 @@ add_library(nwiiruntime STATIC
     src/hle/virtual_disc.cpp
     src/hw/mmio_dispatcher.cpp
     src/platform/platform.cpp
+    src/platform/host.cpp
     src/platform/wii_platform.cpp
     src/platform/gc_platform.cpp
     src/hw/hw_pi.cpp
@@ -151,6 +152,11 @@ target_include_directories(nwiiruntime PRIVATE ${NWII_SPNG_INCLUDE} ${NWII_XXHAS
 # compiler when there is one; NWII_BC7E_PREBUILT=<folder> takes objects made outside (the Steam
 # Deck container has no ISPC: tools/build-deck.sh makes them first). Without either, bc7enc only.
 find_program(NWII_ISPC ispc)
+# (an ISPC on Linux makes Linux objects only: a Windows build made there uses bc7enc, unless given
+# Windows objects through NWII_BC7E_PREBUILT)
+if(WIN32 AND NOT CMAKE_HOST_WIN32)
+    set(NWII_ISPC "")
+endif()
 set(NWII_BC7E_PREBUILT "" CACHE PATH "folder with bc7e objects and bc7e_ispc.h made by ispc")
 set(NWII_BC7E_DIR "")
 if(NWII_BC7E_PREBUILT)
@@ -194,6 +200,12 @@ if(UNIX)
     target_compile_definitions(nwii_lua PRIVATE LUA_USE_POSIX)
 endif()
 target_link_libraries(nwiiruntime PRIVATE nwii_lua)
+if(WIN32)
+    # host.cpp: known folders (shell32, ole32 for CoTaskMemFree); the phone controller's sockets
+    # (ws2_32). main() is the program's own (SDL_MAIN_HANDLED: no SDL2main).
+    target_link_libraries(nwiiruntime PUBLIC shell32 ole32 ws2_32)
+    target_compile_definitions(nwiiruntime PUBLIC SDL_MAIN_HANDLED)
+endif()
 # Dear ImGui (MIT license) for the game's own menus (src/ui/), with its SDL2 and OpenGL 3 backends
 # (its own name: nWiiStudio fetches a different imgui as "imgui", and the first declaration of a
 # name wins, so sharing it would hand one of them the wrong version)

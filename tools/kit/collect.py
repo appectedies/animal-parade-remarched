@@ -20,13 +20,33 @@ from pathlib import Path
 HEADER = {".h", ".hpp", ".hh", ".inl", ".ipp", ".hxx", ".tcc", ".def"}
 
 
-def read_flags(path):
+def expand(args, base):
+    """Arguments with CMake's response files (@file, relative to base: Windows builds use them) read in."""
+    out = []
+    for a in args:
+        if a.startswith("@") and (base / a[1:]).is_file():
+            out += shlex.split((base / a[1:]).read_text())
+        else:
+            out.append(a)
+    return out
+
+
+def read_flags(path, base):
     out = {}
     for line in Path(path).read_text().splitlines():
         m = re.match(r"(CXX_FLAGS|CXX_DEFINES|CXX_INCLUDES) = (.*)", line)
         if m:
-            out[m.group(1)] = shlex.split(m.group(2))
+            out[m.group(1)] = expand(shlex.split(m.group(2)), base)
     return out
+
+
+def target_of(compiler):
+    """The -target the compiler wrapper (tools/build-kit.sh, tools/build-win.sh) builds for."""
+    try:
+        words = shlex.split(Path(compiler).read_text().splitlines()[-1])
+    except (OSError, IndexError, ValueError):
+        return None
+    return words[words.index("-target") + 1] if "-target" in words[:-1] else None
 
 
 def own_flags(args):
@@ -46,7 +66,7 @@ def main():
     if kit.exists():
         sys.exit(f"{kit} exists: move it away first")
     probe = build / "CMakeFiles/AnimalParade.dir"
-    flags = read_flags(probe / "flags.make")
+    flags = read_flags(probe / "flags.make", build)
     (kit / "lib").mkdir(parents=True)
     (kit / "obj").mkdir()
     # include folders: copy their headers (only), each under include/<n>
@@ -66,15 +86,29 @@ def main():
                 to.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(f, to)
         includes.append([kind, dest.as_posix()])
-    # the link line: "<compiler> <flags> main.o -o AnimalParade <libs and options>"
-    link = shlex.split((probe / "link.txt").read_text().strip())
+    # the link line: "<compiler> <flags> main.o -o AnimalParade <libs and options>" (its last line: a
+    # Windows build first gathers the objects into objects.a)
+    link = expand(shlex.split((probe / "link.txt").read_text().strip().splitlines()[-1]), build)
+    target = target_of(link[0])
     libs, options = [], []
+    skip = False
     for arg in link[1:]:
-        if arg.endswith(".o"):
+        if skip:
+            skip = False
             continue
-        if arg in ("-o", "AnimalParade"):
+        if arg.endswith((".o", ".obj")) or arg.endswith("AnimalParade.dir/objects.a"):
+            continue
+        if arg in ("-Wl,--whole-archive", "-Wl,--no-whole-archive"):
+            continue
+        if arg.startswith(("-Wl,--out-implib", "-Wl,--major-image-version")):
+            continue
+        if arg == "-o":
+            skip = True
             continue
         p = (build / arg) if not Path(arg).is_absolute() else Path(arg)
+        if arg.endswith(".res") and p.is_file():   # (Windows: the program's manifest, linked as it is)
+            shutil.copy2(p, kit / "obj" / p.name)
+            continue
         if arg.endswith(".a") and p.is_file():
             name = f"{len(libs):02d}-{p.name}"
             shutil.copy2(p, kit / "lib" / name)
@@ -84,10 +118,12 @@ def main():
         else:
             options.append(arg)
     # the program's own objects (the runtime's main, divti3.c): tools/setup.py links every one in obj/
-    for o in probe.rglob("*.o"):
-        shutil.copy2(o, kit / "obj" / (o.name.split(".")[0] + ".o"))
+    for o in [*probe.rglob("*.o"), *probe.rglob("*.obj")]:
+        shutil.copy2(o, kit / "obj" / (o.name.split(".")[0] + o.suffix))
     doc = {"format": 1, "cxx_flags": own_flags(flags.get("CXX_FLAGS", [])), "defines": flags.get("CXX_DEFINES", []),
            "includes": includes, "libs": libs, "link_options": own_flags(options)}
+    if target:
+        doc["target"] = target   # (setup.py's default: x86_64-linux-gnu.2.31)
     if profile:
         shutil.copy2(profile, kit / "pgo.profdata")
         doc["profile"] = "pgo.profdata"

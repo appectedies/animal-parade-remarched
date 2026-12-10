@@ -3,6 +3,7 @@
 // the format is documented; this is the same procedure, so a model imports the same way here as in
 // a build for Dolphin. Textures differ on purpose: the model gets a stand-in and the PNG is drawn
 // in its place at its own size.
+#include "runtime/host.h"
 #include "runtime/mod_models.h"
 #include "runtime/hires_textures.h"
 #include "runtime/mod_settings.h"
@@ -1366,8 +1367,7 @@ std::vector<std::string> TexturePacks(const std::string &mods_folder) {
         if (v.is_string()) places.push_back(v.get<std::string>());
     bool found = false;
     for (std::string p : places) {
-      if (!p.empty() && p[0] == '~')
-        if (const char *h = std::getenv("HOME")) p = h + p.substr(1);
+      p = nwii::runtime::host::ExpandHome(p);
       const fs::path dir = fs::path(p).is_absolute() ? fs::path(p) : m.dir / p;
       std::error_code ec;
       if (fs::is_directory(dir, ec)) {

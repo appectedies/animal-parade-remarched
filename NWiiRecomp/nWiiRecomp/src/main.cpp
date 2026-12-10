@@ -205,7 +205,7 @@ int main(int argc, char** argv) {
     if (recompiler.generate_cmake_project(exec.entry_point)) {
         std::cout << "Successfully exported standalone project to '" << config.output_dir << "' directory!\n";
         if (!sdk_report.empty()) {
-            std::ofstream report(config.output_dir + "/sdk_symbols.csv");
+            std::ofstream report(config.output_dir + "/sdk_symbols.csv", std::ios::binary);  // (\n line ends on Windows too)
             report << sdk_report;
             std::cout << "SDK symbol report: " << config.output_dir
                       << "/sdk_symbols.csv\n";

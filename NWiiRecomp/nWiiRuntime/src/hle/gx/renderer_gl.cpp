@@ -1,4 +1,5 @@
 #include <SDL.h>
+#include "runtime/host.h"
 #include "runtime/user_settings.h"
 #include "runtime/cpu_context.h"
 #include "runtime/gx/fifo_parser.h"
@@ -3180,9 +3181,7 @@ double s_warm_t0 = 0;
 constexpr GLenum kCompletionStatus = 0x91B1;  // GL_COMPLETION_STATUS_ARB/KHR
 
 std::string WarmPath() {
-  const char *xdg = std::getenv("XDG_CACHE_HOME"), *home = std::getenv("HOME");
-  const std::string base = xdg && *xdg ? std::string(xdg) : std::string(home ? home : ".") + "/.cache";
-  return base + "/nwii-animal-parade/shader-states.bin";
+  return nwii::runtime::host::Utf8(nwii::runtime::host::CacheHome() / "nwii-animal-parade" / "shader-states.bin");
 }
 bool WarmOn() {
   static const bool on = [] { const char *e = std::getenv("NWII_SHADERWARM"); return !(e && std::atoi(e) == 0); }();
