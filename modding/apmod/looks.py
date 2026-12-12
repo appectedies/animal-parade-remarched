@@ -489,7 +489,22 @@ def same_reference(index):
     """An expression sheet's patches (eyes, brows, mouth, with skin around them) are drawn over the face
     and match it in the game, so the sheet is painted with its outfit's body texture's reference colours
     (skin, hair_v, eye_s): the same change for both, and the patches keep matching. (The sheet's own skin
-    is lighter than the body texture's, so measured separately the patches stood out as rectangles.)"""
+    is lighter than the body texture's, so measured separately the patches stood out as rectangles.)
+
+    All of a look's outfits share one reference too, the middle of their measurements: the sheet is one
+    texture for all of them (the game shows the first outfit's mask for it), and their heads are the same,
+    so an outfit measured on its own (a pink outfit's clothes pass for skin) drew its face a different
+    shade from the sheet's patches, and from its other outfits."""
+    looks = {}
+    for name, per in index.items():
+        if "/chr/model/PCC/" in name and name.rsplit("/", 1)[1].startswith("T_Body"):
+            for look, e in per.items():
+                looks.setdefault(look, []).append(e["skin"])
+    middle = {look: [round(float(x), 4) for x in np.median(np.array(v), axis=0)] for look, v in looks.items()}
+    for name, per in index.items():
+        if "/chr/model/PCC/" in name and name.rsplit("/", 1)[1].startswith("T_Body"):
+            for look, e in per.items():
+                e["skin"] = middle[look]
     bodies = {}
     for name, per in index.items():
         model_, tex = name.rsplit("/", 1)
