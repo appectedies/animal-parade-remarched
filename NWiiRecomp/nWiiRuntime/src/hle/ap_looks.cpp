@@ -80,7 +80,9 @@ unsigned LooksOf(const std::string &name) {
   if (name.rfind(model, 0) == 0 && name.size() > model.size() + 4 && name[model.size() + 3] == '/') {
     const std::string num = name.substr(model.size(), 3), tex = name.substr(model.size() + 4);
     if (!std::all_of(num.begin(), num.end(), [](char c) { return c >= '0' && c <= '9'; })) return 0;
-    if (tex.rfind("T_Body", 0) != 0 && tex != "T_BrowL") return 0;
+    // the body texture and the expression sheet (eyes, brows and mouth: the boys' is named T_Mouth,
+    // one boy B outfit's T_EyeL, the girls' T_BrowL)
+    if (tex.rfind("T_Body", 0) != 0 && tex != "T_BrowL" && tex != "T_Mouth" && tex != "T_EyeL") return 0;
     const int n = std::stoi(num);
     if (n < 27) return 1u << 0;
     if (n < 54) return 1u << 1;
