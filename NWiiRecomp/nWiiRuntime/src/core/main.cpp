@@ -1302,6 +1302,12 @@ int main(int argc, char **argv) {
       std::_Exit(0);
     }
     if (cpu_thread.joinable()) cpu_thread.join();
+#ifdef _WIN32
+    // Nothing is left to save: closing the rest one by one (the presenting thread, the GL contexts,
+    // SDL) hung under Wine for minutes, and Windows closes all of it with the program anyway.
+    std::fflush(nullptr);
+    std::_Exit(0);
+#endif
     if (present_thread.joinable()) {
       s_present_stop = true;
       present_thread.join();
