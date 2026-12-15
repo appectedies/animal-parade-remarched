@@ -52,6 +52,9 @@ void Warn(const std::string &msg) {
   if (std::getenv("NWII_INPUT_REPLAY") || std::getenv("NWII_HEADLESS")) return;
   SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_WARNING, "Animal Parade mods", msg.c_str(), w);
 }
+// Started by a release's launcher (it sets NWII_VERSION): the boxes then speak to players, whose
+// launcher rebuilds the game, instead of to someone running a build of their own
+bool FromRelease() { return std::getenv("NWII_VERSION") != nullptr; }
 // The port's own version of the mod builder's "[dolphin]" seed-slot patches (Animal Parade, RBIEE9): the
 // held-item classifier (0x8015734C) calls items 70-123 seeds (kind 20) except 89; mods with new seeds
 // make 124-143 (patch at 0x801573E4) and 89 (0x801573EC) seeds too. Done as a hook here so it needs no
@@ -158,9 +161,16 @@ void Init() {
   const char *env = std::getenv("NWII_MODS");
   std::string xml = Home(env ? env : Config::get().mods_riivolution);
   if (xml.empty() || xml == "0") {
-    if (nwii_baked_code_patches && *nwii_baked_code_patches())
-      Warn("Mods are off, but this build was translated with the mods' code changes, so those still run. "
-           "Translate the game again without code_patches for the unmodified game.");
+    if (nwii_baked_code_patches && *nwii_baked_code_patches()) {
+      if (FromRelease())
+        Warn("Mods are switched off, but this copy of the game was built with their changes to how the game "
+             "plays, so those changes are still there.\n\nClose the game and start it again: the launcher "
+             "then builds the game again without them (this takes a few minutes). If this message comes back after "
+             "that, the rebuild didn't work: the logs folder has the details.");
+      else
+        Warn("Mods are off, but this build was translated with the mods' code changes, so those still run. "
+             "Translate the game again without code_patches for the unmodified game.");
+    }
     return;
   }
   if (!env) BuildIfStale(xml);
@@ -275,10 +285,17 @@ void ApplyMemory(CPUContext &ctx, const std::vector<std::pair<uint32_t, uint32_t
   if (want != have) {
     std::cout << "[Mods] code patches in the mods:  " << (want.empty() ? "(none)" : want) << "\n"
               << "[Mods] code patches in the build: " << (have.empty() ? "(none)" : have) << std::endl;
-    Warn("The mods change the game's code differently from this build, so code changes (" +
-         std::to_string(code.size()) +
-         " in the mods) are not active. Translate the game again with code_patches set to\n" + g_source +
-         "\nin the project config, then rebuild. File and data changes are active.");
+    if (FromRelease())
+      Warn("Some of your mods change how the game plays, and this copy of the game wasn't built with those "
+           "changes yet, so they're missing for now. The mods' new pictures, models and text are there.\n\n"
+           "Close the game and start it again: the launcher then builds the game again with them (this takes "
+           "a few minutes). If this message comes back after that, the rebuild didn't work: the logs folder "
+           "has the details.");
+    else
+      Warn("The mods change the game's code differently from this build, so code changes (" +
+           std::to_string(code.size()) +
+           " in the mods) are not active. Translate the game again with code_patches set to\n" + g_source +
+           "\nin the project config, then rebuild. File and data changes are active.");
   }
 }
 
