@@ -56,4 +56,9 @@ std::string Capture(const std::vector<std::string> &args, int *status = nullptr,
 // only if that failed
 void Restart(const std::vector<std::string> &args);
 
+// Sleeps about this many microseconds: for the short waits of threads that poll for work. (Windows'
+// own sleeps last a millisecond at best, 15.6 at worst: there a high-resolution timer is used, and
+// every minute the log tells how long these sleeps really took.)
+void SleepUs(int64_t us);
+
 }  // namespace nwii::runtime::host

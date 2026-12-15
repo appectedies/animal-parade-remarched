@@ -5,6 +5,9 @@
 #include <cstring>
 #include <iostream>
 #include <sstream>
+#include <algorithm>
+#include <chrono>
+#include <thread>
 
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
@@ -328,5 +331,46 @@ void Restart(const std::vector<std::string> &args) {
   std::cerr << "[Host] restart failed: " << std::strerror(errno) << std::endl;
 #endif
 }
+
+#ifdef _WIN32
+#ifndef CREATE_WAITABLE_TIMER_HIGH_RESOLUTION
+#define CREATE_WAITABLE_TIMER_HIGH_RESOLUTION 0x2
+#endif
+void SleepUs(int64_t us) {
+  LARGE_INTEGER f, t0, t1;
+  QueryPerformanceFrequency(&f);
+  QueryPerformanceCounter(&t0);
+  // one timer per thread (Windows 10 1803 and later; older: yield until it's time)
+  thread_local HANDLE timer =
+      CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
+  LARGE_INTEGER due;
+  due.QuadPart = -(LONGLONG)std::max<int64_t>(us, 1) * 10;  // (100 ns units; negative: from now)
+  if (timer && SetWaitableTimer(timer, &due, 0, nullptr, nullptr, FALSE)) {
+    WaitForSingleObject(timer, INFINITE);
+  } else {
+    const LONGLONG until = t0.QuadPart + us * f.QuadPart / 1000000;
+    do SwitchToThread(), QueryPerformanceCounter(&t1);
+    while (t1.QuadPart < until);
+  }
+  QueryPerformanceCounter(&t1);
+  // how long they really take, once a minute
+  static std::atomic<int64_t> n{0}, asked{0}, took{0}, worst{0}, last{0};
+  const int64_t took_us = (t1.QuadPart - t0.QuadPart) * 1000000 / f.QuadPart;
+  n.fetch_add(1, std::memory_order_relaxed), asked.fetch_add(us, std::memory_order_relaxed);
+  took.fetch_add(took_us, std::memory_order_relaxed);
+  int64_t w = worst.load(std::memory_order_relaxed);
+  while (took_us > w && !worst.compare_exchange_weak(w, took_us, std::memory_order_relaxed)) {}
+  int64_t l = last.load(std::memory_order_relaxed);
+  if (l == 0) last.compare_exchange_strong(l, t1.QuadPart);
+  else if (t1.QuadPart - l > 60 * f.QuadPart && last.compare_exchange_strong(l, t1.QuadPart)) {
+    const int64_t nn = std::max<int64_t>(n.exchange(0), 1);
+    std::printf("[Host] short sleeps: %lld, asked %lld us, took %lld us on average (longest %lld us, %s)\n",
+                (long long)nn, (long long)(asked.exchange(0) / nn), (long long)(took.exchange(0) / nn),
+                (long long)worst.exchange(0), timer ? "high-resolution timer" : "yielding");
+  }
+}
+#else
+void SleepUs(int64_t us) { std::this_thread::sleep_for(std::chrono::microseconds(us)); }
+#endif
 
 }  // namespace nwii::runtime::host

@@ -1,3 +1,4 @@
+#include "runtime/host.h"
 #include <algorithm>
 #ifdef __linux__
 #include <sys/resource.h>
@@ -690,7 +691,7 @@ static void ParseLoop() {
             has = !g_hw_fifo.empty();
         }
         if (!has) {
-            std::this_thread::sleep_for(std::chrono::microseconds(200));
+            nwii::runtime::host::SleepUs(200);
             continue;
         }
         Batch b;

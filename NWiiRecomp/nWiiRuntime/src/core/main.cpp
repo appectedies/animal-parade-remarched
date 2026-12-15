@@ -1,3 +1,4 @@
+#include "runtime/host.h"
 #include <algorithm>
 #include <deque>
 #include "input/input_manager.h"
@@ -47,6 +48,8 @@ void shutdown() {}
 
 extern "C" void run_game(nwii::runtime::CPUContext &ctx);
 
+static std::atomic<bool> g_cpu_done{false};  // the game's thread has finished (see the end of main)
+
 void cpu_thread_func(nwii::runtime::CPUContext *ctx) {
   nwii::runtime::g_ctx_ptr = ctx;
   std::cout << "[Thread] CPU Core started. pc=" << std::hex << ctx->pc << " is_running=" << ctx->is_running << std::endl;
@@ -63,6 +66,7 @@ void cpu_thread_func(nwii::runtime::CPUContext *ctx) {
               << std::hex << ctx->pc << ", LR: 0x" << ctx->lr << std::dec
               << std::endl;
   }
+  g_cpu_done = true;
 }
 
 namespace nwii::runtime::input {
@@ -273,10 +277,10 @@ extern "C" void __gcov_dump(void) __attribute__((weak));
 int main(int argc, char **argv) {
   SDL_SetMainReady();  // (Windows: SDL_MAIN_HANDLED, main is the program's own)
 #ifdef _WIN32
-  // (output to a file or pipe - the launcher's logs/last-run.log - is otherwise held in a buffer, and
-  // lost if the game stops abruptly: Windows has no line buffering)
-  std::setvbuf(stdout, nullptr, _IONBF, 0);
-  std::setvbuf(stderr, nullptr, _IONBF, 0);
+  // Output to a file or pipe (the launcher's logs/last-run.log) is held in a buffer: Windows has no
+  // line buffering, and writing each piece of a line on its own was slow. The window loop empties it
+  // a few times a second, so little is lost if the game stops abruptly.
+  std::setvbuf(stdout, nullptr, _IOFBF, 1 << 16);
 #endif
   nwii_prof_init(); // NWII_PROF=<start s>: built-in sampling profiler (src/core/prof.cpp)
   if (const char *e = std::getenv("NWII_PGO_DUMPAT"); e && __gcov_dump) {
@@ -944,6 +948,10 @@ int main(int argc, char **argv) {
           f8.key.keysym.sym = SDLK_F8;
           SDL_PushEvent(&f8);
         }
+        // NWII_QUITAT=<s>: quit at s seconds, as closing the window does (tests)
+        static const char *quit_at = std::getenv("NWII_QUITAT");
+        if (quit_at && std::chrono::duration<double>(std::chrono::steady_clock::now() - f8_t0).count() >= std::atof(quit_at))
+          quit = true;
         // NWII_MENUAT=<open s>:<close s>: F1 presses for the in-game menu (tests)
         static const char *menu_at = std::getenv("NWII_MENUAT");
         static const auto menu_t0 = std::chrono::steady_clock::now();
@@ -1047,7 +1055,7 @@ int main(int argc, char **argv) {
         const uint64_t copies = nwii_xfb_copies();
         if (!every && copies == presented && now - last_present < std::chrono::milliseconds(50)) {
           FeedAudio(audio_dev);
-          std::this_thread::sleep_for(std::chrono::microseconds(250));
+          nwii::runtime::host::SleepUs(250);
           continue;
         }
         presented = copies;
@@ -1121,7 +1129,7 @@ int main(int argc, char **argv) {
         }
       }
 
-      if (s_present_on) std::this_thread::sleep_for(std::chrono::microseconds(500));  // (drawing only)
+      if (s_present_on) nwii::runtime::host::SleepUs(500);  // (drawing only)
       if (!headless && !s_present_on) {
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
         int draw_w = 0, draw_h = 0;
@@ -1265,7 +1273,14 @@ int main(int argc, char **argv) {
       }
 
       FeedAudio(audio_dev);
-      
+#ifdef _WIN32
+      {  // (the log's buffer: see the start of main)
+        static auto last_flush = std::chrono::steady_clock::now();
+        const auto now = std::chrono::steady_clock::now();
+        if (now - last_flush > std::chrono::milliseconds(200)) std::fflush(stdout), last_flush = now;
+      }
+#endif
+
       // The 60 Hz retrace comes from the timebase scheduler (ios.cpp). Raising
       // it per host frame too gave extra retraces at the monitor's refresh
       // rate and sped the game up. NWII_HOSTVBLANK=1 restores that.
@@ -1274,6 +1289,19 @@ int main(int argc, char **argv) {
       if (headless) std::this_thread::sleep_for(std::chrono::milliseconds(16));
     }
 
+    // The game's thread stops first: it may be drawing, playing sound or using the window, all
+    // closed below (on Windows closing them under it crashed on every quit). A thread that doesn't
+    // stop in 3 s (waiting for something that won't come) is left: the program ends without the
+    // rest, as the system would close all of it anyway.
+    ctx->is_running = false;
+    ctx->pc = 0;
+    for (int i = 0; i < 300 && !g_cpu_done; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    if (!g_cpu_done) {
+      std::cout << "[Thread] the game's thread didn't stop: ending without cleaning up" << std::endl;
+      std::fflush(nullptr);
+      std::_Exit(0);
+    }
+    if (cpu_thread.joinable()) cpu_thread.join();
     if (present_thread.joinable()) {
       s_present_stop = true;
       present_thread.join();

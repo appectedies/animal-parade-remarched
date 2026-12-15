@@ -1,3 +1,4 @@
+#include "runtime/host.h"
 #include <atomic>
 #include <chrono>
 #include "runtime/platform/platform.h"
@@ -913,7 +914,7 @@ static bool IdlePoll(CPUContext &ctx) {
     if (until_us < longest_us + 250) return true;  // (too close: spin to it)
   }
   const auto t0 = std::chrono::steady_clock::now();
-  std::this_thread::sleep_for(std::chrono::microseconds(ask_us));
+  nwii::runtime::host::SleepUs(ask_us);
   const uint64_t ns = (uint64_t)std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - t0).count();
   longest_us = std::max(ns / 1e3, longest_us * 0.999);
   static const bool log = std::getenv("NWII_IDLELOG") != nullptr;
