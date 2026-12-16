@@ -73,7 +73,7 @@ echo "$ver" > "$out/VERSION"  # (the launcher passes it to the game: its menu sh
 python3 tools/release/neutral_paths.py "$out" "$zig"
 
 echo "== packing"
-tar -C release -cJf "release/$name.tar.xz" "$name"
+tar -C release --owner=0 --group=0 --numeric-owner -cJf "release/$name.tar.xz" "$name"
 if [ -n "$runtime" ]; then
   echo "== the AppImage"
   sh tools/release/make-appimage.sh "$out" "$runtime"
