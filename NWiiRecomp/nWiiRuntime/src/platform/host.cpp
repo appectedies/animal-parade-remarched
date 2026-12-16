@@ -23,6 +23,7 @@
 #endif
 #include <windows.h>
 #include <shlobj.h>
+#include <dwmapi.h>
 #include <x86intrin.h>
 #else
 #include <cerrno>
@@ -377,6 +378,15 @@ void SleepUs(int64_t us) {
   }
 }
 
+bool WaitForCompositor() { return SUCCEEDED(DwmFlush()); }
+bool CompositorRefresh(uint64_t &refresh) {
+  DWM_TIMING_INFO t{};
+  t.cbSize = sizeof t;
+  if (FAILED(DwmGetCompositionTimingInfo(nullptr, &t))) return false;
+  refresh = t.cRefresh;
+  return true;
+}
+
 double ThreadCpuMs() {
   // cycles count at the timestamp counter's rate, measured over the time since the first call
   static const struct Start {
@@ -513,6 +523,9 @@ void InBackground(std::vector<std::function<void()>> work, bool first) {
 }
 #else
 void SleepUs(int64_t us) { std::this_thread::sleep_for(std::chrono::microseconds(us)); }
+
+bool WaitForCompositor() { return false; }
+bool CompositorRefresh(uint64_t &) { return false; }
 
 double ThreadCpuMs() {
   timespec ts;

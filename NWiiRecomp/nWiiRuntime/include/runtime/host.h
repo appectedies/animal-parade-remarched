@@ -61,6 +61,11 @@ void Restart(const std::vector<std::string> &args);
 // every minute the log tells how long these sleeps really took.)
 void SleepUs(int64_t us);
 
+// Windows: waits until the desktop compositor has put its next picture together (false: it can't, or
+// this isn't Windows). refresh: the compositor's count of the display's refreshes so far.
+bool WaitForCompositor();
+bool CompositorRefresh(uint64_t &refresh);
+
 // The calling thread's CPU time in ms. (Windows' own per-thread clock moves in steps of 15.6 ms, far
 // too coarse to time a part of a frame: there it's counted in processor cycles.)
 double ThreadCpuMs();

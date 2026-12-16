@@ -153,7 +153,8 @@ def pick_game():
 
 # ---- a window with a progress bar while a command runs; its lines go to log, parse(line) turns
 # a line into (fraction 0-1, text) or None. Returns the exit status.
-def with_progress(title, cmd, log, parse, env=None):
+def with_progress(title, cmd, log, parse, env=None, busy=False):
+    """busy: there is no telling how far it is: the bar only moves."""
     import tkinter
     from tkinter import ttk
     LOGS.mkdir(parents=True, exist_ok=True)
@@ -162,7 +163,9 @@ def with_progress(title, cmd, log, parse, env=None):
     win.resizable(False, False)
     label = tkinter.Label(win, text=title, width=60, anchor="w", padx=12, pady=10)
     label.pack(fill="x")
-    bar = ttk.Progressbar(win, length=420, maximum=1000)
+    bar = ttk.Progressbar(win, length=420, maximum=1000, mode="indeterminate" if busy else "determinate")
+    if busy:
+        bar.start(15)
     bar.pack(padx=12, pady=(0, 14))
     win.protocol("WM_DELETE_WINDOW", lambda: None)   # (closing it doesn't stop the work)
     state = {"rc": None, "frac": 0.0, "text": title}
@@ -181,7 +184,8 @@ def with_progress(title, cmd, log, parse, env=None):
     threading.Thread(target=work, daemon=True).start()
 
     def tick():
-        bar["value"] = int(min(0.99, state["frac"]) * 1000)
+        if not busy:
+            bar["value"] = int(min(0.99, state["frac"]) * 1000)
         label["text"] = state["text"]
         if state["rc"] is None:
             win.after(150, tick)
@@ -211,12 +215,37 @@ def setup_gui(*extra):
     mark_built()
 
 
+# a short run of the game that only answers a question, behind a window (it can take half a minute
+# the first time: with nothing on the screen the game seemed not to have started); returns its output
+def check_run(title, env):
+    log = LOGS / "check.log"
+    with_progress(title, game_cmd(), log, lambda line: None, env=env, busy=True)
+    return log.read_text(encoding="utf-8", errors="replace") if log.is_file() else ""
+
+
+# one copy of the game at a time in this folder (two would write the same logs, and share the computer)
+_lock = None
+
+
+def only_one():
+    global _lock
+    import msvcrt
+    try:
+        _lock = open(WORK / "running.lock", "a+")
+        _lock.seek(0)
+        msvcrt.locking(_lock.fileno(), msvcrt.LK_NBLCK, 1)   # (Windows lets go of it when this ends)
+    except OSError:
+        note("already running: not started again")
+        say("The game is already running, or still getting ready.")
+        sys.exit(0)
+
+
 # ---- the mods' code changes are translated into the game: when the built game's differ from the mods'
 # (a mod with code changes was switched on or off), the game is translated and built again with them
 def mods_check():
     env = dict(os.environ, NWII_HEADLESS="1", NWII_MODS_CHECK="1")
-    r = run_quiet(game_cmd(), cwd=str(WORK), env=env, capture_output=True, text=True, errors="replace")
-    answers = re.findall(r"(?m)^\[Mods\] code patches: (\S+)", r.stdout)
+    out = check_run("Getting the game and its mods ready...", env)
+    answers = re.findall(r"(?m)^\[Mods\] code patches: (\S+)", out)
     answer = answers[-1] if answers else ""
     note(f"the mods' code changes: {answer or 'no answer'}")
     if answer != "differ":
@@ -234,8 +263,8 @@ def mods_check():
 # ---- HD textures from PNG packs are compressed once into a cache, behind a progress window
 def precompress():
     env = dict(os.environ, NWII_HEADLESS="1", NWII_TEXCACHE_BUILD="count")
-    r = run_quiet(game_cmd(), cwd=str(WORK), env=env, capture_output=True, text=True, errors="replace")
-    counts = re.findall(r"(?m)^\[HiresTex\] to compress: (\d+)", r.stdout)
+    out = check_run("Looking through the HD textures...", env)
+    counts = re.findall(r"(?m)^\[HiresTex\] to compress: (\d+)", out)
     n = int(counts[-1]) if counts else 0
     if n <= 0:
         return
@@ -272,6 +301,7 @@ def main():
         return subprocess.call([gui, str(HERE / "modding/apmod-gui.py"), *args[1:]], env=env,
                                creationflags=NO_WINDOW)
 
+    only_one()
     if program() is None:
         note("not set up: asking for the disc")
         game = pick_game()

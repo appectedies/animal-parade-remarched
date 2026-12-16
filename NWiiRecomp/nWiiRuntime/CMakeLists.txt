@@ -203,7 +203,7 @@ target_link_libraries(nwiiruntime PRIVATE nwii_lua)
 if(WIN32)
     # host.cpp: known folders (shell32, ole32 for CoTaskMemFree); the phone controller's sockets
     # (ws2_32). main() is the program's own (SDL_MAIN_HANDLED: no SDL2main).
-    target_link_libraries(nwiiruntime PUBLIC shell32 ole32 ws2_32)
+    target_link_libraries(nwiiruntime PUBLIC shell32 ole32 ws2_32 dwmapi)
     target_compile_definitions(nwiiruntime PUBLIC SDL_MAIN_HANDLED)
 endif()
 # Dear ImGui (MIT license) for the game's own menus (src/ui/), with its SDL2 and OpenGL 3 backends

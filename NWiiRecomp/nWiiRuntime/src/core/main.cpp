@@ -148,6 +148,66 @@ static void ViLockAfterSwap(SDL_Window *window) {
   }
 }
 
+// Shows what was drawn in the window, at the display's refresh. In fullscreen the swap waits for the
+// display itself. In a window on Windows, the desktop compositor takes the window's newest picture once
+// a refresh, at a moment of its own, and a vsync'd swap isn't tied to that: swaps 8.3 +- 0.3 ms apart
+// landed now before, now after it, so pictures were lost or shown twice though the game made every one
+// on time (choppy in a window, smooth in fullscreen). There the swap doesn't wait; the compositor is
+// waited for after it instead, so each picture is ready a whole refresh ahead. NWII_DWMFLUSH=0: the
+// plain swap in a window too (to compare). The log counts what the compositor lost and repeated.
+static void SwapPaced(SDL_Window *window) {
+#ifdef _WIN32
+  namespace host = nwii::runtime::host;
+  static bool flush_ok = !(std::getenv("NWII_DWMFLUSH") && std::atoi(std::getenv("NWII_DWMFLUSH")) == 0);
+  static int interval = 1;  // (as set when the context was made)
+  const bool windowed = !(SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN);
+  const bool flush = windowed && flush_ok;
+  if (const int want = flush ? 0 : 1; want != interval) SDL_GL_SetSwapInterval(interval = want);
+  SDL_GL_SwapWindow(window);
+  using clock = std::chrono::steady_clock;
+  static auto check_at = clock::now();
+  static int check = 0;
+  if (flush) {
+    if (!host::WaitForCompositor()) flush_ok = false;
+    // (a compositor that doesn't wait - Wine's: back to the plain swap)
+    if (++check == 1) check_at = clock::now();
+    else if (check == 121) {
+      if (std::chrono::duration<double>(clock::now() - check_at).count() < 120 / 500.0) flush_ok = false;
+      check = 0;
+    }
+    if (!flush_ok) std::printf("[GL] the desktop compositor can't be waited for: plain swaps\n");
+  } else {
+    check = 0;
+  }
+  // refreshes between swaps: 1 each when all is well
+  static bool was = false;
+  static uint64_t last = 0, swaps = 0, lost = 0, repeated = 0;
+  static auto told = clock::now();
+  uint64_t now = 0;
+  const bool known = windowed && host::CompositorRefresh(now);
+  if (known && was) {
+    ++swaps;
+    if (now == last) ++lost;
+    else if (now > last + 1) repeated += now - last - 1;
+  }
+  was = known, last = now;
+  if (clock::now() - told >= std::chrono::seconds(10)) {
+    if (swaps && lost == swaps) std::printf("[GL] in a window (%s): the compositor doesn't count its refreshes\n",
+                                            flush ? "waiting for the compositor" : "plain swaps");
+    else if (swaps) std::printf("[GL] in a window (%s): %llu swaps, %llu lost and %llu repeated by the compositor\n",
+                           flush ? "waiting for the compositor" : "plain swaps", (unsigned long long)swaps,
+                           (unsigned long long)lost, (unsigned long long)repeated);
+    told = clock::now(), swaps = lost = repeated = 0;
+  }
+  if (static bool said = false, full = false; !said || full == windowed) {
+    said = true, full = !windowed;
+    std::printf("[GL] %s\n", full ? "fullscreen" : "in a window");
+  }
+#else
+  SDL_GL_SwapWindow(window);
+#endif
+}
+
 // The presenting thread (with the game-side interpolation, hle/ap_gameinterp.cpp): the window is
 // shown from its own thread and GL context (sharing textures with the renderer's), so a picture
 // reaches the screen on a steady schedule however long drawing the next one takes. Drawing and
@@ -214,7 +274,7 @@ static void PresentLoop(SDL_Window *window, SDL_GLContext pctx) {
       nwii_perf_present(std::chrono::duration<double>(now - t0).count(), (uint64_t)cur, false);
     }
     nwii::runtime::ui::OverlayDraw(window);  // (the in-game menu, when open)
-    SDL_GL_SwapWindow(window);
+    SwapPaced(window);
     FakeVsync();
     ViLockAfterSwap(window);
     if (std::chrono::steady_clock::now() - now < std::chrono::milliseconds(1))
@@ -1267,7 +1327,7 @@ int main(int argc, char **argv) {
         }
 
         nwii::runtime::ui::OverlayDraw(window);  // (the in-game menu, when open)
-        SDL_GL_SwapWindow(window);
+        SwapPaced(window);
         FakeVsync();
         ViLockAfterSwap(window);
       }
