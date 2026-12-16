@@ -448,7 +448,10 @@ int main(int argc, char **argv) {
 #endif
     bool use_gl = (nwii::runtime::Config::get().backend == nwii::runtime::Backend::OpenGL);
     uint32_t window_flags = SDL_WINDOW_SHOWN | SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI;
-    if (nwii::runtime::Config::get().fullscreen) window_flags |= SDL_WINDOW_FULLSCREEN_DESKTOP;
+    // (RecompLauncher's Big Picture mode, for a controller and the couch: fullscreen this time, whatever the setting)
+    const char *rl_mode = std::getenv("RECOMPLAUNCHER_MODE");
+    if (nwii::runtime::Config::get().fullscreen || (rl_mode && !std::strcmp(rl_mode, "bigpicture")))
+      window_flags |= SDL_WINDOW_FULLSCREEN_DESKTOP;
     if (use_gl) {
         window_flags |= SDL_WINDOW_OPENGL;
     } else {

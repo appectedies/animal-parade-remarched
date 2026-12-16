@@ -30,6 +30,7 @@ Options:
   --check           only check GAME and say what setup would do
   --launcher        progress as "progress <0-1> <text>" lines and wrong copies as
                     "wrong-input game <reason>" (for launchers such as RecompLauncher)
+  --moved           the work folder was moved: write the paths in its files again, build nothing
 
 Exit codes: 0 done, 2 wrong game copy, 1 anything else (the message says what).
 """
@@ -404,6 +405,39 @@ def write_play_script(game_folder, program):
     return play
 
 
+def write_settings():
+    """RecompLauncher shows the game's settings on its page, from the game's settings.toml: the first one
+    is made here, with what this computer's config starts with (a Steam Deck's differs from a PC's)."""
+    data = os.environ.get("RECOMPLAUNCHER_DATA")
+    if not data or (Path(data) / "nwii-animal-parade/settings.toml").exists():
+        return
+    import tomllib
+    g = tomllib.loads(GAME_CONFIG.read_text(encoding="utf-8")).get("graphics", {})
+    smooth = g.get("frame_interpolation", False)
+    smooth = smooth if isinstance(smooth, str) else "auto" if smooth else "off"
+    yes = {True: "true", False: "false"}
+    path = Path(data) / "nwii-animal-parade/settings.toml"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("# Animal Parade (native port): settings changed in the game, read on top of config.toml\n[graphics]\n"
+                    f"frame_interpolation = \"{smooth}\"\nfullscreen = {yes[bool(g.get('fullscreen', False))]}\n"
+                    f"internal_resolution = {int(g.get('internal_resolution', 1))}\nmsaa = 0\n"
+                    f"smoothing_method = \"{g.get('smoothing_method', 'game')}\"\n"
+                    f"widescreen = {yes[bool(g.get('widescreen', False))]}\n", encoding="utf-8")
+
+
+def moved(dest):
+    """The work folder was moved (RecompLauncher can move a game to another drive): the config and the play
+    script hold full paths, so they are written again. Nothing is built."""
+    folder = find_game_folder(dest) or last_game_folder()
+    program = OUT / f"build-kit/AnimalParade{EXE}"
+    if folder is None or not program.is_file():
+        return 1
+    write_config(folder)
+    write_play_script(folder, program)
+    (WORK / "built-at").write_text(str(WORK), encoding="utf-8")
+    return 0
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0], formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("game", type=Path, nargs="?")
@@ -417,11 +451,16 @@ def main():
     ap.add_argument("--cmake", action="store_true")
     ap.add_argument("--check", action="store_true")
     ap.add_argument("--launcher", action="store_true")
+    ap.add_argument("--moved", action="store_true", help="the work folder was moved: only write its paths again")
     args = ap.parse_args()
     set_work(args.work.expanduser().resolve())
     WORK.mkdir(parents=True, exist_ok=True)
     if args.dest is None:
         args.dest = WORK / "game"
+    if args.moved:
+        return moved(args.dest)
+    if os.environ.get("RECOMPLAUNCHER_DATA"):   # (everything stays in the folder it gives: Zig's cache too)
+        os.environ.setdefault("ZIG_GLOBAL_CACHE_DIR", str(Path(os.environ["RECOMPLAUNCHER_DATA"]) / "cache/zig"))
     progress = Progress(args.launcher)
     kit, zig = args.kit.expanduser().resolve(), args.zig.expanduser().resolve()
     kit_mode = not args.cmake and (kit / "kit.json").is_file() and zig.is_file()
@@ -469,6 +508,9 @@ def main():
             print("The copy is fine." + (" It would be extracted to " + str(args.dest) if folder is None else ""))
             return 0
 
+        # (the launcher programs write built-from when all is done: until then the game counts as not built)
+        (WORK / "built-from").unlink(missing_ok=True)
+
         # 2. extract an image
         progress.begin("extract", "Extracting the game" if folder is None else "Using the extracted copy")
         if folder is None:
@@ -512,6 +554,8 @@ def main():
         if not program.is_file():
             raise Failed(f"the build finished but {program} is missing")
         write_play_script(folder, program)
+        write_settings()
+        (WORK / "built-at").write_text(str(WORK), encoding="utf-8")
         progress.say(1, "Already built" if had_program and not changed and not built[0] else "Done")
         if not args.launcher:
             print(f"\nAll set. To play, run {os.environ.get('APR_PLAY_HINT') or WORK / ('play.cmd' if WINDOWS else 'play.sh')}")

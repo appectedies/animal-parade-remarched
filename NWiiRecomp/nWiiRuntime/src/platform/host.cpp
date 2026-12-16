@@ -93,7 +93,12 @@ fs::path HomeDir() {
   return h.empty() ? fs::path(".") : h;
 }
 
+// Started by RecompLauncher: everything the game writes goes in the folder it gives (it moves, backs up
+// and removes a game as its folder), not the system's usual places.
+static fs::path LauncherData() { return Env("RECOMPLAUNCHER_DATA"); }
+
 fs::path DataHome() {
+  if (fs::path l = LauncherData(); !l.empty()) return l;
   if (fs::path x = Env("XDG_DATA_HOME"); !x.empty()) return x;
 #ifdef _WIN32
   if (fs::path k = Known(FOLDERID_RoamingAppData); !k.empty()) return k;
@@ -102,6 +107,7 @@ fs::path DataHome() {
 }
 
 fs::path CacheHome() {
+  if (fs::path l = LauncherData(); !l.empty()) return l / "cache";
   if (fs::path x = Env("XDG_CACHE_HOME"); !x.empty()) return x;
 #ifdef _WIN32
   if (fs::path k = Known(FOLDERID_LocalAppData); !k.empty()) return k;
@@ -110,6 +116,7 @@ fs::path CacheHome() {
 }
 
 fs::path ConfigHome() {
+  if (fs::path l = LauncherData(); !l.empty()) return l;
   if (fs::path x = Env("XDG_CONFIG_HOME"); !x.empty()) return x;
 #ifdef _WIN32
   if (fs::path k = Known(FOLDERID_RoamingAppData); !k.empty()) return k;
@@ -118,6 +125,7 @@ fs::path ConfigHome() {
 }
 
 fs::path PicturesDir() {
+  if (fs::path l = LauncherData(); !l.empty()) return l / "photos";
   if (fs::path x = Env("XDG_PICTURES_DIR"); !x.empty()) return x;
 #ifdef _WIN32
   if (fs::path k = Known(FOLDERID_Pictures); !k.empty()) return k;

@@ -129,11 +129,18 @@ behind a progress window, especially with an HD texture pack.
 - **If something goes wrong,** look in the `logs` folder beside the program, and at
   `%LOCALAPPDATA%\animal-parade-remarched-launcher.log`.
 
+## Playing through RecompLauncher (Windows, Linux, Steam Deck)
+
+The releases carry what [RecompLauncher](https://recomplauncher.com) needs to set the game up from your
+disc image, show its main settings and back up its saves. Started from there, everything the game
+makes stays inside its own folder, in `recompdata`: saves are in `recompdata/nand`, mods in
+`recompdata/mods` and photos in `recompdata/photos`. To carry on a save made outside it, copy your old
+`nand` folder there.
+
 ## Playing a release (Linux, Steam Deck)
 
 Releases come as an **AppImage** and as a **tarball** (`.tar.xz`) of the same thing. Both bring
 everything they need, Python included; only the Mod Manager needs PySide6 from your system.
-[RecompLauncher](https://recomplauncher.com) can install and set them up for you as well.
 
 - **AppImage:** make it executable and start it. The first time, it asks for your disc image (or a
   folder extracted with Dolphin) and builds the game, which takes a few minutes. It keeps everything
@@ -207,8 +214,6 @@ The port checks that `main.dol` is the exact USA release it was made for. Saves 
 
 **Steam Deck:** `tools/build-deck.sh` builds a Deck-compatible program inside Valve's Steam Runtime
 SDK container (needs Docker), after step 3. Copy `out-nwii/build-deck/AnimalParade` to the Deck.
-
-Support for RecompLauncher is planned.
 
 ## Mods
 

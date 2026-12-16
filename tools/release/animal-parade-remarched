@@ -29,9 +29,11 @@ export APR_PLAY_HINT="${APPIMAGE:-$0}"
 
 # a short trace of each start, in one fixed place (whatever folder was chosen): what to look at when
 # a start shows nothing, e.g. from Steam's Game Mode
+# (RecompLauncher keeps everything a game writes in the folder it gives)
 trace=$HOME/.cache/animal-parade-remarched-launcher.log
-mkdir -p "$HOME/.cache" 2> /dev/null
-[ "$(wc -c < "$trace" 2> /dev/null || echo 0)" -lt 200000 ] || mv -f "$trace" "$trace.old" 2> /dev/null
+[ -z "$RECOMPLAUNCHER_DATA" ] || trace=$RECOMPLAUNCHER_DATA/logs/launcher.log
+mkdir -p "$(dirname "$trace")" 2> /dev/null
+[ "$({ wc -c < "$trace"; } 2> /dev/null || echo 0)" -lt 200000 ] || mv -f "$trace" "$trace.old" 2> /dev/null
 note() { printf '%s %s\n' "$(date '+%F %T')" "$*" >> "$trace" 2> /dev/null; }
 tty=no; { [ -t 0 ] || [ -t 2 ]; } && tty=yes
 note "start ($*): folder $here, work $work, terminal $tty, XDG_DATA_HOME=${XDG_DATA_HOME-(unset)}, DISPLAY=${DISPLAY-}, WAYLAND_DISPLAY=${WAYLAND_DISPLAY-}, SteamAppId=${SteamAppId-}, SteamGameId=${SteamGameId-}"
@@ -204,13 +206,19 @@ elif [ "$(cat "$work/built-from" 2> /dev/null)" != "$(release_id)" ]; then
     setup_gui
   fi
 fi
+# the folder was moved since: the config and play.sh hold full paths
+if [ "$(cat "$work/built-at" 2> /dev/null)" != "$(cd "$work" && pwd -P)" ]; then
+  note "in another place than before: writing the paths again"
+  "$py" "$here/tools/setup.py" --work="$work" --moved 2>> "$trace"
+fi
 fix_builder
 mods_check
 precompress
 # (the game's menu shows which release this is and, if the player agrees, looks for a newer one)
 if [ -f "$here/VERSION" ]; then
-  NWII_VERSION=$(cat "$here/VERSION") NWII_UPDATE_REPO=appectedies/animal-parade-remarched
-  export NWII_VERSION NWII_UPDATE_REPO
+  export NWII_VERSION="$(cat "$here/VERSION")"
+  # (RecompLauncher looks for newer releases itself)
+  [ -n "$RECOMPLAUNCHER" ] || export NWII_UPDATE_REPO=appectedies/animal-parade-remarched
 fi
 note "playing"
 [ -t 0 ] || [ -t 2 ] && exec "$work/play.sh" "$@"

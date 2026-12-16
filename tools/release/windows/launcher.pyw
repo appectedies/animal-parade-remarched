@@ -56,7 +56,12 @@ os.environ.setdefault("NWII_SMOOTHLOG", "1")
 os.environ["NWII_PYTHON"] = str(PYTHON if PYTHON.is_file() else Path(sys.executable).with_name("python.exe"))
 
 # a short trace of each start, in one fixed place (whatever folder was chosen)
-TRACE = Path(os.environ.get("LOCALAPPDATA") or Path.home()) / "animal-parade-remarched-launcher.log"
+# (RecompLauncher keeps everything a game writes in the folder it gives)
+if os.environ.get("RECOMPLAUNCHER_DATA"):
+    TRACE = Path(os.environ["RECOMPLAUNCHER_DATA"]) / "logs/launcher.log"
+    TRACE.parent.mkdir(parents=True, exist_ok=True)
+else:
+    TRACE = Path(os.environ.get("LOCALAPPDATA") or Path.home()) / "animal-parade-remarched-launcher.log"
 
 
 def note(text):
@@ -284,7 +289,24 @@ def precompress():
 def main():
     args = ARGS
     if args and args[0] == "--setup":
-        rc = run_quiet([*python_cmd(), str(HERE / "tools/setup.py"), f"--work={WORK}", *args[1:]]).returncode
+        # its lines are passed on to whoever started this (RecompLauncher reads them), in UTF-8; there is
+        # nowhere to pass them when it was started by hand, so they go to the log as well
+        LOGS.mkdir(parents=True, exist_ok=True)
+        p = subprocess.Popen([*python_cmd(), str(HERE / "tools/setup.py"), f"--work={WORK}", *args[1:]],
+                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+                             env=dict(os.environ, PYTHONIOENCODING="utf-8"), creationflags=NO_WINDOW)
+        out = getattr(sys.stdout, "buffer", None)
+        with open(LOGS / "setup.log", "wb") as log:
+            for line in p.stdout:
+                log.write(line)
+                if out:
+                    try:
+                        out.write(line)
+                        out.flush()
+                    except OSError:   # (nobody reads any more: the setup goes on)
+                        out = None
+        rc = p.wait()
+        note(f"setup ended: status {rc}")
         if rc == 0:
             mark_built()
         return rc
@@ -310,13 +332,21 @@ def main():
     elif built_from() != release_id():
         note(f"a new release (built from: {built_from()}; now: {release_id()}): building again")
         setup_gui()
+    try:
+        built_at = (WORK / "built-at").read_text(encoding="utf-8")
+    except OSError:
+        built_at = ""
+    if built_at != str(WORK.resolve()):   # moved since: the config and play.cmd hold full paths
+        note("in another place than before: writing the paths again")
+        run_quiet([*python_cmd(), str(HERE / "tools/setup.py"), f"--work={WORK}", "--moved"])
     mods_check()
     precompress()
     # (the game's menu shows which release this is and, if the player agrees, looks for a newer one)
     version = HERE / "VERSION"
     if version.is_file():
         os.environ["NWII_VERSION"] = version.read_text().strip()
-        os.environ["NWII_UPDATE_REPO"] = "appectedies/animal-parade-remarched"
+        if not os.environ.get("RECOMPLAUNCHER"):   # (RecompLauncher looks for newer releases itself)
+            os.environ["NWII_UPDATE_REPO"] = "appectedies/animal-parade-remarched"
     note("playing")
     # the game's output goes to logs/last-run.log; if it stops with an error, a dialog shows the end of it
     LOGS.mkdir(parents=True, exist_ok=True)

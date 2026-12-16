@@ -126,6 +126,7 @@ def main():
     for rel in assemble.FROM_REPO:
         (out / rel).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(REPO / rel, out / rel)
+    shutil.copy2(REPO / "tools/release/recomplauncher.json", out / "recomplauncher.json")
     shutil.copy2(REPO / "tools/release/windows/launcher.pyw", out / "tools/launcher.pyw")
     shutil.copy2(starter, out / f"{NAME}.exe")
     assemble.copy_modding(out / "modding")

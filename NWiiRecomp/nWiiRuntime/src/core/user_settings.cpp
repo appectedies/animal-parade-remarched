@@ -146,17 +146,20 @@ bool Save() {
   const Config &c = Config::get();
   toml::table t, game, gfx, tex, launcher, audio, photos, mods, ctl;
   controls::Save(ctl);
+  // (RecompLauncher shows these settings on the game's page, read from this file: all of them are written
+  // for it, as what one left out stands for differs between a Steam Deck and a PC)
+  const bool all = std::getenv("RECOMPLAUNCHER_DATA") != nullptr;
   if (!g_user.game_dir.empty()) game.insert("dir", g_user.game_dir);
   if (g_user.quick_fade) game.insert("quick_fade", true);
   if (g_user.area_card) game.insert("area_name_card", g_user.area_card == 2 ? "off" : "short");
-  if (c.internal_resolution != g_base.internal_resolution) gfx.insert("internal_resolution", c.internal_resolution);
-  if (c.fullscreen != g_base.fullscreen) gfx.insert("fullscreen", c.fullscreen);
-  if (c.frame_interpolation != g_base.interp || c.frame_interpolation_always != g_base.interp_always)
+  if (all || c.internal_resolution != g_base.internal_resolution) gfx.insert("internal_resolution", c.internal_resolution);
+  if (all || c.fullscreen != g_base.fullscreen) gfx.insert("fullscreen", c.fullscreen);
+  if (all || c.frame_interpolation != g_base.interp || c.frame_interpolation_always != g_base.interp_always)
     gfx.insert("frame_interpolation", InterpName(c.frame_interpolation, c.frame_interpolation_always));
-  if (c.smoothing_renderer != g_base.smoothing_renderer) gfx.insert("smoothing_method", c.smoothing_renderer ? "renderer" : "game");
-  if (c.smooth_120 != g_base.smooth_120) gfx.insert("smooth_120", c.smooth_120);
-  if (c.widescreen != g_base.widescreen) gfx.insert("widescreen", c.widescreen);
-  if (g_user.msaa) gfx.insert("msaa", g_user.msaa);
+  if (all || c.smoothing_renderer != g_base.smoothing_renderer) gfx.insert("smoothing_method", c.smoothing_renderer ? "renderer" : "game");
+  if (all || c.smooth_120 != g_base.smooth_120) gfx.insert("smooth_120", c.smooth_120);
+  if (all || c.widescreen != g_base.widescreen) gfx.insert("widescreen", c.widescreen);
+  if (all || g_user.msaa) gfx.insert("msaa", g_user.msaa);
   if (!g_user.grass_fix) gfx.insert("grass_fix", false);
   if (g_user.hide_prompts) gfx.insert("hide_button_prompts", true);
   if (g_user.hud_size != 100) gfx.insert("hud_size", g_user.hud_size);
@@ -184,7 +187,9 @@ bool Save() {
   const std::string tmp = path + ".tmp";
   {
     std::ofstream f(tmp, std::ios::trunc);
-    f << "# Animal Parade (native port): settings changed in the game, read on top of config.toml\n" << t << "\n";
+    f << "# Animal Parade (native port): settings changed in the game, read on top of config.toml\n"
+      // ("double quotes", as RecompLauncher writes them, not the formatter's 'single' ones)
+      << toml::toml_formatter{t, toml::toml_formatter::default_flags & ~toml::format_flags::allow_literal_strings} << "\n";
     f.flush();
     if (!f) {
       std::cerr << "[Settings] can't write " << path << std::endl;

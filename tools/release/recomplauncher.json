@@ -27,6 +27,8 @@
  ],
  "prepare": {
   "program": [
+   "Animal Parade Remarched.exe",
+   "AnimalParadeRemarched-Linux-x64.AppImage",
    "animal-parade-remarched"
   ],
   "args": [
@@ -38,19 +40,21 @@
   "label": "Building the game from your copy",
   "keeps_copy": true,
   "done": [
-   "{data}/play.sh",
-   "{data}/out-nwii/build-kit/AnimalParade"
+   "{data}/built-from"
   ]
  },
  "start": {
   "program": [
+   "Animal Parade Remarched.exe",
+   "AnimalParadeRemarched-Linux-x64.AppImage",
    "animal-parade-remarched"
   ],
   "args": [
    "--work={data}"
   ],
   "env": {
-   "NWII_NAND_DIR": "{data}/nand"
+   "NWII_NAND_DIR": "{data}/nand",
+   "NWII_START": "0"
   }
  },
  "folders": {
@@ -68,21 +72,240 @@
    {
     "path": "{data}/logs"
    }
+  ],
+  "photos": [
+   {
+    "path": "{data}/photos/Animal Parade"
+   }
   ]
  },
  "saves": [
-  "{data}/nand/title/00010000/52424945/data/save/*"
+  "{data}/nand/title/00010000/52424945/data/save",
+  "{data}/nwii-animal-parade/settings.toml"
  ],
  "actions": [
   {
    "id": "mods",
    "label": "Open the mods folder",
    "open": "mods"
+  },
+  {
+   "id": "photos",
+   "label": "Open the photos folder",
+   "open": "photos"
   }
  ],
  "system": {
+  "windows": {
+   "version": "10"
+  },
   "linux": {
    "glibc": "2.31"
   }
- }
+ },
+ "config": [
+  {
+   "format": "toml",
+   "file": [
+    {
+     "path": "{data}/nwii-animal-parade/settings.toml"
+    }
+   ]
+  }
+ ],
+ "settings": [
+  {
+   "id": "fullscreen",
+   "label": "Fullscreen",
+   "help": "F11 switches while playing too.",
+   "choices": [
+    {
+     "label": "Off",
+     "set": {
+      "graphics/fullscreen": "false"
+     }
+    },
+    {
+     "label": "On",
+     "set": {
+      "graphics/fullscreen": "true"
+     }
+    }
+   ],
+   "defaults": {
+    "graphics/fullscreen": "false"
+   },
+   "group": "Display"
+  },
+  {
+   "id": "widescreen",
+   "label": "Widescreen",
+   "help": "16:9 in place of the Wii's 4:3.",
+   "choices": [
+    {
+     "label": "Off",
+     "set": {
+      "graphics/widescreen": "false"
+     }
+    },
+    {
+     "label": "On",
+     "set": {
+      "graphics/widescreen": "true"
+     }
+    }
+   ],
+   "defaults": {
+    "graphics/widescreen": "false"
+   },
+   "group": "Display"
+  },
+  {
+   "id": "resolution",
+   "label": "Resolution",
+   "help": "What the game draws at; 1x is the Wii's own.",
+   "choices": [
+    {
+     "label": "1x (640x480)",
+     "set": {
+      "graphics/internal_resolution": "1"
+     }
+    },
+    {
+     "label": "2x (1280x960)",
+     "set": {
+      "graphics/internal_resolution": "2"
+     }
+    },
+    {
+     "label": "3x (1920x1440)",
+     "set": {
+      "graphics/internal_resolution": "3"
+     }
+    },
+    {
+     "label": "4x (2560x1920)",
+     "set": {
+      "graphics/internal_resolution": "4"
+     }
+    },
+    {
+     "label": "5x (3200x2400)",
+     "set": {
+      "graphics/internal_resolution": "5"
+     }
+    },
+    {
+     "label": "6x (3840x2880)",
+     "set": {
+      "graphics/internal_resolution": "6"
+     }
+    },
+    {
+     "label": "7x (4480x3360)",
+     "set": {
+      "graphics/internal_resolution": "7"
+     }
+    },
+    {
+     "label": "8x (5120x3840)",
+     "set": {
+      "graphics/internal_resolution": "8"
+     }
+    }
+   ],
+   "defaults": {
+    "graphics/internal_resolution": "3"
+   },
+   "group": "Display"
+  },
+  {
+   "id": "msaa",
+   "label": "Anti-aliasing",
+   "help": "Smooths jagged edges. 2x suits a Steam Deck.",
+   "choices": [
+    {
+     "label": "Off",
+     "set": {
+      "graphics/msaa": "0"
+     }
+    },
+    {
+     "label": "2x",
+     "set": {
+      "graphics/msaa": "2"
+     }
+    },
+    {
+     "label": "4x",
+     "set": {
+      "graphics/msaa": "4"
+     }
+    },
+    {
+     "label": "8x",
+     "set": {
+      "graphics/msaa": "8"
+     }
+    }
+   ],
+   "defaults": {
+    "graphics/msaa": "0"
+   },
+   "group": "Display"
+  },
+  {
+   "id": "smoothing",
+   "label": "Smooth motion",
+   "help": "Draws pictures in between the game's 30 a second. Automatic draws fewer when the computer can't keep up.",
+   "choices": [
+    {
+     "label": "Off",
+     "set": {
+      "graphics/frame_interpolation": "\"off\""
+     }
+    },
+    {
+     "label": "Automatic",
+     "set": {
+      "graphics/frame_interpolation": "\"auto\""
+     }
+    },
+    {
+     "label": "Always",
+     "set": {
+      "graphics/frame_interpolation": "\"always\""
+     }
+    }
+   ],
+   "defaults": {
+    "graphics/frame_interpolation": "\"auto\""
+   },
+   "group": "Display"
+  },
+  {
+   "id": "method",
+   "label": "Smoothing method",
+   "help": "By the game is exact but needs a fast computer; by the renderer is lighter, up to 60 pictures a second.",
+   "choices": [
+    {
+     "label": "By the game",
+     "set": {
+      "graphics/smoothing_method": "\"game\""
+     }
+    },
+    {
+     "label": "By the renderer",
+     "set": {
+      "graphics/smoothing_method": "\"renderer\""
+     }
+    }
+   ],
+   "defaults": {
+    "graphics/smoothing_method": "\"game\""
+   },
+   "group": "Display",
+   "advanced": true
+  }
+ ]
 }
