@@ -727,9 +727,14 @@ void hle_drive_thread_queue(CPUContext& ctx) {
 
 
 
-static uint32_t g_fpu_live = 0; // context whose values are in the float registers
+static uint32_t g_fpu_live = 0; // context whose values are in the float registers (0: no one's)
+static void fpu_save_to(CPUContext &ctx, uint32_t c);
+// The owner, unless the game has cleared that context since (OSClearContext, as a thread ends: it
+// zeroes the OS's own note of the owner, 0x800000D8) - its memory may be another's by now.
+static uint32_t fpu_owner(CPUContext &ctx) {
+  return g_fpu_live && ctx.mmu.read32(0x800000D8) == g_fpu_live ? g_fpu_live : 0;
+}
 static void hle_save_context_to_guest(CPUContext &ctx, uint32_t c) {
-  if (!g_fpu_live) g_fpu_live = c; // first interrupt: these floats are c's
   if (NWII_ENV_FLAG("NWII_SAMPLE")) {
       static int n = 0;
       if (n++ < 40)
@@ -754,21 +759,21 @@ static void hle_save_context_to_guest(CPUContext &ctx, uint32_t c) {
   ctx.mmu.write32(c + 0x84, ctx.lr);
   ctx.mmu.write32(c + 0x88, ctx.ctr);
   ctx.mmu.write32(c + 0x8C, ctx.xer);
-  for (int i = 0; i < 32; i++) {
-    uint64_t d;
-    std::memcpy(&d, &ctx.fpr[i], 8);
-    ctx.mmu.write64(c + 0x90 + i * 8, d);
-  }
-  ctx.mmu.write32(c + 0x194, ctx.fpscr);
+  // Floats: saved to the context they belong to, which is not always the interrupted one - while
+  // every thread sleeps the OS waits on its idle context, with the last thread's floats still in
+  // the registers. (They were saved to the idle context and taken for its own from then on: the
+  // thread woke with floats from an earlier save. About one start in 500, the frame time came back
+  // as a NaN, the first fade never ended and the screen stayed black.)
+  // From here the registers are the handler's, no one's to keep: whichever context resumes loads its own.
+  const uint32_t live = fpu_owner(ctx), owner = live ? live : c;
+  fpu_save_to(ctx, owner);
+  ctx.mmu.write16(owner + 0x1A2, ctx.mmu.read16(owner + 0x1A2) | 0x0001);
+  g_fpu_live = 0;
+  ctx.mmu.write32(0x800000D8, 0);
   ctx.mmu.write32(c + 0x198, ctx.pc);  
   ctx.mmu.write32(c + 0x19C, ctx.msr); 
   for (int i = 0; i < 8; i++)
     ctx.mmu.write32(c + 0x1A4 + i * 4, ctx.gqr[i]);
-  for (int i = 0; i < 32; i++) {
-    uint64_t d;
-    std::memcpy(&d, &ctx.ps1[i], 8);
-    ctx.mmu.write64(c + 0x1C8 + i * 8, d);
-  }
 }
 
 
@@ -808,10 +813,11 @@ void fpu_lazy_switch(CPUContext &ctx) {
   static const bool off = std::getenv("NWII_NOLAZYFPU") != nullptr;
   if (off) return;
   const uint32_t cur = ctx.mmu.read32(0x800000D4);
-  if (cur && cur != g_fpu_live) {
-    if (g_fpu_live) {
-      fpu_save_to(ctx, g_fpu_live);
-      ctx.mmu.write16(g_fpu_live + 0x1A2, ctx.mmu.read16(g_fpu_live + 0x1A2) | 0x0001);
+  const uint32_t live = fpu_owner(ctx);
+  if (cur && cur != live) {
+    if (live) {
+      fpu_save_to(ctx, live);
+      ctx.mmu.write16(live + 0x1A2, ctx.mmu.read16(live + 0x1A2) | 0x0001);
     }
     if (ctx.mmu.read16(cur + 0x1A2) & 0x0001)
       fpu_load_from(ctx, cur);
@@ -821,7 +827,7 @@ void fpu_lazy_switch(CPUContext &ctx) {
   ctx.msr |= 0x2000;
 }
 
-static bool hle_load_context_from_guest(CPUContext &ctx, uint32_t saved = 0) {
+static bool hle_load_context_from_guest(CPUContext &ctx) {
   uint32_t c = ctx.mmu.read32(0x800000D4);
   if (c == 0)
     return false;
@@ -838,17 +844,9 @@ static bool hle_load_context_from_guest(CPUContext &ctx, uint32_t saved = 0) {
   ctx.lr = ctx.mmu.read32(c + 0x84);
   ctx.ctr = ctx.mmu.read32(c + 0x88);
   ctx.xer = ctx.mmu.read32(c + 0x8C);
-  // Floats: the registers saved at interrupt entry belong to the interrupted
-  // context. Put them back (undoing any float use in the handler); if the
-  // handler switched threads, fpu_lazy_switch below hands them over.
-  {
-    const uint32_t f = (saved && saved != c) ? saved : c;
-    static const bool off = std::getenv("NWII_NOLAZYFPU") != nullptr;
-    if (off || f == c || saved) {
-      fpu_load_from(ctx, off ? c : f);
-      if (!off) g_fpu_live = f;
-    }
-  }
+  // (the floats: fpu_lazy_switch below)
+  static const bool no_lazy = std::getenv("NWII_NOLAZYFPU") != nullptr;
+  if (no_lazy) fpu_load_from(ctx, c);
   for (int i = 0; i < 8; i++)
     ctx.gqr[i] = ctx.mmu.read32(c + 0x1A4 + i * 4);
   ctx.pc = ctx.mmu.read32(c + 0x198);  
@@ -1044,7 +1042,6 @@ bool process_pending_callbacks(CPUContext &ctx) {
       return true;
     }
     ctx.ext_resched_pending = false;
-    const uint32_t interrupted_ctx = ctx.dispatch_saved_ctx;
     if (ctx.dispatch_saved_ctx) {
       uint32_t current_thread = ctx.mmu.read32(0x800000E4);
       // A different current thread means the handler rescheduled -- but only
@@ -1060,7 +1057,7 @@ bool process_pending_callbacks(CPUContext &ctx) {
       }
       ctx.dispatch_saved_ctx = 0;
     }
-    if (hle_load_context_from_guest(ctx, interrupted_ctx)) {
+    if (hle_load_context_from_guest(ctx)) {
 
       
 
