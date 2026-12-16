@@ -1,13 +1,17 @@
 # Animal Parade Remarched
 
-An unofficial native PC and Steam Deck port (recomp) of *Harvest Moon: Animal Parade* (Wii, USA
-release, game ID RBIEE9), built with [NWiiRecomp](https://github.com/BlackLineInteractive/NWiiRecomp).
-Version 0.1.0, a first public preview.
+An unofficial native port (recomp) of *Harvest Moon: Animal Parade* (Wii, USA release, game ID
+RBIEE9) for Windows, Linux and the Steam Deck, built with
+[NWiiRecomp](https://github.com/BlackLineInteractive/NWiiRecomp). This is an early public preview.
 
 The game's code is translated from **your own disc** into C++ and built on your machine, with a
-native runtime in place of the Wii hardware. It comes with a mod builder and a Mod Manager for
-changing items, shops, recipes, crops, fishing, mines, furniture, clothes, house themes, dialogue,
-events, schedules, models and textures.
+native runtime in place of the Wii hardware. On top of that, this port adds:
+
+- **[Lua modding](#lua-modding):** scripts that react to the game as it runs, and change it.
+- **[Full mouse support](#mouse-support)** in a game that never used the Wii Remote's pointer in its menus.
+- **[Character customization](#character-customization):** your own hair, eye and skin colours, kept with each save.
+- **[A Mod Manager](#mods)** for items, shops, recipes, crops, dialogue, events, models and more.
+- **[Smoother, sharper pictures](#graphics-and-camera):** 60 or 120 pictures a second, widescreen, HD textures and a free camera.
 
 This is a fan project. It is not affiliated with or endorsed by Marvelous, Natsume, Nintendo or any
 other rights holder, and all trademarks belong to their owners.
@@ -15,6 +19,76 @@ other rights holder, and all trademarks belong to their owners.
 **No game code or data is included here**, and none may be shared: you need your own copy of the
 USA disc. Built copies of the game (the `AnimalParade` program) contain the game's translated code,
 so please don't share those either.
+
+## Lua modding
+
+A mod can carry a Lua 5.4 script. The port loads it when the game starts, so there is nothing to
+compile: edit the script, start the game again, and the change is in. This is a whole mod, two small
+files in a folder of their own in the mods folder:
+
+`mod.json`
+```json
+{
+ "name": "Morning Allowance",
+ "settings": [{"id": "amount", "label": "Money each morning", "type": "int", "default": 100, "min": 0, "max": 1000}]
+}
+```
+
+`mod.lua`
+```lua
+game.on("day", function(year, season, day)
+  game.set_world("money", game.world("money") + game.setting("amount"))
+  game.log("the morning's " .. game.setting("amount") .. "G is in your wallet")
+end)
+```
+
+The setting appears as a slider in the game's own Mods tab. Scripts can:
+
+- **react to events:** a save loading, a new day, a new hour, going to another map, talking to
+  someone, or every game tick;
+- **read and change the game's data by name:** money, date, weather, affection, story flags and more,
+  without looking up any addresses;
+- **go deeper:** hook the game's functions to change what they do, call them, and read or write its memory.
+
+Villagers can also be given new lines with conditions of your own (time, season, weather, hearts, what
+you're holding...) without writing any Lua. The full reference is in
+[`modding/README.md`](modding/README.md#scripts-native-port).
+
+## Mouse support
+
+The original game's menus ignore the Wii Remote's pointer. Here, when you play with keyboard and mouse
+(no controller connected), you can point and click:
+
+- **Menus:** the highlight follows the mouse in the rucksack, storages, shops, cooking, choices and the
+  save list. Left click takes, right click goes back, and tabs and page arrows can be clicked.
+- **Books and letters:** click a page to turn it.
+- **The map:** point to move the cursor, scroll to zoom.
+- **Tools:** scroll the wheel in the field to step through your tools.
+- **The camera:** the mouse aims, the wheel zooms and a click takes the picture.
+- **Villagers and animals:** hold Ctrl and rub them with the mouse, as the second player's heart does
+  on the Wii. (With a controller connected, the mouse does this without Ctrl.)
+
+Every key, mouse button and controller button can be changed on the menu's Controls page.
+
+## Character customization
+
+Press **F1** (or click a controller's right stick) while playing and open the **Character** tab:
+
+- **Hair:** 12 ready-made colours, or any colour you mix yourself.
+- **Eyes:** 8 ready-made colours, or your own.
+- **Skin:** from light to deep, cooler or warmer.
+
+Changes show on your character straight away, in all of the game's outfits and in the menu portraits,
+and work with HD texture packs too. They belong to the save, so each farmer keeps their own look: save
+in the game to keep them.
+
+## Graphics and camera
+
+- **60 or 120 pictures a second:** the game itself runs at 30, and the port makes the pictures in
+  between. 120 needs a fast PC and a 120 Hz display; busy places drop back to 60.
+- **Widescreen (16:9)**, up to 8x internal resolution, anti-aliasing, and a HUD that can be made smaller.
+- **HD texture packs** in Dolphin's format (none is included).
+- **Camera:** a free camera, a viewfinder you can hide, and photos saved as PNG files.
 
 ## What's here
 
@@ -28,6 +102,32 @@ so please don't share those either.
 - `SWITCHES.md`: every `NWII_*` environment switch.
 - `modding/`: apmod (the mod builder), the Mod Manager (`apmod-gui.py`) and example mods; see
   `modding/README.md`.
+
+## Playing a release (Windows)
+
+You need 64-bit Windows and your own copy of the USA disc as a disc image (ISO, WBFS, ...). Everything
+else comes in the `.zip`.
+
+1. **Unzip it** into a folder of its own, somewhere you can write to (not Program Files).
+2. **Start `Animal Parade Remarched.exe`.** The program isn't signed, so Windows may warn you about it
+   the first time.
+3. **Pick your disc image** when asked. The game is built from it on your PC, which takes a few minutes.
+   Then it starts by itself.
+
+Later starts go straight to the game after a short check. The first ones can take a minute longer,
+behind a progress window, especially with an HD texture pack.
+
+- **Controls:** keyboard and mouse, or a controller. F1 opens the menu and F11 switches between
+  fullscreen and a window.
+- **Mods:** switch them on and off in the menu's Mods tab, where "Open mods folder" shows where they go.
+  The separate Mod Manager needs [Python](https://www.python.org) with PySide6
+  (`pip install PySide6`); start it from a command prompt in the game's folder with
+  `"Animal Parade Remarched.exe" --mods`.
+- **RVZ images** can't be read directly: convert them to ISO with Dolphin first.
+- **Saves** are in `%APPDATA%\nwii-animal-parade\nand`, outside the game's folder. Copy that folder to
+  back them up. A new version unzipped elsewhere finds them there.
+- **If something goes wrong,** look in the `logs` folder beside the program, and at
+  `%LOCALAPPDATA%\animal-parade-remarched-launcher.log`.
 
 ## Playing a release (Linux, Steam Deck)
 
@@ -111,6 +211,11 @@ SDK container (needs Docker), after step 3. Copy `out-nwii/build-deck/AnimalPara
 Support for RecompLauncher is planned.
 
 ## Mods
+
+The mod builder and the Mod Manager change items, shops, recipes, crops, fishing, mines, furniture,
+clothes, house themes, dialogue, events, schedules, models and textures. A few mods come with the port,
+all switched off to begin with, among them same-sex romance and unlimited kinds of barn animals; worked
+examples and templates to start from are in `modding/examples/`.
 
 Mods live in `modding/mods/`; the config's `[mods]` section points there, and the game rebuilds
 changed mods when it starts. Run the Mod Manager with `python3 modding/apmod-gui.py` (needs
