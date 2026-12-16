@@ -57,6 +57,8 @@ python3 tools/release/assemble_win.py "$out" "release/kit-win-$ver" kit-build/wi
 cp "$wit_source" release/
 printf '%s\r\n' "$ver" > "$out/VERSION"
 
+python3 tools/release/neutral_paths.py "$out" "$zig"
+
 echo "== packing"
 (cd release && rm -f "$name.zip" && zip -qr9 "$name.zip" "$name")
 ls -l "release/$name.zip"

@@ -70,6 +70,8 @@ python3 tools/release/assemble.py "$out" "release/kit-$ver" kit-build/cmake/nWii
 cp "$wit_source" release/
 echo "$ver" > "$out/VERSION"  # (the launcher passes it to the game: its menu shows it, and looks for newer)
 
+python3 tools/release/neutral_paths.py "$out" "$zig"
+
 echo "== packing"
 tar -C release -cJf "release/$name.tar.xz" "$name"
 if [ -n "$runtime" ]; then
