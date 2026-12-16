@@ -61,6 +61,8 @@ The original game's menus ignore the Wii Remote's pointer. Here, when you play w
 
 - **Menus:** the highlight follows the mouse in the rucksack, storages, shops, cooking, choices and the
   save list. Left click takes, right click goes back, and tabs and page arrows can be clicked.
+- **A new game:** click the arrows or turn the wheel to choose your character, and click the letters to
+  type names.
 - **Books and letters:** click a page to turn it.
 - **The map:** point to move the cursor, scroll to zoom.
 - **Tools:** scroll the wheel in the field to step through your tools.

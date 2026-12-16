@@ -207,7 +207,7 @@ FILE *WideDumpFile();
 
 void AP_GameInterpSlot(CPUContext &ctx);  // ap_gameinterp.cpp
 void MenuMouseLayout(uint32_t layer, const std::string &first, float item_x, float item_y);  // ap_menumouse.cpp
-void MenuMouseArrows(float lx, float ly, float rx, float ry);  // ap_menumouse.cpp
+void MenuMouseArrows(float lx, float ly, float rx, float ry, bool character);  // ap_menumouse.cpp
 void MenuMouseTabs(int n, const float *x, float y, int current);  // ap_menumouse.cpp
 void MenuMouseRace();  // ap_menumouse.cpp: an animal race's display is up
 void MenuMouseBook();  // ap_menumouse.cpp: a book is open (the bookshelf's), or a letter (the mailbox's)
@@ -360,6 +360,9 @@ extern "C" void AP_LytCamera(CPUContext &ctx) {
   // Work pages): for clicking them (ap_menumouse.cpp)
   if ((layer == 0x8024CAF0 || layer == kPlateLayouts) && n > 2) {
     uint32_t l = 0, r = 0;
+    // (a new game's Choose Your Character has them too, named cursor_L / cursor_R, beside the character)
+    uint32_t cl = 0, cr = 0;
+    bool character = false;
     // ...and its sub-tabs (panes tab_*: the Friends page's friends / livestock / pets / wild animals)
     float tx[8], ty = 0;
     int nt = 0;
@@ -367,14 +370,18 @@ extern "C" void AP_LytCamera(CPUContext &ctx) {
       const std::string nm = PaneName(ctx, c);
       if (nm == "cursorL") l = c;
       else if (nm == "cursorR") r = c;
+      else if (nm == "cursor_L") cl = c;
+      else if (nm == "cursor_R") cr = c;
+      else if (nm == "Mdl_00_PC") character = true;
       else if (nm == "MINI_003_goal") MenuMouseRace();  // (the animal race's display: ap_kpad.cpp's race controls)
       else if (nm.compare(0, 4, "tab_") == 0 && (ctx.mmu.read8(c + 0xBB) & 1) && nt < 8)
         tx[nt++] = ctx.mmu.read_f32(c + kGlbMtx + 12), ty = ctx.mmu.read_f32(c + kGlbMtx + 28);
     });
+    if (character) l = cl, r = cr;
     if (nt >= 2) MenuMouseTabs(nt, tx, ty, -1);
     if (l && r && (ctx.mmu.read8(l + 0xBB) & 1) && (ctx.mmu.read8(r + 0xBB) & 1))
       MenuMouseArrows(ctx.mmu.read_f32(l + kGlbMtx + 12), ctx.mmu.read_f32(l + kGlbMtx + 28), ctx.mmu.read_f32(r + kGlbMtx + 12),
-                      ctx.mmu.read_f32(r + kGlbMtx + 28));
+                      ctx.mmu.read_f32(r + kGlbMtx + 28), character);
   }
   // a book open from the bookshelf (layout HOME_005, layer 0x8024CB10: its pages turn with the
   // stick's left/right), or a letter from the mailbox (HOME_009, the same): the mouse turns them

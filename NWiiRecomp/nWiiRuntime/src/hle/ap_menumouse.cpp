@@ -339,7 +339,15 @@ float s_qty[32][2], s_qty_last[32][2];
 int s_qty_n = 0, s_qty_last_n = 0;
 uint64_t s_qty_frame = ~0ull;
 int s_qty_dir = 0, s_qty_reads = 0;  // a click on one: the stick's push (-1 / +1), reads of it left
-void MenuMouseArrows(float lx, float ly, float rx, float ry) {
+// (character: a new game's Choose Your Character - its arrows are big, and a click just beside one would be
+// the A that takes the character shown and starts the game: they reach further there)
+// (and that screen takes the stick only, not the D-pad)
+float s_arrow_reach[2] = {24.f, 24.f};
+bool s_arrow_stick = false;
+int s_arrow_reads = 0;  // (reads of the stick's push given to this click)
+void MenuMouseArrows(float lx, float ly, float rx, float ry, bool character) {
+  s_arrow_stick = character;
+  s_arrow_reach[0] = character ? 44.f : 24.f, s_arrow_reach[1] = character ? 90.f : 24.f;
   s_arrows[0] = lx, s_arrows[1] = ly, s_arrows[2] = rx, s_arrows[3] = ry, s_arrows_frame = nwii_game_frames();
 }
 
@@ -1673,11 +1681,11 @@ void MenuMouse(nwii::runtime::CPUContext &ctx, int field_mode, bool valid, float
   // a click on a page arrow: the D-pad's left / right for as long as it is held
   {
     constexpr uint32_t kA = 0x0800, kLeft = 0x0001, kRight = 0x0002;
-    if (!(hold & kA)) s_arrow_button = 0, s_qty_dir = 0;
+    if (!(hold & kA)) s_arrow_button = 0, s_arrow_reads = 0, s_qty_dir = 0;
     else if (!s_arrow_button && valid && s_arrows_frame != ~0ull && nwii_game_frames() - s_arrows_frame <= 2 && !(s_click || s_click_reads)) {
       const float lx = px * 320.f / (nwii_widescreen() ? 0.75f : 1.f), ly = -py * 240.f;
       for (int k = 0; k < 2; ++k)
-        if (std::fabs(lx - s_arrows[2 * k]) < 24.f && std::fabs(ly - s_arrows[2 * k + 1]) < 24.f) s_arrow_button = k ? kRight : kLeft;
+        if (std::fabs(lx - s_arrows[2 * k]) < s_arrow_reach[0] && std::fabs(ly - s_arrows[2 * k + 1]) < s_arrow_reach[1]) s_arrow_button = k ? kRight : kLeft;
     }
     if (!s_arrow_button && !s_qty_dir && (hold & kA) && valid && s_qty_frame != ~0ull && nwii_game_frames() - s_qty_frame <= 2 && !(s_click || s_click_reads)) {
       const float lx = px * 320.f / (nwii_widescreen() ? 0.75f : 1.f);
@@ -1691,6 +1699,11 @@ void MenuMouse(nwii::runtime::CPUContext &ctx, int field_mode, bool valid, float
         s_qty_dir = left ? -1 : 1, s_qty_reads = kPush;
         if (Log()) std::printf("[MENUMOUSE] quantity arrow %s (row at %.0f)\n", left ? "<" : ">", s_qty_last[k][1]);
       }
+    }
+    if (s_arrow_button && s_arrow_stick) {  // (one push a click)
+      hold &= ~kA;
+      if (s_arrow_reads < kPush) stick_x = s_arrow_button == kRight ? 1.f : -1.f, stick_y = 0, ++s_arrow_reads;
+      return;
     }
     if (s_arrow_button) {
       hold = (hold & ~kA) | s_arrow_button;
@@ -1889,6 +1902,8 @@ void MenuMouse(nwii::runtime::CPUContext &ctx, int field_mode, bool valid, float
     }
   }
   if (Wheel(kind, field_mode, pages, hold, stick_y)) {
+    // (Choose Your Character: the stick, not the D-pad)
+    if (pages && s_arrow_stick && (hold & 3u)) stick_x = (hold & 2u) ? 1.f : -1.f, hold &= ~3u;
     s_engaged = false, s_axis = -1;  // (the wheel moved the highlight: the mouse steers again when it moves)
     return;
   }

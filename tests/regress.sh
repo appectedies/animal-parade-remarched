@@ -25,7 +25,8 @@ LIMIT=${LIMIT:-0.09}; SLOW=${SLOW:-1}
 update=0; [[ $1 == --update ]] && { update=1; shift }
 
 # name | route | save folder | seconds | reads to picture | extra environment | own limit (or -) | "alone": played on its own
-# (own limits: the race's field and the free camera's flight differ more from run to run)
+# (own limits: the race's field and the free camera's flight differ more from run to run; the new
+# game's character screen hardly differs, and the wrong character is only 0.035 off)
 suite=(
   "town|phone-town.txt|nand-user|105|1200,1700,2100,2450||-"
   "shop|phone-shop.txt|nand-user|105|2300,2430||-"
@@ -36,6 +37,7 @@ suite=(
   "save|diary-save.txt|nand-user|120|2250,2550,2790||-"
   "photo|cam-photo.txt|nand-cam|105|2150,2300,2430||-"
   "freecam|cam-free2.txt|nand-cam|110|2200,2400,2550||0.16"
+  "newgame|newgame-char.txt|nand-empty|80|1680,1745,1835,1925,2015||0.02"
   "msaa|phone-town.txt|nand-user|105|1200,1700,2100,2450|NWII_MSAA=4|-"
   "race|race.txt|nand-user|330|3000,5000,7000,8200||0.16|alone"
   "beach|beach.txt|nand-beach|130|2000,2400,2800,3200||-|alone"
