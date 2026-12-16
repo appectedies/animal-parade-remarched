@@ -8,6 +8,8 @@
 # PYTHON=<python-build-standalone cpython-3.*-x86_64-pc-windows-msvc-install_only_stripped.tar.gz> and
 # WHEELS=<a folder with numpy's and Pillow's win_amd64 wheels for that Python> are required.
 # DEPS=<a _deps folder of an earlier kit build> uses the libraries' sources there instead of fetching.
+# The kit is optimised with kit-build/pgo.profdata when it's there, as in tools/make-release.sh
+# (KIT_PROFILE=<file> another, KIT_PROFILE= none).
 # Also needs rsvg-convert and ImageMagick (the icon) and zip. Run from the repository's top folder.
 set -e
 usage="usage: tools/make-release-win.sh ZIG_DIR ZIG_WIN_DIR VERSION WIT_WIN_DIR WIT_SOURCE"
@@ -30,11 +32,17 @@ mkdir -p release
 
 echo "== the kit and the recompiler (cross-compiled with Zig)"
 mkdir -p kit-build/win
-sh tools/build-win.sh "$zig" nwiirecomp AnimalParade > kit-build/win/build.log 2>&1 || true
+profile=${KIT_PROFILE-kit-build/pgo.profdata}
+if [ -n "$profile" ] && [ ! -f "$profile" ]; then
+  [ -z "${KIT_PROFILE+set}" ] || { echo "$profile doesn't exist"; exit 1; }
+  echo "  note: no kit-build/pgo.profdata: the game will be slower"
+  profile=
+fi
+KIT_PROFILE=$profile sh tools/build-win.sh "$zig" nwiirecomp AnimalParade > kit-build/win/build.log 2>&1 || true
 [ -f kit-build/win/cmake/nWiiRecomp/nwiirecomp.exe ] ||
   { echo "the recompiler didn't build: see kit-build/win/build.log"; exit 1; }
 # (the stand-in program has no game code, so its link fails by design: only its objects are kept)
-python3 tools/kit/collect.py kit-build/win/cmake "release/kit-win-$ver"
+python3 tools/kit/collect.py kit-build/win/cmake "release/kit-win-$ver" ${profile:+"$profile"}
 
 echo "== the starter (with the icon: tools/release/icon.svg as a .ico)"
 rsvg-convert -w 256 -h 256 tools/release/icon.svg -o kit-build/win/icon-256.png

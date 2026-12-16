@@ -24,6 +24,7 @@
 #include <deque>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <iostream>
 #include <mutex>
 #include <thread>
@@ -93,6 +94,9 @@ uint64_t g_clock = 1, g_vram = 0, g_budget = 0;
 uint64_t g_looked = 0, g_found = 0;  // NWII_HIRESLOG: textures looked up / replaced
 std::string g_cache_dir;             // "" = no texture cache
 std::string CacheFile(const std::string &stem, const std::string &png);  // (below)
+// cached copies' names found ahead, in the background (host.h KeepsFilesOpen): CacheFile reads each PNG's start
+std::mutex *g_names_mu = new std::mutex;
+std::unordered_map<std::string, std::string> g_cache_names;
 
 // worker threads: loading first, compressing for the cache when nothing waits to load
 std::mutex *g_mu = new std::mutex;  // (never destroyed: workers may still wait on them at exit)
@@ -178,9 +182,8 @@ size_t LevelSize(GLenum fmt, int w, int h) {
 }
 
 bool ReadDds(const std::string &path, Image &out) {
-  std::ifstream f(path, std::ios::binary);
-  if (!f) return false;
-  std::vector<uint8_t> b((std::istreambuf_iterator<char>(f)), {});
+  std::vector<uint8_t> b;
+  if (!nwii::runtime::host::ReadKeptWhole(path, b)) return false;
   if (b.size() < 128 || std::memcmp(b.data(), "DDS ", 4) || Le32(&b[4]) != 124) return false;
   const int h = (int)Le32(&b[12]), w = (int)Le32(&b[16]);
   const uint32_t mips = std::max(1u, Le32(&b[28]));
@@ -448,9 +451,7 @@ bool DecodeToPaint(const std::string &path, Image &img, uint8_t cut) {
 // ---- workers
 
 void Worker() {
-#ifdef __linux__
-  setpriority(PRIO_PROCESS, (id_t)gettid(), 10);  // behind the game's own threads (a Steam Deck has 4 cores)
-#endif
+  nwii::runtime::host::BackgroundThread();  // behind the game's own threads (a Steam Deck has 4 cores)
   for (;;) {
     Job job;
     bool compress;
@@ -611,6 +612,10 @@ std::string CacheStem(const std::string &name, uint64_t size, uint8_t cut = 0) {
 }
 std::string CacheFile(const std::string &stem, const std::string &png) {
   if (stem.empty()) return "";
+  {
+    std::lock_guard<std::mutex> lk(*g_names_mu);
+    if (auto it = g_cache_names.find(stem + "|" + png); it != g_cache_names.end()) return it->second;
+  }
   std::vector<char> head(64 * 1024);
   std::ifstream f(png, std::ios::binary);
   f.read(head.data(), (std::streamsize)head.size());
@@ -810,6 +815,18 @@ void Init() {
     if (g_cache_dir.empty()) std::cout << "[HiresTex] the texture cache is off" << std::endl;
     else BuildCache(std::strcmp(std::getenv("NWII_TEXCACHE_BUILD"), "count") == 0);
     std::exit(0);
+  }
+  if (nwii::runtime::host::KeepsFilesOpen()) {
+    std::vector<std::function<void()>> work;
+    for (const Entry &e : g_entries)
+      work.push_back([stem = e.cache, path = e.path] {
+        const std::string file = IsDds(path) ? path : CacheFile(stem, path);
+        char c;
+        if (file.empty() || nwii::runtime::host::ReadKept(file, 0, &c, 1) < 0 || IsDds(path)) return;
+        std::lock_guard<std::mutex> lk(*g_names_mu);
+        g_cache_names.emplace(stem + "|" + path, file);
+      });
+    nwii::runtime::host::InBackground(std::move(work));
   }
 }
 

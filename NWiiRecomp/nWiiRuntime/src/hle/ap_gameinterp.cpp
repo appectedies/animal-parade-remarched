@@ -55,6 +55,7 @@
 #include <vector>
 #include <tuple>
 #include "runtime/config.h"
+#include "runtime/host.h"
 #include "runtime/ui.h"
 #include <SDL.h>
 bool nwii_hitch_on();                            // core/prof.cpp: the hitch capture is on
@@ -1137,11 +1138,7 @@ extern "C" uint64_t nwii_idle_ns();  // hle/ios.cpp
 extern "C" bool nwii_idle_known();
 extern "C" void nwii_script_tick(CPUContext &ctx);  // core/script.cpp: mods' events
 namespace {
-double ThreadCpuMs() {  // this thread's CPU time
-  timespec ts;
-  clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts);
-  return ts.tv_sec * 1e3 + ts.tv_nsec / 1e6;
-}
+using nwii::runtime::host::ThreadCpuMs;
 double WallMs() {
   return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count();
 }
@@ -1504,7 +1501,7 @@ extern "C" void AP_FrameShow(CPUContext &ctx) {
     s_alpha = 0.5f;
     s_auto.between = WallMs() - s_auto.between_start;
     s_auto.between_wait = nwii_idle_ns() / 1e6 - s_auto.between_idle0;
-    s_auto.between_cpu = ThreadCpuMs() - s_auto.between_cpu0;
+    s_auto.between_cpu = std::clamp(ThreadCpuMs() - s_auto.between_cpu0, 0.0, s_auto.between);
     ctx.lr = s_show_lr;  // show it, and the frame goes on as usual (the real draw)
     s_stage = 0;
     return;

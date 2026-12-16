@@ -61,4 +61,23 @@ void Restart(const std::vector<std::string> &args);
 // every minute the log tells how long these sleeps really took.)
 void SleepUs(int64_t us);
 
+// The calling thread's CPU time in ms. (Windows' own per-thread clock moves in steps of 15.6 ms, far
+// too coarse to time a part of a frame: there it's counted in processor cycles.)
+double ThreadCpuMs();
+
+// Puts the calling thread behind the game's own threads (for work in the background)
+void BackgroundThread();
+
+// Windows can take 3-5 ms to open even a tiny file, every time (a virus scanner looks at each), and
+// entering an area opens hundreds. There the game's files and the texture cache's are opened once, by
+// threads in the background from the start on, and kept open. (NWII_NOKEEPOPEN=1: not, to compare.)
+bool KeepsFilesOpen();  // whether this is such a system
+// Reads from a file kept open (opened now if it isn't yet); returns the bytes read, -1: can't open it.
+// Any thread. Elsewhere it opens, reads and closes.
+int64_t ReadKept(const std::string &path, uint64_t offset, void *dst, size_t len);
+// the whole file, the same way
+bool ReadKeptWhole(const std::string &path, std::vector<uint8_t> &out);
+// Work for those threads: `first` goes before what is already waiting
+void InBackground(std::vector<std::function<void()>> work, bool first = false);
+
 }  // namespace nwii::runtime::host

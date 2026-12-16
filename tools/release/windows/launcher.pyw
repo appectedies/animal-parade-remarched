@@ -51,6 +51,8 @@ WORK, ARGS = pick_work(sys.argv[1:])
 WORK.mkdir(parents=True, exist_ok=True)
 LOGS = WORK / "logs"
 os.environ["APR_PLAY_HINT"] = str(HERE / f"{NAME}.exe")
+# (the log tells every 5 s how the 60 or 120 pictures a second are doing: for finding what's slow)
+os.environ.setdefault("NWII_SMOOTHLOG", "1")
 os.environ["NWII_PYTHON"] = str(PYTHON if PYTHON.is_file() else Path(sys.executable).with_name("python.exe"))
 
 # a short trace of each start, in one fixed place (whatever folder was chosen)

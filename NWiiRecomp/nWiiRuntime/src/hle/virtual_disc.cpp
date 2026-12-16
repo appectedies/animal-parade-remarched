@@ -1,8 +1,11 @@
 #include <cstdlib>
 #include "runtime/virtual_disc.h"
+#include "runtime/host.h"
 #include <algorithm>
+#include <cstdio>
 #include <cstring>
 #include <filesystem>
+#include <functional>
 #include <fstream>
 #include <iostream>
 bool nwii_hitch_on();                            // core/prof.cpp: the hitch capture is on
@@ -96,6 +99,23 @@ bool VirtualDisc::init(const std::string& game_dir) {
     std::cout << "[VDisc] Extracted disc: " << (m_is_wii ? "Wii" : "GC")
               << ", " << m_regions.size() << " regions, FST "
               << m_fst_data.size() << " bytes" << std::endl;
+    if (host::KeepsFilesOpen()) {
+        std::vector<std::function<void()>> work;
+        for (const bool small : {true, false})  // the many small files first
+            for (const auto& r : m_regions) {
+                if (r.mem || r.host_path.empty() || (r.size <= 65536) != small) continue;
+                // (read through once, so that the system has them in memory too: not the films and
+                // the music, half of it all, which are read a little at a time as they play)
+                const std::string rel = r.host_path.substr(std::min(m_dir.size(), r.host_path.size()));
+                const bool stream = rel.find("sound") != std::string::npos || rel.find("movie") != std::string::npos;
+                work.push_back([path = r.host_path, stream] {
+                    thread_local std::vector<char> buf(1 << 18);
+                    for (uint64_t at = 0;; at += buf.size())
+                        if (host::ReadKept(path, at, buf.data(), stream ? 1 : buf.size()) < (int64_t)buf.size()) break;
+                });
+            }
+        host::InBackground(std::move(work), true);
+    }
     return true;
 }
 
@@ -225,6 +245,13 @@ size_t VirtualDisc::read(uint64_t offset, uint32_t len, uint8_t* dst) {
             const uint64_t n = from < r.mem->size() ? std::min<uint64_t>(hi - lo, r.mem->size() - from) : 0;
             if (n) std::memcpy(dst + (lo - offset), r.mem->data() + from, n);
             covered += hi - lo;
+            continue;
+        }
+
+        if (host::KeepsFilesOpen()) {
+            const int64_t got = host::ReadKept(r.host_path, lo - r.offset, dst + (lo - offset), hi - lo);
+            if (got < 0) std::cout << "[VDisc] ERROR: Cannot open file " << r.host_path << "\n";
+            else covered += r.pad ? hi - lo : (uint64_t)got;  // (past a moved file's end: zeros)
             continue;
         }
 

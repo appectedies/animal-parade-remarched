@@ -123,7 +123,7 @@ static void ViLockAfterSwap(SDL_Window *window) {
                   : d >= 0 && SDL_GetCurrentDisplayMode(d, &mode) == 0 ? mode.refresh_rate : 0;
       const int nn = r > 0 && (r + 1) / 60 >= 1 && std::abs(r - 60 * ((r + 1) / 60)) <= 1 ? (r + 1) / 60 : 0;
       if (r != hz || nn != n) {
-        std::cout << "[VI] display " << r << " Hz: retraces "
+        std::cout << "[VI] display " << std::to_string(r) << " Hz: retraces "  // (the stream may be left in hex)
                   << (nn ? "locked to the display, every " + std::to_string(nn) + " refreshes"
                          : std::string("on the game clock"))
                   << std::endl;

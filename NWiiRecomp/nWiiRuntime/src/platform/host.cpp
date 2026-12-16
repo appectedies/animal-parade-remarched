@@ -7,7 +7,12 @@
 #include <sstream>
 #include <algorithm>
 #include <chrono>
+#include <ctime>
+#include <deque>
+#include <iterator>
+#include <mutex>
 #include <thread>
+#include <unordered_map>
 
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
@@ -18,10 +23,12 @@
 #endif
 #include <windows.h>
 #include <shlobj.h>
+#include <x86intrin.h>
 #else
 #include <cerrno>
 #include <csignal>
 #include <spawn.h>
+#include <sys/resource.h>
 #include <sys/wait.h>
 #include <unistd.h>
 extern char **environ;
@@ -369,8 +376,180 @@ void SleepUs(int64_t us) {
                 (long long)worst.exchange(0), timer ? "high-resolution timer" : "yielding");
   }
 }
+
+double ThreadCpuMs() {
+  // cycles count at the timestamp counter's rate, measured over the time since the first call
+  static const struct Start {
+    LARGE_INTEGER q;
+    uint64_t tsc;
+    Start() {
+      QueryPerformanceCounter(&q), tsc = __rdtsc();
+      Sleep(20);  // (so that the first answers have a rate to go by)
+    }
+  } start;
+  static const double qpf = [] { LARGE_INTEGER f; QueryPerformanceFrequency(&f); return (double)f.QuadPart; }();
+  static std::atomic<double> rate{0};       // cycles per ms
+  static std::atomic<int64_t> rate_at{0};   // the rate is settled after 10 s
+  double r = rate.load(std::memory_order_relaxed);
+  if (r == 0 || rate_at.load(std::memory_order_relaxed) < (int64_t)(10 * qpf)) {
+    LARGE_INTEGER q;
+    QueryPerformanceCounter(&q);
+    const uint64_t tsc = __rdtsc();
+    r = (double)(tsc - start.tsc) / ((double)(q.QuadPart - start.q.QuadPart) * 1000.0 / qpf);
+    rate.store(r, std::memory_order_relaxed), rate_at.store(q.QuadPart - start.q.QuadPart, std::memory_order_relaxed);
+  }
+  ULONG64 cycles = 0;
+  if (!QueryThreadCycleTime(GetCurrentThread(), &cycles) || !cycles) {  // (Wine doesn't count them)
+    timespec ts;
+    clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts);
+    return ts.tv_sec * 1e3 + ts.tv_nsec / 1e6;
+  }
+  return (double)cycles / r;
+}
+
+void BackgroundThread() { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL); }
+
+bool KeepsFilesOpen() {
+  static const bool on = std::getenv("NWII_NOKEEPOPEN") == nullptr;
+  return on;
+}
+
+// (closed by Windows when the program ends)
+static HANDLE Kept(const std::string &path, bool &close) {
+  static std::mutex mu;
+  static std::unordered_map<std::string, HANDLE> kept;
+  // how long opening takes, once a minute (opens the game had to wait for and those ahead of it alike)
+  static int opens = 0;
+  static double sum = 0, worst = 0;
+  static auto told = std::chrono::steady_clock::now();
+  close = !KeepsFilesOpen();
+  if (!close) {
+    std::lock_guard<std::mutex> lk(mu);
+    if (auto it = kept.find(path); it != kept.end()) return it->second;
+  }
+  const auto t0 = std::chrono::steady_clock::now();
+  const HANDLE h = CreateFileW(Wide(path).c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                               nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+  const auto t1 = std::chrono::steady_clock::now();
+  const double ms = std::chrono::duration<double, std::milli>(t1 - t0).count();
+  std::lock_guard<std::mutex> lk(mu);
+  ++opens, sum += ms, worst = std::max(worst, ms);
+  if (t1 - told > std::chrono::seconds(60)) {
+    std::printf("[Host] %d files opened, %.2f ms each on average (longest %.1f ms); %zu kept open\n", opens, sum / opens,
+                worst, kept.size());
+    opens = 0, sum = worst = 0, told = t1;
+  }
+  if (h == INVALID_HANDLE_VALUE || close) return h;
+  const auto [it, added] = kept.emplace(path, h);
+  if (!added) CloseHandle(h);  // (another thread was first)
+  return it->second;
+}
+
+static int64_t ReadAt(HANDLE h, uint64_t offset, void *dst, size_t len) {
+  size_t done = 0;
+  while (done < len) {
+    OVERLAPPED at{};  // (the place is given with each read: threads can share the file)
+    at.Offset = (DWORD)(offset + done), at.OffsetHigh = (DWORD)((offset + done) >> 32);
+    DWORD got = 0;
+    if (!ReadFile(h, (char *)dst + done, (DWORD)std::min<size_t>(len - done, 1u << 30), &got, &at) || !got) break;
+    done += got;
+  }
+  return (int64_t)done;
+}
+
+int64_t ReadKept(const std::string &path, uint64_t offset, void *dst, size_t len) {
+  bool close;
+  const HANDLE h = Kept(path, close);
+  if (h == INVALID_HANDLE_VALUE) return -1;
+  const int64_t n = ReadAt(h, offset, dst, len);
+  if (close) CloseHandle(h);
+  return n;
+}
+
+bool ReadKeptWhole(const std::string &path, std::vector<uint8_t> &out) {
+  bool close;
+  const HANDLE h = Kept(path, close);
+  if (h == INVALID_HANDLE_VALUE) return false;
+  LARGE_INTEGER size{};
+  GetFileSizeEx(h, &size);
+  out.resize((size_t)size.QuadPart);
+  out.resize((size_t)ReadAt(h, 0, out.data(), out.size()));
+  if (close) CloseHandle(h);
+  return true;
+}
+
+void InBackground(std::vector<std::function<void()>> work, bool first) {
+  if (work.empty()) return;
+  // (never destroyed: the threads may still use them at exit)
+  static std::mutex &mu = *new std::mutex;
+  static std::deque<std::function<void()>> &todo = *new std::deque<std::function<void()>>;
+  static int running = 0;
+  static size_t done = 0;
+  static std::chrono::steady_clock::time_point t0;
+  std::lock_guard<std::mutex> lk(mu);
+  todo.insert(first ? todo.begin() : todo.end(), std::make_move_iterator(work.begin()), std::make_move_iterator(work.end()));
+  if (!running) t0 = std::chrono::steady_clock::now(), done = 0;
+  for (; running < 3; ++running)
+    std::thread([] {
+      // (not Windows' background mode: so low a priority could keep a lock the game waits for)
+      BackgroundThread();
+      for (;;) {
+        std::function<void()> f;
+        {
+          std::lock_guard<std::mutex> lk(mu);
+          if (todo.empty()) {
+            if (--running == 0)
+              std::printf("[Host] %zu files opened ahead of the game in %.1f s\n", done,
+                          std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
+            return;
+          }
+          f = std::move(todo.front());
+          todo.pop_front();
+          ++done;
+        }
+        f();
+      }
+    }).detach();
+}
 #else
 void SleepUs(int64_t us) { std::this_thread::sleep_for(std::chrono::microseconds(us)); }
+
+double ThreadCpuMs() {
+  timespec ts;
+  clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts);
+  return ts.tv_sec * 1e3 + ts.tv_nsec / 1e6;
+}
+
+void BackgroundThread() {
+#ifdef __linux__
+  setpriority(PRIO_PROCESS, (id_t)gettid(), 10);
+#endif
+}
+
+bool KeepsFilesOpen() { return false; }
+
+int64_t ReadKept(const std::string &path, uint64_t offset, void *dst, size_t len) {
+  FILE *f = std::fopen(path.c_str(), "rb");
+  if (!f) return -1;
+  const int64_t n = fseeko(f, (off_t)offset, SEEK_SET) ? 0 : (int64_t)std::fread(dst, 1, len, f);
+  std::fclose(f);
+  return n;
+}
+
+bool ReadKeptWhole(const std::string &path, std::vector<uint8_t> &out) {
+  FILE *f = std::fopen(path.c_str(), "rb");
+  if (!f) return false;
+  std::setvbuf(f, nullptr, _IONBF, 0);  // (straight into out)
+  std::fseek(f, 0, SEEK_END);
+  const long n = std::ftell(f);
+  std::rewind(f);
+  out.resize(n > 0 ? (size_t)n : 0);
+  out.resize(out.empty() ? 0 : std::fread(out.data(), 1, out.size(), f));
+  std::fclose(f);
+  return true;
+}
+
+void InBackground(std::vector<std::function<void()>>, bool) {}
 #endif
 
 }  // namespace nwii::runtime::host
