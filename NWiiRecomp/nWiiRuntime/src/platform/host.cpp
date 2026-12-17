@@ -24,6 +24,8 @@
 #include <windows.h>
 #include <shlobj.h>
 #include <dwmapi.h>
+#include <fcntl.h>
+#include <io.h>
 #include <x86intrin.h>
 #else
 #include <cerrno>
@@ -34,6 +36,9 @@
 #include <unistd.h>
 extern char **environ;
 #endif
+
+bool nwii_hitch_on();                            // core/prof.cpp: the hitch capture is on
+void nwii_hitch_event(const std::string &what);  // ...an event for it
 
 namespace fs = std::filesystem;
 
@@ -334,6 +339,7 @@ void Restart(const std::vector<std::string> &args) {
   if (CreateProcessW(SelfExe().c_str(), cmd.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &pi)) {
     CloseHandle(pi.hThread);
     CloseHandle(pi.hProcess);
+    DrainLog();
     std::_Exit(0);
   }
   std::cerr << "[Host] restart failed: error " << GetLastError() << std::endl;
@@ -479,9 +485,67 @@ int64_t ReadKept(const std::string &path, uint64_t offset, void *dst, size_t len
   bool close;
   const HANDLE h = Kept(path, close);
   if (h == INVALID_HANDLE_VALUE) return -1;
+  const auto t0 = std::chrono::steady_clock::now();
   const int64_t n = ReadAt(h, offset, dst, len);
+  const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+  if (ms > 5 && nwii_hitch_on())
+    nwii_hitch_event("slow read: " + std::to_string(ms) + " ms, " + std::to_string(len) + " bytes of " +
+                     path.substr(path.find_last_of("/\\") + 1));
   if (close) CloseHandle(h);
   return n;
+}
+
+void ReadAhead(const std::string &path, uint64_t offset) {
+  constexpr uint64_t kPart = 1 << 19;  // (half a megabyte: several seconds of music)
+  static std::mutex mu;
+  static std::unordered_map<std::string, uint64_t> part;  // the last part asked for, of each file
+  const uint64_t next = offset / kPart + 1;
+  {
+    std::lock_guard<std::mutex> lk(mu);
+    uint64_t &p = part[path];
+    if (p == next) return;
+    p = next;
+  }
+  std::vector<std::function<void()>> work;
+  work.push_back([path, next] {
+    thread_local std::vector<char> buf(1 << 16);
+    for (uint64_t at = next * kPart; at < (next + 1) * kPart; at += buf.size())
+      if (ReadKept(path, at, buf.data(), buf.size()) < (int64_t)buf.size()) break;
+  });
+  InBackground(std::move(work), true);
+}
+
+static std::thread *s_log_writer;
+
+void LogInBackground() {
+  const HANDLE file = GetStdHandle(STD_OUTPUT_HANDLE);
+  if (GetFileType(file) == FILE_TYPE_CHAR || GetFileType(file) == FILE_TYPE_UNKNOWN) return;  // (a console, or none)
+  int ends[2];
+  if (_pipe(ends, 4 << 20, _O_BINARY | _O_NOINHERIT)) return;
+  const int out = _dup(1);
+  if (out < 0 || _dup2(ends[1], 1)) return;
+  _close(ends[1]);
+  SetStdHandle(STD_OUTPUT_HANDLE, file);  // (programs started from here get the file itself)
+  s_log_writer = new std::thread([in = ends[0], out] {
+    std::vector<char> buf(1 << 16);
+    for (int n; (n = _read(in, buf.data(), (unsigned)buf.size())) > 0;) {
+      const auto t0 = std::chrono::steady_clock::now();
+      for (int at = 0, w; at < n; at += w)
+        if ((w = _write(out, buf.data() + at, (unsigned)(n - at))) <= 0) break;
+      const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+      if (ms > 5 && nwii_hitch_on()) nwii_hitch_event("slow log write: " + std::to_string(ms) + " ms (in the background)");
+    }
+  });
+}
+
+void DrainLog() {
+  std::fflush(stdout);
+  if (!s_log_writer) return;
+  // (closing the pipe's last writing end ends the thread, once it has read the rest)
+  const int none = _open("NUL", _O_WRONLY);
+  if (none < 0 || _dup2(none, 1)) return;
+  s_log_writer->join();
+  s_log_writer = nullptr;
 }
 
 bool ReadKeptWhole(const std::string &path, std::vector<uint8_t> &out) {
@@ -516,7 +580,7 @@ void InBackground(std::vector<std::function<void()>> work, bool first) {
         {
           std::lock_guard<std::mutex> lk(mu);
           if (todo.empty()) {
-            if (--running == 0)
+            if (--running == 0 && done >= 100)  // (not for a part of a film or a song)
               std::printf("[Host] %zu files opened ahead of the game in %.1f s\n", done,
                           std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
             return;
@@ -571,6 +635,9 @@ bool ReadKeptWhole(const std::string &path, std::vector<uint8_t> &out) {
 }
 
 void InBackground(std::vector<std::function<void()>>, bool) {}
+void ReadAhead(const std::string &, uint64_t) {}
+void LogInBackground() {}
+void DrainLog() { std::fflush(stdout); }
 #endif
 
 }  // namespace nwii::runtime::host

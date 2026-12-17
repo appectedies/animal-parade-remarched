@@ -84,5 +84,13 @@ int64_t ReadKept(const std::string &path, uint64_t offset, void *dst, size_t len
 bool ReadKeptWhole(const std::string &path, std::vector<uint8_t> &out);
 // Work for those threads: `first` goes before what is already waiting
 void InBackground(std::vector<std::function<void()>> work, bool first = false);
+// For a file read a little at a time as it plays (music, films): has the part after `offset` read in
+// the background, so the system has it in memory when the game asks. Does nothing elsewhere.
+void ReadAhead(const std::string &path, uint64_t offset);
+
+// Windows: the log (standard output, when it goes to a file) is written by a thread of its own, so
+// that a disk which takes its time never holds up the game. DrainLog: writes what is left, at the end.
+void LogInBackground();
+void DrainLog();
 
 }  // namespace nwii::runtime::host

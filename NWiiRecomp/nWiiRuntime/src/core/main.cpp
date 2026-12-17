@@ -341,6 +341,7 @@ int main(int argc, char **argv) {
   // line buffering, and writing each piece of a line on its own was slow. The window loop empties it
   // a few times a second, so little is lost if the game stops abruptly.
   std::setvbuf(stdout, nullptr, _IOFBF, 1 << 16);
+  nwii::runtime::host::LogInBackground();
 #endif
   nwii_prof_init(); // NWII_PROF=<start s>: built-in sampling profiler (src/core/prof.cpp)
   if (const char *e = std::getenv("NWII_PGO_DUMPAT"); e && __gcov_dump) {
@@ -1362,6 +1363,7 @@ int main(int argc, char **argv) {
     if (!g_cpu_done) {
       std::cout << "[Thread] the game's thread didn't stop: ending without cleaning up" << std::endl;
       std::fflush(nullptr);
+      nwii::runtime::host::DrainLog();
       std::_Exit(0);
     }
     if (cpu_thread.joinable()) cpu_thread.join();
@@ -1369,6 +1371,7 @@ int main(int argc, char **argv) {
     // Nothing is left to save: closing the rest one by one (the presenting thread, the GL contexts,
     // SDL) hung under Wine for minutes, and Windows closes all of it with the program anyway.
     std::fflush(nullptr);
+    nwii::runtime::host::DrainLog();
     std::_Exit(0);
 #endif
     if (present_thread.joinable()) {

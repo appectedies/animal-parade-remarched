@@ -252,6 +252,9 @@ size_t VirtualDisc::read(uint64_t offset, uint32_t len, uint8_t* dst) {
             const int64_t got = host::ReadKept(r.host_path, lo - r.offset, dst + (lo - offset), hi - lo);
             if (got < 0) std::cout << "[VDisc] ERROR: Cannot open file " << r.host_path << "\n";
             else covered += r.pad ? hi - lo : (uint64_t)got;  // (past a moved file's end: zeros)
+            if (r.size > 65536 && hi - lo <= 0x10000 &&
+                (r.host_path.find("sound") != std::string::npos || r.host_path.find("movie") != std::string::npos))
+                host::ReadAhead(r.host_path, hi - r.offset);
             continue;
         }
 

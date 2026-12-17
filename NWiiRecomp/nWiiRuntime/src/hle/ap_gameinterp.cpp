@@ -1166,6 +1166,7 @@ struct AutoSmooth {
   int win_ticks = 0, behind = 0;            // ticks in it; windows in a row the renderer fell behind in
   double pics_changed = 0, pics_hold = 10000;  // when 4 last stopped/started; how long to stay at 2
   double last_wall = -1, last_idle = 0;  // at the last tick: time, idle ms so far
+  double last_cpu = 0;                   // ...the game thread's CPU time so far
   double between_start = 0, between = 0;  // this tick's in-between draw (wall ms)
   double between_idle0 = 0, between_wait = 0, wait_avg = -1;  // of it: waiting (idle loop, renderer)
   double between_cpu0 = 0, between_cpu = 0, cpu_avg = -1;     // the game thread's CPU time in it
@@ -1186,6 +1187,8 @@ struct AutoSmooth {
     const double interval = wall - last_wall, used = interval - (idle - last_idle);
     const bool was_on = s_active;
     last_wall = wall, last_idle = idle;
+    const double cpu_now = nwii_hitch_on() ? ThreadCpuMs() : 0, cpu = cpu_now - last_cpu;
+    last_cpu = cpu_now;
     if (interval <= 0 || interval > 250) {  // (the first tick, or one after loading)
       between = 0;
       return on;
@@ -1206,7 +1209,8 @@ struct AutoSmooth {
     late = late << 1 | (interval > 42.0 ? 1u : 0u);
     {
       if (interval > 42.0 && nwii_hitch_on())  // (hitch capture: the game's own tick ran late)
-        nwii_hitch_event("late game tick: " + std::to_string(interval) + " ms (work " + std::to_string(used) + " ms)");
+        nwii_hitch_event("late game tick: " + std::to_string(interval) + " ms (work " + std::to_string(used) + " ms, " +
+                         std::to_string(cpu) + " ms of it on the CPU)");
     }
     const int late15 = __builtin_popcount(late & 0x7FFF), late30 = __builtin_popcount(late & 0x3FFFFFFF);
     const double cost = work_avg + between_avg;
