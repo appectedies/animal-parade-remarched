@@ -2305,6 +2305,21 @@ bool ViewHook(nwii::runtime::CPUContext &ctx) {
 const bool s_view_hooked = (nwii_native_hook(0x800642D0, ViewHook), true);
 }  // namespace
 
+// A field plot's tall trees. Crops are drawn in two steps: each plot's ball (centre [plot + 52], radius
+// [plot + 64]) is tested against the view (0x800648D0), then each crop's own. The plot's ball fits low
+// crops only - fruit trees reach 3 units out of it - so a plot just past the picture's edge took its
+// trees with it while they still filled a corner. The plot's ball is tested NWII_PLOTMARGIN units
+// (default 10; 0 = the game's own) larger, where the game makes ready (0x8007FF6C, 0x80080A30) and draws
+// (0x800800A0) its plots; the crops' own tests still leave out what can't be seen.
+namespace {
+bool PlotBall(nwii::runtime::CPUContext &ctx) {
+  static const double margin = std::getenv("NWII_PLOTMARGIN") ? std::atof(std::getenv("NWII_PLOTMARGIN")) : 10.0;
+  if (ctx.lr == 0x800800A4u || ctx.lr == 0x8007FF70u || ctx.lr == 0x80080A34u) ctx.fpr[1] += margin;
+  return false;  // (the game's test itself runs)
+}
+const bool s_plots_hooked = (nwii_native_hook(0x800648D0, PlotBall), true);
+}  // namespace
+
 // NWII_CONELOG=1: the cone-culling routine 0x8023AB14's parameters (r4: 5 floats), when they change
 namespace {
 bool ConeLog(nwii::runtime::CPUContext &ctx) {
