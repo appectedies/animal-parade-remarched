@@ -48,6 +48,7 @@ import re
 import shutil
 import subprocess
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -292,6 +293,13 @@ def translate(recompiler, kit_mode):
 # ---- building with the kit
 
 built = [False]   # whether this run compiled or linked anything
+RETRY_WAITS = (2, 5, 15)   # seconds before each new try of a step another program got in the way of
+
+
+def held(error):
+    """Whether a compiler's message says that a file was in use or refused, not that the code is wrong."""
+    return re.search(r"permission ?denied|access ?(is )?denied|being used by another process|sharing violation"
+                     r"|unable to open|WinError (5|32)\b", error, re.I) is not None
 
 
 def kit_build(zig, kit, jobs, progress):
@@ -326,16 +334,28 @@ def kit_build(zig, kit, jobs, progress):
         raise Failed(f"{missing[0]} is missing: the translation didn't finish")
     todo = [s for s in sources
             if not (objs / (s.stem + ".o")).is_file() or (objs / (s.stem + ".o")).stat().st_mtime < s.stat().st_mtime]
-    done, failures = [0], []
+    done, failures, retried = [0], [], []
 
     def compile_one(src):
         obj = objs / (src.stem + ".o")
-        r = subprocess.run([str(zig), "c++", *flags, "-c", str(src), "-o", str(obj) + ".tmp"],
-                           capture_output=True, text=True, errors="replace")
-        if r.returncode:
-            failures.append((src.name, r.stderr))
-        else:
-            os.replace(str(obj) + ".tmp", obj)
+        # (tried again after a failure: on Windows a virus scanner can hold one of the compiler's
+        # freshly unpacked files for a moment, and every compile that wanted it then is refused)
+        for wait in (*RETRY_WAITS, None):
+            error = ""
+            try:
+                r = subprocess.run([str(zig), "c++", *flags, "-c", str(src), "-o", str(obj) + ".tmp"],
+                                   capture_output=True, text=True, errors="replace")
+                if r.returncode == 0:
+                    os.replace(str(obj) + ".tmp", obj)
+                    break
+                error = r.stderr
+            except OSError as e:   # (the compiler itself, or the finished file, held the same way)
+                error = str(e)
+            if wait is None or not held(error):
+                failures.append((src.name, error))
+                break
+            retried.append((src.name, error))
+            time.sleep(wait)
         with progress.lock:
             done[0] += 1
             n = done[0]
@@ -345,12 +365,20 @@ def kit_build(zig, kit, jobs, progress):
         built[0] = True
         with ThreadPoolExecutor(max(1, jobs)) as pool:
             list(pool.map(compile_one, todo))
-    if failures:
+    if failures or retried:
         log = LOGS / "setup-build.log"
         log.parent.mkdir(parents=True, exist_ok=True)
-        log.write_text("".join(f"== {name}\n{err}\n" for name, err in failures))
-        raise Failed(f"{len(failures)} file(s) didn't compile, e.g. {failures[0][0]}; see {log}:\n"
-                     + failures[0][1][-1500:])
+        log.write_text("".join(f"== {name}\n{err}\n" for name, err in failures)
+                       + "".join(f"== {name} (tried again)\n{err}\n" for name, err in retried), encoding="utf-8")
+    if failures:
+        # (the first line that says "error": the end of the output is often only a pointer to a column)
+        lines = failures[0][1].strip().splitlines()
+        why = next((x for x in lines if "error:" in x), lines[-1] if lines else "no message")
+        if held(failures[0][1]):
+            why += ("\n\nAnother program, often a virus scanner, kept a file in use. Running the setup again "
+                    "usually works: it goes on from here.")
+        raise Failed(f"{len(failures)} of {len(todo)} files didn't compile. The first was {failures[0][0]}:\n{why}"
+                     f"\n\nAll the messages are in {log}")
     stamp.write_text(signature)
     program = build / ("AnimalParade.exe" if windows else "AnimalParade")
     kit_objs = sorted([*(kit / "obj").glob("*.o"), *(kit / "obj").glob("*.obj"),
@@ -362,9 +390,16 @@ def kit_build(zig, kit, jobs, progress):
         progress.say(1, "Linking the game")
         # (the .tmp name: Windows wants a program to end in .exe, so the name goes last there)
         tmp = program.with_name("new-" + program.name) if windows else Path(str(program) + ".tmp")
-        run([zig, "c++", *target, *inputs, *libs, *k["link_options"], "-o", str(tmp)],
-            LOGS / "setup-link.log")
-        os.replace(tmp, program)
+        for wait in (*RETRY_WAITS, None):   # (as above)
+            try:
+                run([zig, "c++", *target, *inputs, *libs, *k["link_options"], "-o", str(tmp)],
+                    LOGS / "setup-link.log")
+                os.replace(tmp, program)
+                break
+            except (Failed, OSError) as e:
+                if wait is None or not held(str(e)):
+                    raise
+                time.sleep(wait)
     return program
 
 
