@@ -48,3 +48,34 @@ extern "C" void AP_MusicStop(CPUContext &ctx) {
   if (settings::QuickFade() && (ctx.lr == kStopFromFade || ctx.lr == kStopFromPlain) && ctx.gpr[3] == kGameFade)
     ctx.gpr[3] = kQuickFade;
 }
+
+// Effects' pre-run. An effect can ask to be run some frames the moment it appears, so smoke is already
+// rising (its data's +30, a frame count). The game's fields and town ask for 1000 to 1500, all inside
+// one game tick: 130-220 ms of work on a fast PC, a stutter whenever one appears (walking near it, or
+// just after a map's load). What is seen depends only on the particles still alive: for an effect that
+// goes on for ever (flag 4), running it a particle's life (+18) and the gap between two emissions (+32)
+// looks the same. The count is lowered to that in the effect's data, where an emitter is made from it
+// (0x8034D480: r4 the data). NWII_EFFPRERUN=0: the game's own counts.
+#include <cstdlib>
+#include <string>
+void nwii_native_hook(uint32_t addr, bool (*fn)(nwii::runtime::CPUContext &));  // core/script.cpp
+bool nwii_hitch_on();                             // core/prof.cpp
+void nwii_hitch_event(const std::string &what);   // core/prof.cpp
+namespace {
+bool EffectPreRun(nwii::runtime::CPUContext &ctx) {
+  const uint32_t data = ctx.gpr[4];
+  const uint32_t frames = ctx.mmu.read16(data + 30);
+  if (frames < 100) return false;
+  const uint32_t enough = ctx.mmu.read16(data + 18) + ctx.mmu.read16(data + 32) + 10u;
+  const bool endless = (ctx.mmu.read32(data + 8) & 4) != 0 && ctx.mmu.read16(data + 18) != 0;
+  if (endless && enough < frames) ctx.mmu.write16(data + 30, (uint16_t)enough);
+  if (nwii_hitch_on())
+    nwii_hitch_event("effect pre-run " + std::to_string(endless && enough < frames ? enough : frames) + " frames (asked " + std::to_string(frames) + ")");
+  return false;  // (the game makes the emitter itself)
+}
+const bool s_effects_hooked = [] {
+  const char *e = std::getenv("NWII_EFFPRERUN");
+  if (!e || std::atoi(e) != 0) nwii_native_hook(0x8034D480, EffectPreRun);
+  return true;
+}();
+}  // namespace
