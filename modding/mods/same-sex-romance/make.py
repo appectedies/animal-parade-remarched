@@ -3,16 +3,18 @@
 Reads only event numbers and a few code words from your own files; ships no game data.
 
 What it changes (USA RBIEE9):
-  * love events of the 16 regular candidates (Renee-Luna 1-8, Gil-Calvin 9-16) lose their player-gender
+  * love events of the 16 regular candidates (Renee-Luna 1-8, Gil-Calvin 9-16) and the four special
+    ones (the Harvest Goddess 52, Witch Princess 59, Harvest King 60, Wizard 61) lose their player-gender
     gate (trig_love attr "man"/"woman"); their messages come from msgSet_loveM/W per candidate, not per
     player, so they work for either player.
-  * their romance sub events (dates, invitations; 316) lose the gate too, and their 48 rival events
+  * their romance sub events (dates, invitations; 316, and the Witch Princess's and Wizard's 40) lose
+    the gate too, and their 48 rival events
     (a candidate courting someone else) stop once you've seen that candidate's first love event; in the
     native port (romance.lua) they come back once you've married someone else.
   * three game functions that ask for the player's gender (0x801071A8 / the world variable reader
-    0x80110148) get the candidate's side instead - 0 for Renee-Luna 1-8, 1 for Gil-Calvin 9-16, the
-    player's real gender for anyone else (the Harvest Goddess, Witch, God and Wizard stay as they
-    were). In the native port that's romance.lua (hooks, no code patch); in Dolphin the same answer
+    0x80110148) get the candidate's side instead - 0 for Renee-Luna 1-8, the Goddess and the Witch,
+    1 for Gil-Calvin 9-16, the King and the Wizard, the player's real gender for anyone else (the
+    calendar marker is only ever for 1-16). In the native port that's romance.lua (hooks, no code patch); in Dolphin the same answer
     came from a 44-byte helper at 0x80005020, which the port no longer needs:
       0x801DA5BC  can this villager say romantic lines (talk lines 233-237 at 5+ hearts)
       0x801DA2EC  per-candidate "jilted" flag lines (238, 302)
@@ -30,7 +32,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tools"))
-from apmod import evt_db  # noqa: E402
+from apmod import evt_db, evtp  # noqa: E402
 
 args = [a for a in sys.argv[1:] if not a.startswith("--")]
 files = Path(args[0] if args else ROOT.parent / "Animal Parade Files/DATA/files")
@@ -53,11 +55,18 @@ GENDER = 0x801071A8
 HELPER = 0x80005020
 helper = [0x381FFFFF,           # addi r0,r31,-1
           0x28000007,           # cmplwi r0,7
-          0x40810014,           # ble side0
+          0x40810030,           # ble side0           (Renee-Luna 1-8)
+          0x2C1F0034,           # cmpwi r31,52
+          0x41820028,           # beq side0           (the Harvest Goddess)
+          0x2C1F003B,           # cmpwi r31,59
+          0x41820020,           # beq side0           (the Witch Princess)
           0x381FFFF7,           # addi r0,r31,-9
           0x28000007,           # cmplwi r0,7
-          0x40810010,           # ble side1
-          b(HELPER + 0x18, GENDER, link=False),   # anyone else: the player's gender (tail call)
+          0x4081001C,           # ble side1           (Gil-Calvin 9-16)
+          0x381FFFC4,           # addi r0,r31,-60
+          0x28000001,           # cmplwi r0,1
+          0x40810010,           # ble side1           (the Harvest King 60, the Wizard 61)
+          b(HELPER + 0x34, GENDER, link=False),   # anyone else: the player's gender (tail call)
           0x38600000, 0x4E800020,               # side0: li r3,0; blr
           0x38600001, 0x4E800020]               # side1: li r3,1; blr
 
@@ -103,13 +112,37 @@ regular = "RENA KATY MAI SELR PUTT KTMI ANIS LUMI GIL WONG TAO OSE LUKE JULI CHY
 trig = evt_db.parse((files / "event/trig_love.db").read_bytes())
 events = sorted(evt_db.get(x, "evtNo") for x in trig["blocks"]
                 if own.get(evt_db.get(x, "evtNo")) in regular and evt_db.get(x, "attr"))
+# ...and the four special ones: every other gated love event is the Harvest Goddess's or the Harvest
+# King's (most have no message-set entry), the Witch Princess's or the Wizard's (WICH / WIZD), or a
+# married-life event with children (CLD) in one of those blocks; checked to ask about none of the 16
+SPECIAL = {52: 0, 59: 0, 60: 1, 61: 1}   # villager -> side (0 the bachelorettes', 1 the bachelors')
+love_epc = {e["event"]: e["conditions"] for e in evtp.parse((files / "event/prm_love.epc").read_bytes())["events"]}
+special = sorted(evt_db.get(x, "evtNo") for x in trig["blocks"]
+                 if evt_db.get(x, "attr") and evt_db.get(x, "evtNo") not in events)
+for e in special:
+    asks = {c[2] for c in love_epc.get(e, []) if c[0] == 2} & set(range(1, 17))
+    if own.get(e, "") in regular or asks:
+        raise SystemExit(f"love event {e} looks like a regular candidate's")
+if len(events) != 672 or len(special) != 124:
+    raise SystemExit(f"expected 672 + 124 gated love events, found {len(events)} + {len(special)}")
+events = sorted(events + special)
 
 # romance sub events (dates, invitations...): each candidate's block of event numbers 766 + 128 x k
 # holds them at offsets 49-71, locked to the opposite-sex player; Renee's sit at 419-452 instead
-from apmod import evtp  # noqa: E402
 sub = evt_db.parse((files / "event/trig_sub.db").read_bytes())
 gated = {evt_db.get(x, "evtNo"): evt_db.get(x, "attr") for x in sub["blocks"] if evt_db.get(x, "attr")}
 romance_sub = sorted(e for e in gated if 766 <= e < 766 + 128 * 16 or (419 <= e <= 452 and gated[e] == "man"))
+# the Witch Princess's and the Wizard's own sub events (found by who speaks in them)
+speaker = {}
+for blk in re.findall(r"\{([^}]*)\}", (files / "event" / "varSet_sub.db").read_text("latin1")):
+    e = re.search(r'evtNo\s+"(\d+)"', blk)
+    c = re.search(r'chara0\s+(\d+)', blk)
+    if e and c:
+        speaker[int(e.group(1))] = int(c.group(1))
+special_sub = sorted(e for e in gated if speaker.get(e) in SPECIAL and e not in romance_sub)
+if len(special_sub) != 40:
+    raise SystemExit(f"expected 40 special sub events, found {len(special_sub)}")
+romance_sub = sorted(romance_sub + special_sub)
 
 # rival events: a candidate courting someone of the opposite sex (3 per candidate, the ones checking that
 # candidate's partner variable 21 and locked to the player of the candidate's own gender). They stop once
@@ -138,9 +171,10 @@ if lua_flags != {f: c for c, f in first_love.items()}:
 mod = {
     "name": "Same-sex romance",
     "priority": 50,
-    "description": "Every regular bachelor and bachelorette can be romanced by either player: their love "
-                   "events, romantic talk, menu listing and calendar marker no longer depend on your gender. "
-                   "The Harvest Goddess, Witch Princess, Harvest King and Wizard are unchanged. "
+    "description": "Every bachelor and bachelorette, the Harvest Goddess, Witch Princess, Harvest King and "
+                   "Wizard included, can be romanced by either player: their love events and romantic talk "
+                   "(and for the regular sixteen, the menu listing and calendar marker) no longer depend on "
+                   "your gender. "
                    "Work in progress: proposing and the wedding aren't finished yet. Made by make.py.",
     "event_triggers": {"love": {"edit": [{"match": {"evtNo": events}, "remove": ["attr"]}]},
                        "sub": {"edit": [{"match": {"evtNo": romance_sub}, "remove": ["attr"]}]}},

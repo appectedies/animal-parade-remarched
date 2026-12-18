@@ -6,11 +6,11 @@
 local PLAYER_GENDER = 0x801071A8  -- returns the player's gender: 0 or 1
 local WORLD_VAR = 0x80110148      -- returns world variable r3
 
--- the candidate's side: Renee-Luna (villagers 1-8) 0, Gil-Calvin (9-16) 1; nil for anyone else
--- (the Harvest Goddess, Witch Princess, Harvest King and Wizard keep asking for the real gender)
+-- the candidate's side: Renee-Luna (villagers 1-8), the Harvest Goddess (52) and the Witch Princess
+-- (59) 0; Gil-Calvin (9-16), the Harvest King (60) and the Wizard (61) 1; nil for anyone else
 local function side(villager)
-  if villager >= 1 and villager <= 8 then return 0 end
-  if villager >= 9 and villager <= 16 then return 1 end
+  if (villager >= 1 and villager <= 8) or villager == 52 or villager == 59 then return 0 end
+  if (villager >= 9 and villager <= 16) or villager == 60 or villager == 61 then return 1 end
 end
 
 -- where the game asks, by return address (the instruction after the call), and the register that
