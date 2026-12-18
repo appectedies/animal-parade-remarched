@@ -2,7 +2,7 @@
  "enabled": false,
  "name": "Same-sex romance",
  "priority": 50,
- "description": "Every bachelor and bachelorette, the Harvest Goddess, Witch Princess, Harvest King and Wizard included, can be romanced by either player: their love events and romantic talk (and for the regular sixteen, the menu listing and calendar marker) no longer depend on your gender. Not yet tried in a real game: proposing, the wedding and married life. Made by make.py.",
+ "description": "Every bachelor and bachelorette, the Harvest Goddess, Witch Princess, Harvest King and Wizard included, can be romanced by either player: their love events and romantic talk (and for the regular sixteen, the menu listing and calendar marker) no longer depend on your gender. Proposing and the wedding work (tried with Renee); the wedding photo needs the native port, where romance.lua places the two of you side by side. Married life and children aren't tried yet. Made by make.py.",
  "event_triggers": {
   "love": {
    "edit": [

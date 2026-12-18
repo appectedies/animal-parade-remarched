@@ -1582,8 +1582,19 @@ Lets either player romance all 16 regular bachelors and bachelorettes and the fo
 Confirmed in-game with a female player and Renee (2026-10-18): her first love event, romantic talk, and
 the rival block. Seen in test runs (2026-12-18, female player): once Renee is at 9 hearts Mira comes by
 to tell you about the Blue Feather, Renee and Selena pay their own visits, and the romantic-talk check
-says yes for all twenty candidates (no for the other side with the mod off). Not yet seen in game:
-the proposal, the wedding, living together and children.
+says yes for all twenty candidates (no for the other side with the mod off). Played in game
+(2026-12-18, female player and Renee): the proposal, the engagement at the Town Hall and the wedding,
+both of you in wedding dresses, and the first morning together. Not yet seen: married life past that,
+and children.
+
+**The wedding photo** (native port, `romance.lua`): the regular weddings (`LG_L000007`, `LB_L000007`)
+put you and your spouse on one spot (x 88.8) for the group photo, and the photo pose moves a bride and
+a groom apart from there - two brides or two grooms the same way, so one stood inside the other and
+the photo showed only one of you. For a same-gender couple the script command that places an actor
+(`0x86`, 0x80207C38) puts you 0.45 to the right and your spouse 0.45 to the left; the game's own
+couples are left as they are. The special four's weddings have no group photo. In Dolphin the photo
+still shows one of you.
+
 
 What's known about those: the proposal scripts are per side of the candidate (`love/loveGirl/LG_L000005`,
 `love/loveBoy/LB_L000005`, and the special four's own) and treat the player only as "the player"; none

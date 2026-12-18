@@ -175,7 +175,9 @@ mod = {
                    "Wizard included, can be romanced by either player: their love events and romantic talk "
                    "(and for the regular sixteen, the menu listing and calendar marker) no longer depend on "
                    "your gender. "
-                   "Not yet tried in a real game: proposing, the wedding and married life. Made by make.py.",
+                   "Proposing and the wedding work (tried with Renee); the wedding photo needs the native port, where "
+                   "romance.lua places the two of you side by side. Married life and children aren't "
+                   "tried yet. Made by make.py.",
     "event_triggers": {"love": {"edit": [{"match": {"evtNo": events}, "remove": ["attr"]}]},
                        "sub": {"edit": [{"match": {"evtNo": romance_sub}, "remove": ["attr"]}]}},
     "event_conditions": {"sub": {str(e): {"add": [{"flag": first_love[who], "<=": 0}]}

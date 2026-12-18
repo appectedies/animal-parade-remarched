@@ -143,4 +143,28 @@ end
 game.on("map", refresh_names)
 game.on("hour", refresh_names)
 
+-- The wedding's group photo (love/loveGirl/LG_L000007 and loveBoy/LB_L000007, the same in both)
+-- puts you and your new spouse on the same spot, x 88.8, and the photo pose moves a bride and a
+-- groom apart from there - two brides or two grooms the same way, so one stood inside the other
+-- and the photo showed only one. For such a couple they're placed 0.9 apart instead, you on the
+-- right as in the rest of the wedding. Hooked: the script command that places an actor (0x86,
+-- 0x80207C38; r6 its arguments, 8 bytes each: the actor, then x and z as a tag and a float).
+-- (The Harvest Goddess's, King's, Witch Princess's and Wizard's weddings have no group photo.)
+local PLACE_ACTOR = 0x80207C38
+local GENDER_VAR = 35    -- world variable: your gender, 0 a boy, 1 a girl (the wedding scripts' own check)
+assert(game.read32(0x804ABA00 + 4 * 0x86) == PLACE_ACTOR, "not the USA disc?")
+game.hook(PLACE_ACTOR, function(ctx)
+  local a = ctx.r[6]
+  local who = game.s32(game.read32(a))
+  if who ~= 0 and who ~= -10 then return nil end   -- you, or the one you marry
+  local x, z = game.readf32(a + 8), game.readf32(a + 16)
+  if math.abs(x - 88.8) > 0.001 then return nil end
+  if math.abs(z - (who == 0 and 50.733 or 50.739)) > 0.001 then return nil end
+  local s = side(spouse_or_fiance())
+  -- (side 0, a bride, is the game's own match for a boy, 0: those weddings stay as they were)
+  if s == nil or s == game.s32(game.world(GENDER_VAR)) then return nil end
+  game.writef32(a + 8, who == 0 and x + 0.45 or x - 0.45)
+  return nil
+end)
+
 game.log("loaded: romance by candidate, not by player gender")
