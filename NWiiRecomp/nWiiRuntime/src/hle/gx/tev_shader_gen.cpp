@@ -605,7 +605,11 @@ vec4 dolphin_chan(int chan, vec3 pos, vec3 nrm, vec4 vcol) {
             // ground and foliage drawn the same way - the ground's blend layers are 1/2-3/4
             // opaque, and without their depth the game's depth-based haze painted it white)
             const bool grass_tex = state.texStages[0].format == 1;
-            if (see_through && grass_tex && one >= 0 && dir > 0 && oref < 128)
+            // (and only one-sided: the grass's shells are drawn with culling, a bride's wedding veil -
+            // the same kind of draw otherwise: its stage 0 is the characters' I8 shading ramp - from
+            // both sides; drawn this way all of the veil but its edge vanished)
+            const bool one_sided = ((state.bp[0x00] >> 14) & 3) != 0;
+            if (see_through && grass_tex && one_sided && one >= 0 && dir > 0 && oref < 128)
                 fs << "    if (FragColor.a < uDepthCut) discard;\n";
         }
     }
