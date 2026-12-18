@@ -1,0 +1,7 @@
+{
+ "enabled": false,
+ "name": "Test: ready to propose",
+ "priority": 0,
+ "description": "For testing the same-sex romance mod on a save you don't mind changing (back it up first): when a save loads, one candidate (CANDIDATE in test.lua, Renee to begin with) gets 10 hearts and their last heart event counts as seen, and a Blue Feather goes into your rucksack. Then hold the feather and talk to them.",
+ "script": "test.lua"
+}

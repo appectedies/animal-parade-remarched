@@ -315,7 +315,7 @@ script has its own Lua state with a global `game`:
 A script runs once at startup (after the game's code and data patches are in memory, before the
 game starts); its hooks then run on the game thread whenever the game reaches them. Hooks can't call
 game functions (a thread switch inside one would break the port's call stack); they read and change
-state and decide a function's result. Example (from `mods/same-sex-romance/romance.lua`):
+state and decide a function's result. Example (simplified from `mods/same-sex-romance/romance.lua`):
 
 ```lua
 local PLAYER_GENDER = 0x801071A8   -- returns the player's gender: 0 or 1
@@ -1553,11 +1553,12 @@ map's door list is the first chunk of its `fld_info` file (`schedule.field_route
 
 ## Same-sex romance (`mods/same-sex-romance`)
 
-Lets either player romance all 16 regular bachelors and bachelorettes. The Harvest Goddess, Witch
-Princess, Harvest King and Wizard are unchanged. `mod.json` is generated from your own disc:
+Lets either player romance all 16 regular bachelors and bachelorettes and the four special candidates
+(the Harvest Goddess, Witch Princess, Harvest King and Wizard). `mod.json` is generated from your own disc:
 `python3 mods/same-sex-romance/make.py "../Animal Parade Files/DATA/files"`. What it changes:
 
-- **Love events** (672) and **romance side events** (316: dates, invitations) lose their player-gender
+- **Love events** (796: 672 of the regular sixteen, 124 of the special four) and **romance side events**
+  (356: dates and invitations, the Witch Princess's and Wizard's 40 included) lose their player-gender
   gate (`attr`). Their text and characters come from `msgSet_loveM`/`loveW`, which the event table picks
   per candidate (field +8: 2 male candidate, 3 female candidate), not per player.
 - **Rival events** (a candidate courting someone else, 3 each) stop once you've seen that candidate's
@@ -1570,19 +1571,30 @@ Princess, Harvest King and Wizard are unchanged. `mod.json` is generated from yo
   rival visit plays when you're married to someone else, and not while you're single or married to her.
 - **Who-can-be-romanced checks**: three functions ask for the player's gender (world variable 35):
   romantic talk lines at 5+ hearts (0x801DA5BC; otherwise friendship lines 221-225), "jilted" lines
-  (0x801DA2EC) and the calendar marker (0x8010F0B0). They get the candidate's side instead (1-8 → 0,
-  9-16 → 1, anyone else → the real gender). In the native port that is `romance.lua`, a script (see
-  "Scripts": two hooks, no code change); for Dolphin `make.py` also writes it as code patches (a 44-byte
+  (0x801DA2EC) and the calendar marker (0x8010F0B0). They get the candidate's side instead (1-8, the
+  Goddess 52 and the Witch 59 → 0; 9-16, the King 60 and the Wizard 61 → 1; anyone else → the real
+  gender; those two functions already list the special four, the calendar only ever the sixteen). In the native port that is `romance.lua`, a script (see
+  "Scripts": two hooks, no code change); for Dolphin `make.py` also writes it as code patches (a 72-byte
   helper at 0x80005020 in padding after an exception vector, three redirected calls), marked
   `[dolphin]` so the port skips them. The menu's candidate table (0x804A7F20, 16 × villager, gender,
   data) gets gender 2 so everyone you've met is listed.
 
 Confirmed in-game with a female player and Renee (2026-10-18): her first love event, romantic talk, and
-the rival block. Not yet reached: later love events, the Blue Feather proposal (`0x312` schedules the
-wedding: world variable 190 = partner, 78 = engaged), the wedding, living together and children.
-Renee's proposal (event 773) needs affection 900, flag 2067 (her
-last heart event), the Blue Feather held, house level 1+ (world variable 85, 0-4) and not being engaged;
-then hold the Blue Feather and talk to her. The wedding (775) follows on the wedding day the proposal puts on the calendar.
+the rival block. Seen in test runs (2026-12-18, female player): once Renee is at 9 hearts Mira comes by
+to tell you about the Blue Feather, Renee and Selena pay their own visits, and the romantic-talk check
+says yes for all twenty candidates (no for the other side with the mod off). Not yet seen in game:
+the proposal, the wedding, living together and children.
+
+What's known about those: the proposal scripts are per side of the candidate (`love/loveGirl/LG_L000005`,
+`love/loveBoy/LB_L000005`, and the special four's own) and treat the player only as "the player"; none
+of the code on the way asks for the player's gender (the engagement, script command `0x312` →
+0x8021AF5C: the wedding day on the calendar, world variables 78 engaged and 190 partner; the spouse,
+0x80107864: world variable 76). Every wedding script dresses the player by the player's own gender
+(`cmd_123(0, 35)`, then outfit 156 or 295), so two brides or two grooms each wear their own. The
+proposal only starts from talking to the candidate (its script waits for the conversation), with
+affection 900, their last heart event's flag (Renee: 2067), the Blue Feather held, house level 1+
+(world variable 85, 0-4) and not being engaged. `mods/test-same-sex-proposal` (disabled) sets that up
+on a save you don't mind changing: see its `test.lua`.
 
 **What villagers call your spouse** (native port, `romance.lua`): `param_la/<language>/<gender>/chara/
 ptnrCallName_W.stb` (wife) or `_M` (husband) holds, per villager, your spouse's name and, for their
