@@ -1,7 +1,8 @@
 {
  "enabled": false,
  "name": "Tree of Tranquility heights",
- "description": "Owen and Luna back to their Tree of Tranquility proportions. Owen: his body grows (x1.114) and his head shrinks back to its ToT size (Head x0.875), so he is about 1.94 tall again, the tallest villager, with his head no larger than before. Luna: the opposite - her head was the same size but her body taller, so her body shrinks (x0.816) and her head grows back to its ToT size (Head x1.205): about 1.46 tall again, the shortest villager. Each one's three models (everyday, second outfit, wedding) are scaled by skeleton nodes, so nothing else in the game changes; works in Dolphin and the native port. The mod contains no game files: the build makes the scaled models from your copy of the game. Each villager can be turned on or off on their own in the Mods tab's Settings.",
+ "description": "Owen and Luna back to their Tree of Tranquility proportions. Owen: his body grows (x1.114) and his head shrinks back to its ToT size (Head x0.875), so he is about 1.94 tall again, the tallest villager, with his head no larger than before. Luna: the opposite - her head was the same size but her body taller, so her body shrinks (x0.816) and her head grows back to its ToT size (Head x1.205): about 1.46 tall again, the shortest villager. Each one's three models (everyday, second outfit, wedding) are scaled by skeleton nodes, so nothing else in the game changes; works in Dolphin and the native port. The mod contains no game files: the build makes the scaled models from your copy of the game. Their kisses and embraces (the wedding, the proposal, scenes with your spouse) are evened out by raising Luna or lowering Owen while they play (native port only). Each villager can be turned on or off on their own in the Mods tab's Settings.",
+ "script": "heights.lua",
  "settings": [
   {
    "id": "owen",

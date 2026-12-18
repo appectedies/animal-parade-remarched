@@ -1009,6 +1009,14 @@ motion animates the head's scale, so a `Head` factor holds in every animation; o
 parts (hair, face, the hat point) hang under it. Little-endian models can't be scaled by the port yet (no character
 uses that layout).
 
+Their kisses and embraces (`mods/tot-heights/heights.lua`, native port only): the wedding kiss
+(motion 948) and the embrace of the proposal and later scenes with your spouse (169) are made for the
+usual heights, so their faces missed yours. While one of those plays, Luna stands 0.3 higher and Owen
+0.17 lower (the script command that starts a motion, `0x8B`, says when; the offset goes into the
+actor's position each frame after the game puts it back on the ground, 0x8003EFC0, before 0x8006876C
+copies it into the actor's matrix). The close shots of those scenes hardly show the feet; an edited
+animation would be the real fix.
+
 The night glows (lamp halo, lit windows) are additive: vertex colors on a plain white texture. In an
 OBJ they appear as plain white shapes, so hide them in Blender.
 
