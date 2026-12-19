@@ -95,6 +95,15 @@
    "open": "photos"
   }
  ],
+ "mods": {
+  "stores": {
+   "gamebanana": 23966
+  },
+  "loader": "folder",
+  "starts_with": [
+   "mod.json"
+  ]
+ },
  "system": {
   "windows": {
    "version": "10"
