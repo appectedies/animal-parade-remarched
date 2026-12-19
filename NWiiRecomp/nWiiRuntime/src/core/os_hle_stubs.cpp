@@ -36,8 +36,40 @@ uint32_t g_watch_addr = []() -> uint32_t {
 
 extern CPUContext *g_ctx_ptr;
 
+static uint32_t g_watch_ring[16][5];
+static unsigned g_watch_ri = 0;
+
+void watch_dump(const char *why) {
+  if (!g_watch_ri) return;
+  std::cout << "[Watch] " << why << ": the last writes to 0x" << std::hex << g_watch_addr
+            << ", newest first (value pc lr srr0 r1):\n";
+  for (unsigned k = 0; k < 16 && k < g_watch_ri; ++k) {
+    const uint32_t *e = g_watch_ring[(g_watch_ri - 1 - k) % 16];
+    std::cout << "[Watch]   0x" << e[0] << " 0x" << e[1] << " 0x" << e[2] << " 0x" << e[3]
+              << " 0x" << e[4] << "\n";
+  }
+  std::cout << std::dec << std::flush;
+}
+
 void watch_hit(uint32_t addr, uint32_t value, int width) {
   CPUContext *c = g_ctx_ptr;
+  // NWII_WATCH_ODD=1: keep the last 16 writes (value, pc, lr, the interrupted pc, r1) quietly and
+  // print them when 0x80000004 is written, or on a jump into low
+  // memory (watch_dump, from the interpreter) - a return address slot held 0x80000004 when the game
+  // crashed
+  static const bool odd = std::getenv("NWII_WATCH_ODD") != nullptr;
+  if (odd) {
+    g_watch_ring[g_watch_ri % 16][0] = value;
+    g_watch_ring[g_watch_ri % 16][1] = c ? c->pc : 0;
+    g_watch_ring[g_watch_ri % 16][2] = c ? c->lr : 0;
+    g_watch_ring[g_watch_ri % 16][3] = c ? c->srr0 : 0;
+    g_watch_ring[g_watch_ri % 16][4] = c ? c->gpr[1] : 0;
+    ++g_watch_ri;
+    if (value != 0x80000004 || width != 32) return;
+    static int budget = 10;
+    if (budget-- > 0) watch_dump("low value written");
+    return;
+  }
   std::cout << "[Watch] write" << width << " 0x" << std::hex << addr << " = 0x"
             << value;
   if (c) {

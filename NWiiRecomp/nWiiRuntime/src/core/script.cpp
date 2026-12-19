@@ -172,7 +172,7 @@ int ReadDiscFile(lua_State *L) {
 
 // game.call(addr, r3, r4, ...) -> r3: runs one of the game's functions, from an event handler (between
 // the game's frames, where it is safe to). Up to 8 arguments; every register is put back afterwards,
-// and the call gets its own stack space below the game's.
+// and the call gets its own stack space below the game's; interrupts wait until it's done.
 int Call(lua_State *L) {
   const uint32_t addr = Addr(L, 1);
   if (!g_event_ctx || g_ctx) return luaL_error(L, "game.call works in event handlers (game.on) only");
@@ -183,19 +183,23 @@ int Call(lua_State *L) {
   const auto fpr = c.fpr;
   const auto ps1 = c.ps1;
   const auto cr = c.cr;
-  const uint32_t lr = c.lr, ctr = c.ctr, xer = c.xer, pc = c.pc, fpscr = c.fpscr;
+  const uint32_t lr = c.lr, ctr = c.ctr, xer = c.xer, pc = c.pc, fpscr = c.fpscr, msr = c.msr;
   const int n = std::min(lua_gettop(L) - 1, 8);
   for (int i = 0; i < n; ++i) c.gpr[3 + i] = (uint32_t)luaL_checkinteger(L, 2 + i);
   c.gpr[1] = (c.gpr[1] - 256) & ~15u;   // (room for the frame the callee writes its return address in)
   c.mmu.write32(c.gpr[1], gpr[1]);      // back chain
   constexpr uint32_t kBack = 0x80000004u;   // a return address no game code uses
+  // With interrupts off (MSR EE) for the call: one taken in the middle switches threads, leaving this
+  // call behind - the game later resumed the half-done function, which returned to kBack below and
+  // crashed (an engagement's spouse-names swap, as the music stream's disc reads came in)
+  c.msr &= ~0x8000u;
   c.lr = kBack;
   c.pc = addr;
   const bool ran = nwii_call_indirect(c);
   const uint32_t r3 = c.gpr[3];
   const bool returned = c.pc == kBack;
   c.gpr = gpr, c.fpr = fpr, c.ps1 = ps1, c.cr = cr;
-  c.lr = lr, c.ctr = ctr, c.xer = xer, c.pc = pc, c.fpscr = fpscr;
+  c.lr = lr, c.ctr = ctr, c.xer = xer, c.pc = pc, c.fpscr = fpscr, c.msr = msr;
   if (!ran) return luaL_error(L, "game.call: no game function starts at 0x%08x", (unsigned)addr);
   if (!returned) return luaL_error(L, "game.call: 0x%08x didn't return normally", (unsigned)addr);
   lua_pushinteger(L, r3);

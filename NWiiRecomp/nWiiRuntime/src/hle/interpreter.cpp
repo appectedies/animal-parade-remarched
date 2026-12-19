@@ -17,6 +17,7 @@
 
 namespace nwii {
 namespace runtime {
+void watch_dump(const char *why);  // (core/os_hle_stubs.cpp: NWII_WATCH_ODD)
 
 
 
@@ -741,6 +742,28 @@ void interpret_step(CPUContext& ctx) {
     }
 
     
+
+    // a jump into the low vectors (a call through a null pointer): say who made it, with the
+    // stack's return addresses, since the crash report that follows is the handler's own stack
+    if ((ctx.pc & 0x3FFFFFFF) < 0x3100) {
+        static int low_budget = 5;
+        if (low_budget > 0) {
+            low_budget--;
+            std::cout << "[Interp] LOW JUMP to 0x" << std::hex << ctx.pc << " lr=0x" << ctx.lr
+                      << " ctr=0x" << ctx.ctr << " r1=0x" << ctx.gpr[1] << " r3=0x" << ctx.gpr[3]
+                      << " r4=0x" << ctx.gpr[4] << " r12=0x" << ctx.gpr[12] << " r31=0x"
+                      << ctx.gpr[31] << "\n[Interp]   stack:";
+            uint32_t sp = ctx.gpr[1];
+            for (int f = 0; f < 16 && sp >= 0x80000000 && sp < 0x81800000; ++f) {
+                std::cout << " 0x" << ctx.mmu.read32(sp + 4);
+                uint32_t next = ctx.mmu.read32(sp);
+                if (next <= sp) break;
+                sp = next;
+            }
+            std::cout << std::dec << std::endl;
+            if (g_watch_addr) watch_dump("jump into low memory");
+        }
+    }
 
     if (try_native_helper(ctx) && in_recompiled_code(ctx.pc))
         return;
