@@ -1011,11 +1011,13 @@ uses that layout).
 
 Their kisses and embraces (`mods/tot-heights/heights.lua`, native port only): the wedding kiss
 (motion 948) and the embrace of the proposal and later scenes with your spouse (169) are made for the
-usual heights, so their faces missed yours. While one of those plays, Luna stands 0.3 higher and Owen
-0.17 lower (the script command that starts a motion, `0x8B`, says when; the offset goes into the
-actor's position each frame after the game puts it back on the ground, 0x8003EFC0, before 0x8006876C
-copies it into the actor's matrix). The close shots of those scenes hardly show the feet; an edited
-animation would be the real fix.
+usual heights, so their faces missed yours. While one of those plays, the difference (Luna 0.3, Owen
+0.17) is split between the two of you - Luna rises half of it and you go down the other half, Owen
+goes down and you rise - eased in and out over 20 frames, so neither floats or sinks much. The script
+command that starts a motion, `0x8B`, says when it begins; it ends when the actor's playing motion (16
+bits at its handle + 0x5EE) is no longer the kiss or embrace, or the map changes. The offset goes into
+the actor's position each frame after the game puts it back on the ground, 0x8003EFC0, before
+0x8006876C copies it into the actor's matrix. An edited animation would be the real fix.
 
 The night glows (lamp halo, lit windows) are additive: vertex colors on a plain white texture. In an
 OBJ they appear as plain white shapes, so hide them in Blender.

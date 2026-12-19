@@ -24,7 +24,7 @@ end
 
 -- The scene's actors: 20 slots of 20 bytes at 0x80501804 (in use: +0 set, +16 clear; +4 the
 -- actor's handle); 0x800B94F0(handle) has the villager number at +76 - looked up as the game's own
--- actor commands do (0x800CB980), and only while a scene's command runs, when the slots are sound.
+-- actor commands do (0x800CB980); once as each kiss or embrace begins.
 local SLOTS = 0x80501804
 local function handle_of(v)
   for i = 0, 19 do
@@ -36,30 +36,50 @@ local function handle_of(v)
   end
 end
 
--- position (handle + 4: x, y, z at +4) -> {offset, villager, frames left}, while a kiss or embrace
--- plays; at most 1200 frames, and never past the end of the scene's map
-local moved = {}
-local function stop(v)
-  for k, m in pairs(moved) do if m.v == v then moved[k] = nil end end
+-- position (handle + 4: x, y, z at +4) -> {offset, whose kiss it is, how far eased in (0-1), easing
+-- in (1) or out (-1), frames left, the partner's handle}: until the partner's kiss or embrace is over,
+-- at most 1200 frames, never past the end of the scene's map
+local RAMP = 20   -- frames to ease in or out
+local moved, starting = {}, {}   -- (starting: villagers whose kiss or embrace begins)
+local function ease_out(v)
+  for _, m in pairs(moved) do if m.v == v then m.dir = -1 end end
 end
+local function ease_in(h, d, v, watch)
+  local m = moved[h + 4]
+  moved[h + 4] = {d = d, v = v, w = m and m.w or 0, dir = 1, left = 1200, watch = watch}
+end
+-- the motion an actor is playing (16 bits at handle + 0x5EE: the kiss or embrace while it plays, then
+-- 0 or -1 once the actor has gone back to standing - no script command says so)
+local PLAYING = 0x5EE
+local function playing(h) return game.read16(h + PLAYING) end
 game.hook(MOTION_CMD, function(ctx)
   local a = ctx.r[6]
   local v = villager(game.s32(game.read32(a)))
   if OFFSET[v] then
-    stop(v)
+    ease_out(v)
     local m = game.s32(game.read32(a + 4))
-    if m == KISS or m == EMBRACE then
-      local h = handle_of(v)
-      if h then moved[h + 4] = {d = OFFSET[v], v = v, left = 1200} end
-    end
+    starting[v] = (m == KISS or m == EMBRACE) or nil
   end
   return nil
 end)
-game.on("map", function() moved = {} end)
+game.on("map", function() moved, starting = {}, {} end)
 game.on("tick", function()
+  -- (the actors are looked up here, on the next frame: game.call works in event handlers only)
+  for v in pairs(starting) do
+    local h, you = handle_of(v), handle_of(0)
+    if h then
+      ease_in(h, OFFSET[v] / 2, v, h)
+      if you then ease_in(you, -OFFSET[v] / 2, v, h) end
+    end
+  end
+  starting = {}
   for k, m in pairs(moved) do
     m.left = m.left - 1
-    if m.left <= 0 then moved[k] = nil end
+    if m.left <= 0 then m.dir = -1 end
+    local now = m.watch and playing(m.watch)
+    if m.dir > 0 and now ~= KISS and now ~= EMBRACE and m.w >= 1 then m.dir = -1 end
+    m.w = m.w + m.dir / RAMP
+    if m.w >= 1 then m.w = 1 elseif m.w <= 0 and m.dir < 0 then moved[k] = nil end
   end
 end)
 
@@ -69,6 +89,9 @@ local TO_MATRIX, FROM_GROUND = 0x8006876C, 0x8003F088
 assert(game.read32(FROM_GROUND - 4) == (0x48000001 | ((TO_MATRIX - (FROM_GROUND - 4)) & 0x3FFFFFC)), "not the USA disc?")
 game.hook(TO_MATRIX, function(ctx)
   local m = moved[ctx.r[3]]
-  if m then game.writef32(ctx.r[3] + 8, game.readf32(ctx.r[3] + 8) + m.d) end
+  if m then
+    local e = m.w * m.w * (3 - 2 * m.w)   -- (smoothstep: no jolt at either end)
+    game.writef32(ctx.r[3] + 8, game.readf32(ctx.r[3] + 8) + m.d * e)
+  end
   return nil
 end, {FROM_GROUND})
