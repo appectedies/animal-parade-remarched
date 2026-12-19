@@ -99,9 +99,11 @@ frame_interpolation = true
 # says moved (light on the CPU: for a Steam Deck)
 # smoothing_method = "renderer"
 # On a 120 Hz display (or 240), 120 pictures a second: the game draws three in-between pictures
-# for each of its 30 (with smoothing_method "game"). Falls back to 60 while a scene is too busy
-# for it (ticks running late, or the renderer behind) and tries again a little later.
-# false = 60 at most.
+# for each of its 30 (with smoothing_method "game"). On a display that isn't a multiple of 60 Hz
+# (144, 165, 75, 100 ...) a picture for every refresh, each drawn for the moment that refresh shows
+# it (4 or 5 in-between pictures a tick at 144 Hz). Falls back to fewer (60, or 72 at 144 Hz: every
+# other refresh) while a scene is too busy for it (ticks running late, or the renderer behind) and
+# tries again a little later. false = about 60 at most.
 # smooth_120 = false
 # Nameplates over pets move between the game's whole 640x480 pixels (they stepped 3 or more of
 # the window's pixels at a time). false = the game's own places.

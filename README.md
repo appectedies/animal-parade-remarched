@@ -86,8 +86,10 @@ in the game to keep them.
 
 ## Graphics and camera
 
-- **60 or 120 pictures a second:** the game itself runs at 30, and the port makes the pictures in
-  between. 120 needs a fast PC and a 120 Hz display; busy places drop back to 60.
+- **Smooth motion up to your display's rate:** the game itself runs at 30, and the port makes the
+  pictures in between: 60, 120 on a 120 Hz display, and on 144 or 165 Hz (or 75, 90, 100 ...) one for
+  every refresh, each drawn for the moment it's shown. The higher rates need a fast PC; busy places
+  drop back to fewer.
 - **Widescreen (16:9)**, up to 8x internal resolution, anti-aliasing, and a HUD that can be made smaller.
 - **HD texture packs** in Dolphin's format (none is included).
 - **Camera:** a free camera, a viewfinder you can hide, and photos saved as PNG files.

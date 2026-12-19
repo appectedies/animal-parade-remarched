@@ -67,7 +67,8 @@ public:
     bool smoothing_renderer = false;
     bool hitch_capture = false;  // save the last seconds' timings when a picture is held too long (core/prof.cpp)
     int hitch_ms = 60;           // ...this long, at least
-    bool smooth_120 = true;  // on a 120 Hz display, 120 pictures a second: three in-between pictures a tick (ap_gameinterp.cpp)
+    bool smooth_120 = true;  // the display's full rate: on a 120 Hz display three in-between pictures a tick, on 144 Hz one
+                             // for every refresh (false: about 60 a second; ap_gameinterp.cpp)
     bool smooth_nameplates = true;  // nameplates between the game's whole 640x480 pixels (ap_gameinterp.cpp)
     // [graphics] widescreen: the console's aspect setting says 16:9 (the game lays itself out for
     // it) and the window shows a 16:9 picture; NWII_WIDESCREEN=0/1 overrides

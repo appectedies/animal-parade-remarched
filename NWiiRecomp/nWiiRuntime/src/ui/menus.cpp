@@ -8,6 +8,7 @@
 #include "runtime/looks.h"
 #include "runtime/host.h"
 #include <SDL.h>
+#include <cmath>
 #define XXH_INLINE_ALL
 #include <xxhash.h>
 #include <glad/glad.h>
@@ -40,6 +41,7 @@ namespace fs = std::filesystem;
 
 void nwii_set_smooth_mode(int mode);  // hle/ap_gameinterp.cpp: 0 off, 1 auto, 2 always (live)
 
+int nwii_smooth_fps(int hz, bool full);  // hle/ap_gameinterp.cpp: timed smoothing's rate on this display
 namespace nwii::runtime::ui {
 
 namespace {
@@ -965,11 +967,16 @@ struct Screen {
 
     Heading("Motion");
     // what smoothing gives on this display: 60 fps, or 120 on one at 120 Hz (or 240) when the game
-    // draws the in-between pictures (hle/ap_gameinterp.cpp MaxPictures)
+    // draws the in-between pictures (hle/ap_gameinterp.cpp MaxPictures); on one that isn't a
+    // multiple of 60 Hz (144, 165 ...) the game draws a picture for each refresh, or for every
+    // other one or third (timed pictures: core/main.cpp)
     int hz = 0;
     const int per = DisplayRefreshes(window, &hz);
     const bool can120 = per >= 2 && per % 2 == 0;
-    const int top = can120 && c.smooth_120 && !c.smoothing_renderer ? 120 : 60;
+    const bool timed = !per && hz >= 61 && !std::getenv("NWII_NOTIMED");
+    const int full = timed ? nwii_smooth_fps(hz, true) : 120, least = timed ? nwii_smooth_fps(hz, false) : 60;
+    const bool choice = (can120 || (timed && full != least)) && !c.smoothing_renderer;
+    const int top = c.smoothing_renderer ? 60 : (can120 || timed) && c.smooth_120 ? full : least;
     std::string labels[3] = {"Off (30 fps, as on the Wii)",
                              "Auto (up to " + std::to_string(top) + " fps)",
                              "Always (" + std::to_string(top) + " fps)"};
@@ -984,11 +991,13 @@ struct Screen {
     {
       std::string h = "The game runs 30 times a second; smoothing draws in-between pictures to fill the display's refreshes. "
                       "Auto draws fewer while the computer can't keep up; Always keeps them.";
-      if (hz > 0 && !per)
-        h += " This display runs at " + std::to_string(hz) + " Hz, which isn't a multiple of 60, so smoothing gives 60 fps "
-             "(120 Hz or 60 Hz displays fit the game exactly).";
+      if (hz > 0 && !per && !timed)
+        h += " This display runs at " + std::to_string(hz) + " Hz, which isn't a multiple of 60, so smoothing gives 60 fps.";
+      else if (timed)
+        h += " This display runs at " + std::to_string(hz) + " Hz: each picture is drawn for the moment its refresh "
+             "shows it.";
       else if (hz > 0 && !can120)
-        h += " On a 120 Hz display it can give 120 fps.";
+        h += " On a 120 Hz or faster display it can give more.";
       Hint(h.c_str());
     }
     if (in_game) AfterRestart(c.frame_interpolation && !g_started.interp);
@@ -1002,16 +1011,23 @@ struct Screen {
     Hint("By the game: the game draws each in-between picture itself. By the renderer: the game draws once and the renderer "
          "makes the in-between picture from it - much less work for the computer's processor, for slower ones.");
     if (in_game) AfterRestart(c.smoothing_renderer != g_started.renderer_smoothing && g_started.interp);
-    if (can120) {
-      static const char *const rates[] = {"60 fps", "120 fps"};
+    if (can120 || (timed && full != least)) {
+      const std::string r0 = std::to_string(least) + " fps", r1 = std::to_string(full) + " fps";
+      const char *const rates[] = {r0.c_str(), r1.c_str()};
       int r = c.smooth_120 ? 1 : 0;
-      ImGui::BeginDisabled(!c.frame_interpolation || c.smoothing_renderer);
+      ImGui::BeginDisabled(!c.frame_interpolation || !choice);
       ImGui::SetNextItemWidth(w);
       if (ImGui::Combo("Highest frame rate", &r, rates, 2)) c.smooth_120 = r == 1, changed = true;
       ImGui::EndDisabled();
-      Hint(("This display runs at " + std::to_string(hz) + " Hz. 120 fps draws three in-between pictures for each of the "
-            "game's instead of one, about three times the processor work; Auto drops to 60 while a scene is too busy.")
-               .c_str());
+      if (can120)
+        Hint(("This display runs at " + std::to_string(hz) + " Hz. 120 fps draws three in-between pictures for each of the "
+              "game's instead of one, about three times the processor work; Auto drops to 60 while a scene is too busy.")
+                 .c_str());
+      else
+        Hint(("This display runs at " + std::to_string(hz) + " Hz. " + r1 + " draws a picture for every refresh, " +
+              std::to_string((int)std::lround(hz / 30.0 - 1)) + " or so in-between pictures for each of the game's, a lot of "
+              "processor work; " + r0 + " draws one for every few. Auto draws fewer while a scene is too busy.")
+                 .c_str());
     }
     if (changed) settings::Save();
   }

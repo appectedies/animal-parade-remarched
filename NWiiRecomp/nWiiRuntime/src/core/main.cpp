@@ -14,6 +14,7 @@
 #include "runtime/user_settings.h"
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
@@ -82,6 +83,8 @@ bool nwii_game_interp();        // hle/ap_gameinterp.cpp
 // display refreshes per game retrace while retraces are locked to the display (0: not locked)
 static std::atomic<int> g_vi_refreshes{0};
 int nwii_vi_refreshes() { return g_vi_refreshes; }
+static std::atomic<int> g_display_hz{0};  // the display's refresh rate (0: unknown)
+int nwii_display_hz() { return g_display_hz; }
 int nwii_game_pictures();       // hle/ap_gameinterp.cpp: pictures a tick (2, or 4 on a 120 Hz display)
 namespace nwii::runtime {
 extern std::atomic<bool> g_vi_host_locked;  // hle/ios.cpp
@@ -128,7 +131,7 @@ static void ViLockAfterSwap(SDL_Window *window) {
                          : std::string("on the game clock"))
                   << std::endl;
         hz = r, n = nn, ticks_acc = 0;
-        g_vi_refreshes = nn;
+        g_vi_refreshes = nn, g_display_hz = r;
         g_vi_host_locked = n > 0;
       }
     }
@@ -219,7 +222,40 @@ static void SwapPaced(SDL_Window *window) {
 static std::atomic<bool> s_present_on{false}, s_present_stop{false};
 bool nwii_present_thread_on() { return s_present_on; }
 
+// Timed pictures, on a display that isn't a multiple of 60 Hz (144, 165, 75, 90, 100 ...): the
+// game's ticks can't keep one place among its refreshes, so instead each tick's in-between pictures
+// are drawn for the refreshes that fall before the next tick, each where the motion is at that
+// refresh (hle/ap_gameinterp.cpp: 4 or 5 a tick at 144 Hz), and carry that time (CP 0xFA, kept by
+// the renderer with the picture). The timeline maps the game's ticks to the clock: tick t is shown
+// at s_tl_base + t x kTickNs. The game sets it as a run of timed ticks starts; the presenting thread
+// moves it later when a picture came too late for its refresh and slowly earlier while every
+// picture is well ahead (a picture is drawn a tick or so before it's shown). The presenting
+// thread also keeps the refreshes' times (s_vs_phase: one; s_vs_period: the period, 0 when the
+// swap doesn't wait for a refresh) for the game to draw for. NWII_NOTIMED=1: as before (60
+// pictures a second, each shown as it comes).
+constexpr double kTickNs = 2e9 * 1001 / 60000;  // a game tick: two 59.94 Hz retraces (hle/ios.cpp)
+static std::atomic<int64_t> s_tl_base{0}, s_vs_phase{0}, s_vs_period{0};
+static int64_t NowNs() {
+  return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+int64_t nwii_now_ns() { return NowNs(); }
+bool nwii_timed_display() {
+  static const bool off = std::getenv("NWII_NOTIMED") != nullptr;
+  return !off && s_present_on && g_vi_refreshes == 0 && g_display_hz >= 61;
+}
+// (game thread) the timeline and the refreshes; false: no timeline yet, or the refreshes unknown
+bool nwii_timeline(int64_t *base, int64_t *phase, int64_t *period) {
+  *base = s_tl_base, *phase = s_vs_phase, *period = s_vs_period;
+  return *base != 0 && *phase != 0 && *period > 0;
+}
+void nwii_timeline_start(int64_t base) {
+  int64_t none = 0;
+  s_tl_base.compare_exchange_strong(none, base);
+}
+double nwii_tick_ns() { return kTickNs; }
+
 static void PresentLoop(SDL_Window *window, SDL_GLContext pctx) {
+  constexpr size_t kRingKeep = 9;  // (pictures waiting at most: the renderer keeps 12, renderer_gl.cpp kDisplayRing)
   SDL_GL_MakeCurrent(window, pctx);
   SDL_GL_SetSwapInterval(1);
   extern uint64_t nwii_pictures_published();
@@ -229,25 +265,99 @@ static void PresentLoop(SDL_Window *window, SDL_GLContext pctx) {
   extern bool nwii_widescreen();
   GLuint read_fbo = 0;
   glGenFramebuffers(1, &read_fbo);
-  std::deque<uint64_t> waiting;
+  extern uint32_t nwii_picture_stamp(uint64_t);
+  struct Pic { uint64_t index; int64_t t; };  // t: its time (ticks x 1024; -1 none)
+  std::deque<Pic> waiting;
+  int64_t last_t = -1;            // (unwrapping the stamps' 31 bits)
+  int64_t swap_ns = 0, swap_avg = 0, phase = 0;  // the refreshes, from the swaps' returns
+  double late_ns = 0, min_slack = 1e18;
+  int64_t window_at = 0;
+  uint64_t n_late = 0, n_timed = 0;
+  uint64_t n_shown = 0, n_off = 0, n_repeat = 0;  // (NWII_TIMEDLOG: refreshes timed; off by over a third of one; the same picture again)
+  double off_max = 0, off_sum = 0;
+  int64_t last_shown_t = -1;
+  auto log_at = std::chrono::steady_clock::now();
+  static const bool tlog = std::getenv("NWII_TIMEDLOG") != nullptr;
   uint64_t seen = 0;
   int64_t cur = -1;
   const auto t0 = std::chrono::steady_clock::now();
   auto shown_at = t0;
   while (!s_present_stop) {
     const auto now = std::chrono::steady_clock::now();
-    for (const uint64_t pub = nwii_pictures_published(); seen < pub; ++seen) waiting.push_back(seen);
-    const int pics = nwii_game_interp() ? nwii_game_pictures() : 2;
-    while (waiting.size() > (size_t)pics + 1) waiting.pop_front();  // (a stall)
-    // each picture for the display's refreshes per retrace (due half a refresh early) - with four
-    // pictures a tick (two a retrace: hle/ap_gameinterp.cpp) half of them; with the retraces on
-    // the game clock (a display not at a multiple of 60 Hz) as each arrives
-    const int n = g_vi_refreshes;
-    const double per = n > 0 ? std::max(1.0, n * 2.0 / pics) : 0.0;
-    const double due = n > 0 ? (per - 0.5) / (60.0 * n) : 0.0;
-    if (!waiting.empty() && (cur < 0 || std::chrono::duration<double>(now - shown_at).count() >= due)) {
-      cur = (int64_t)waiting.front(), shown_at = now;
-      waiting.pop_front();
+    const int64_t now_ns = NowNs(), period = s_vs_period;
+    // the refresh this picture will be shown at (the swap returns as one passes; with swaps that
+    // don't wait, now)
+    const int64_t next_vs = period > 0 && phase ? phase + period * ((int64_t)std::floor((double)(now_ns - phase) / period + 0.5) + 1)
+                                                : now_ns;
+    for (const uint64_t pub = nwii_pictures_published(); seen < pub; ++seen) {
+      const uint32_t st = nwii_picture_stamp(seen);
+      int64_t t = -1;
+      if (st & 0x80000000u) {
+        const uint32_t v = st & 0x7FFFFFFFu;
+        t = last_t < 0 ? v : last_t + ((int32_t)((v - (uint32_t)(last_t & 0x7FFFFFFF)) << 1) >> 1);
+        last_t = t;
+        if (const int64_t base = s_tl_base; base) {
+          // its slack: how long before its refresh it came (one seen now can be shown at next_vs)
+          const double slack = base + t * kTickNs / 1024 - next_vs;
+          const double tol = 0.25 * (period > 0 ? period : 1e9 / 60), target = 3e6;
+          ++n_timed;
+          if (slack < -tol || slack > 250e6) {
+            // late (or far ahead: the game was held) - the timeline moves so this one is on time
+            s_tl_base.fetch_add((int64_t)(target - slack));
+            n_late += slack < 0, late_ns += slack < 0 ? -slack : 0;
+            min_slack = 1e18, window_at = now_ns;
+          } else {
+            min_slack = std::min(min_slack, slack);
+            if (now_ns - window_at > 1000000000) {  // each second: well ahead the whole time - a little earlier
+              if (min_slack > target + 0.5 * (period > 0 ? period : 0) && min_slack < 1e17)
+                s_tl_base.fetch_sub((int64_t)std::min(500e3, (min_slack - target) / 4));
+              min_slack = 1e18, window_at = now_ns;
+            }
+          }
+        }
+      } else {
+        s_tl_base = 0;  // (a picture with no time - a loading screen's, smoothing off: the game sets a new timeline)
+      }
+      waiting.push_back({seen, t});
+    }
+    while (waiting.size() > kRingKeep) waiting.pop_front();  // (a stall)
+    if (!waiting.empty() && waiting.front().t >= 0 && s_tl_base) {
+      // timed: the newest picture drawn for this refresh or before
+      const double tol = 0.3 * (period > 0 ? period : 0) * 1024 / kTickNs;
+      const double want = (next_vs - s_tl_base) * 1024 / kTickNs + tol;
+      size_t pick = waiting.size();
+      for (size_t i = 0; i < waiting.size() && waiting[i].t >= 0 && waiting[i].t <= want; ++i) pick = i;
+      int64_t shown_t = last_shown_t;
+      if (pick < waiting.size()) {
+        cur = (int64_t)waiting[pick].index, shown_at = now, shown_t = waiting[pick].t;
+        waiting.erase(waiting.begin(), waiting.begin() + (long)pick + 1);
+      }
+      if (tlog && period > 0 && shown_t >= 0) {  // (how far from its refresh's moment the picture shown is, in refreshes)
+        const double off = std::fabs((shown_t - (want - tol)) * kTickNs / 1024 / period);
+        ++n_shown, n_off += off > 0.34, n_repeat += shown_t == last_shown_t, off_max = std::max(off_max, off), off_sum += off;
+      }
+      last_shown_t = shown_t;
+    } else {
+      const int pics = nwii_game_interp() ? nwii_game_pictures() : 2;
+      while (waiting.size() > (size_t)pics + 1) waiting.pop_front();  // (a stall)
+      // each picture for the display's refreshes per retrace (due half a refresh early) - with four
+      // pictures a tick (two a retrace: hle/ap_gameinterp.cpp) half of them; with the retraces on
+      // the game clock (a display not at a multiple of 60 Hz) as each arrives
+      const int n = g_vi_refreshes;
+      const double per = n > 0 ? std::max(1.0, n * 2.0 / pics) : 0.0;
+      const double due = n > 0 ? (per - 0.5) / (60.0 * n) : 0.0;
+      if (!waiting.empty() && (cur < 0 || std::chrono::duration<double>(now - shown_at).count() >= due)) {
+        cur = (int64_t)waiting.front().index, shown_at = now;
+        waiting.pop_front();
+      }
+    }
+    if (tlog && now - log_at >= std::chrono::seconds(5) && (n_timed || n_shown)) {
+      std::printf("[TIMED] %llu timed pictures, %llu late (%.1f ms on average); refresh %.3f ms, swaps %.3f ms apart; "
+                  "%llu refreshes: %llu the same picture again, %llu off by over a third of a refresh (on average %.3f, at most %.2f)\n",
+                  (unsigned long long)n_timed, (unsigned long long)n_late, n_late ? late_ns / n_late / 1e6 : 0.0,
+                  period / 1e6, swap_avg / 1e6, (unsigned long long)n_shown, (unsigned long long)n_repeat, (unsigned long long)n_off,
+                  n_shown ? off_sum / n_shown : 0.0, off_max);
+      n_timed = n_late = n_shown = n_off = n_repeat = 0, late_ns = off_max = off_sum = 0, log_at = now;
     }
     int dw = 0, dh = 0;
     SDL_GL_GetDrawableSize(window, &dw, &dh);
@@ -277,6 +387,23 @@ static void PresentLoop(SDL_Window *window, SDL_GLContext pctx) {
     SwapPaced(window);
     FakeVsync();
     ViLockAfterSwap(window);
+    {
+      // the refreshes: the swap returns as one passes (when it waits for them: swaps at least
+      // 0.6 refreshes apart on average); the phase follows the returns slowly, through their jitter
+      const int64_t t = NowNs(), hz = g_display_hz, r = hz > 0 ? (int64_t)(1e9 / hz) : 0;
+      if (swap_ns) swap_avg = swap_avg ? swap_avg + (std::min<int64_t>(t - swap_ns, 100000000) - swap_avg) / 16 : t - swap_ns;
+      swap_ns = t;
+      const bool waits = r > 0 && swap_avg > r * 6 / 10;
+      if (!waits) {
+        phase = 0;
+      } else if (!phase) {
+        phase = t;
+      } else {
+        const int64_t pred = phase + r * (int64_t)std::llround((double)(t - phase) / r), e = t - pred;
+        phase = std::abs(e) > r / 4 ? t : pred + e / 8;
+      }
+      s_vs_phase = phase, s_vs_period = waits ? r : 0;
+    }
     if (std::chrono::steady_clock::now() - now < std::chrono::milliseconds(1))
       std::this_thread::sleep_for(std::chrono::milliseconds(1));  // (a swap that does not wait)
   }

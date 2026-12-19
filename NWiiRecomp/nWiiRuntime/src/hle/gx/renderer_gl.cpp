@@ -191,6 +191,12 @@ uint32_t s_wide_tag = 0;
 // one point behind the camera: nothing drawn.
 constexpr uint8_t kLayerOnlyReg = 0xF9;
 static int s_layer_only = 0;
+// A picture's time (CP 0xFA, hle/ap_gameinterp.cpp, on a display that isn't a multiple of 60 Hz):
+// written just before the copy that finishes it, kept with the picture for the presenting thread
+// (core/main.cpp), which shows each at the refresh it was drawn for. Bit 31 set; below, the game
+// tick it belongs to x 1024 (an in-between picture: the last tick plus how far it lies to this one).
+constexpr uint8_t kStampReg = 0xFA;
+static uint32_t s_stamp_next = 0;  // (for the next copy; 0: none)
 constexpr uint8_t kSelectReg = 0xF7;  // (0xF8: the game-side in-between draw, used by the parser alone: fifo_parser.cpp TexSlide)
 int s_sel_on = 0;               // the kind being drawn (1, 2; 3 the pop-ups' window; 4 a list's scroll arrow; 5 a number
                                 // selector, updown_w), 0 none
@@ -1558,9 +1564,9 @@ static GLuint Layer1Fbo() {  // reads layer 1 of the EFB colour
 }
 
 // Finished frames are kept in a ring (the one on screen, those waiting, the one being drawn): the
-// window shows them on a schedule (core/main.cpp), not as soon as each is copied out. Six: with
-// the game's own in-between frames they finish in pairs and up to three wait.
-constexpr unsigned kDisplayRing = 6;
+// window shows them on a schedule (core/main.cpp), not as soon as each is copied out. Twelve: on a
+// 144 or 165 Hz display a tick has up to seven pictures, drawn ahead of the refreshes they're for.
+constexpr unsigned kDisplayRing = 12;
 static GLuint s_ring_real[kDisplayRing], s_ring_mid[kDisplayRing];
 static unsigned s_ring_w[kDisplayRing], s_ring_h[kDisplayRing];
 static bool s_ring_mid_ok[kDisplayRing];
@@ -1570,6 +1576,7 @@ static bool s_ring_mid_ok[kDisplayRing];
 // (not the framebuffers) and waits on the fence before showing one.
 static GLuint s_ring_tex[kDisplayRing];
 static GLsync s_ring_fence[kDisplayRing];
+static uint32_t s_ring_stamp[kDisplayRing];  // (kStampReg: 0 none)
 static std::mutex s_ring_mtx;
 static uint64_t s_ring_published = 0;  // pictures published (s_ring_mtx)
 
@@ -1723,6 +1730,7 @@ static void CaptureXfbCopy() {
       std::lock_guard<std::mutex> lk(s_ring_mtx);
       if (s_ring_fence[mslot]) glDeleteSync(s_ring_fence[mslot]);
       s_ring_fence[mslot] = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+      s_ring_stamp[mslot] = 0;
       s_ring_published = g_xfb_copies;
     }
   }
@@ -1822,8 +1830,10 @@ static void CaptureXfbCopy() {
     if (s_ring_fence[slot]) glDeleteSync(s_ring_fence[slot]);
     s_ring_fence[slot] = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
     glFlush();  // (so the fence reaches the GPU for the other context to wait on)
+    s_ring_stamp[slot] = s_stamp_next;
     s_ring_published = g_xfb_copies;
   }
+  s_stamp_next = 0;
   UpdateCameraBoost();
   ShaderWarmStep();
   {
@@ -4321,6 +4331,8 @@ public:
         s_layer_only = cmd.val <= 2 ? (int)cmd.val : 0;
       } else if (cmd.type == GXCommandType::CPRegister && cmd.reg == kWideTagReg) {
         s_wide_tag = cmd.val;
+      } else if (cmd.type == GXCommandType::CPRegister && cmd.reg == kStampReg) {
+        s_stamp_next = cmd.val;
       } else if (cmd.type == GXCommandType::CPRegister && cmd.reg == kCamCorrReg) {
         s_cam_corr_on = false, s_cam_corr_n = cmd.val ? 0 : -1, s_cam_corr_mid = cmd.val == 2;
       } else if (cmd.type == GXCommandType::CPRegister && cmd.reg == kCamCorrDataReg) {
@@ -4779,6 +4791,13 @@ bool nwii_picture(uint64_t index, GLuint *tex, GLsync *fence, unsigned *w, unsig
   const unsigned slot = index % gx::kDisplayRing;
   *tex = gx::s_ring_tex[slot], *fence = gx::s_ring_fence[slot], *w = gx::s_ring_w[slot], *h = gx::s_ring_h[slot];
   return *tex != 0;
+}
+// ...and its time (kStampReg; 0: none, or gone)
+uint32_t nwii_picture_stamp(uint64_t index) {
+  namespace gx = nwii::runtime::gx;
+  std::lock_guard<std::mutex> lk(gx::s_ring_mtx);
+  if (index >= gx::s_ring_published || index + gx::kDisplayRing <= gx::s_ring_published) return 0;
+  return gx::s_ring_stamp[index % gx::kDisplayRing];
 }
 
 GLuint nwii_display_frame(uint64_t index, bool mid, unsigned *w, unsigned *h) {
