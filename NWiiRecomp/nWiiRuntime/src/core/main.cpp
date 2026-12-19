@@ -255,7 +255,7 @@ void nwii_timeline_start(int64_t base) {
 double nwii_tick_ns() { return kTickNs; }
 
 static void PresentLoop(SDL_Window *window, SDL_GLContext pctx) {
-  constexpr size_t kRingKeep = 9;  // (pictures waiting at most: the renderer keeps 12, renderer_gl.cpp kDisplayRing)
+  constexpr size_t kRingKeep = 13;  // (pictures waiting at most: the renderer keeps 16, renderer_gl.cpp kDisplayRing)
   SDL_GL_MakeCurrent(window, pctx);
   SDL_GL_SetSwapInterval(1);
   extern uint64_t nwii_pictures_published();
@@ -304,13 +304,16 @@ static void PresentLoop(SDL_Window *window, SDL_GLContext pctx) {
           if (slack < -tol || slack > 250e6) {
             // late (or far ahead: the game was held) - the timeline moves so this one is on time
             s_tl_base.fetch_add((int64_t)(target - slack));
+            if (tlog && std::fabs(slack) > 50e6)
+              std::printf("[TIMED] timeline moved %.1f ms (picture %llu, tick %.3f, %zu waiting)\n", (target - slack) / 1e6,
+                          (unsigned long long)seen, t / 1024.0, waiting.size());
             n_late += slack < 0, late_ns += slack < 0 ? -slack : 0;
             min_slack = 1e18, window_at = now_ns;
           } else {
             min_slack = std::min(min_slack, slack);
-            if (now_ns - window_at > 1000000000) {  // each second: well ahead the whole time - a little earlier
+            if (now_ns - window_at > 500000000) {  // each half second: well ahead the whole time - earlier
               if (min_slack > target + 0.5 * (period > 0 ? period : 0) && min_slack < 1e17)
-                s_tl_base.fetch_sub((int64_t)std::min(500e3, (min_slack - target) / 4));
+                s_tl_base.fetch_sub((int64_t)((min_slack - target) / 2));
               min_slack = 1e18, window_at = now_ns;
             }
           }
@@ -319,6 +322,12 @@ static void PresentLoop(SDL_Window *window, SDL_GLContext pctx) {
         s_tl_base = 0;  // (a picture with no time - a loading screen's, smoothing off: the game sets a new timeline)
       }
       waiting.push_back({seen, t});
+    }
+    if (waiting.size() > kRingKeep && waiting.front().t >= 0 && s_tl_base) {
+      // more waiting than the renderer keeps: the timeline is behind - the oldest is due now
+      const double ahead = s_tl_base + waiting.front().t * kTickNs / 1024 - next_vs;
+      if (ahead > 0) s_tl_base.fetch_sub((int64_t)ahead);
+      if (tlog) std::printf("[TIMED] %zu pictures waiting: timeline moved %.1f ms earlier\n", waiting.size(), ahead / 1e6);
     }
     while (waiting.size() > kRingKeep) waiting.pop_front();  // (a stall)
     if (!waiting.empty() && waiting.front().t >= 0 && s_tl_base) {

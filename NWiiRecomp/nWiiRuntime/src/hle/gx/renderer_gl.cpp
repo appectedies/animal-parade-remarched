@@ -1564,9 +1564,9 @@ static GLuint Layer1Fbo() {  // reads layer 1 of the EFB colour
 }
 
 // Finished frames are kept in a ring (the one on screen, those waiting, the one being drawn): the
-// window shows them on a schedule (core/main.cpp), not as soon as each is copied out. Twelve: on a
-// 144 or 165 Hz display a tick has up to seven pictures, drawn ahead of the refreshes they're for.
-constexpr unsigned kDisplayRing = 12;
+// window shows them on a schedule (core/main.cpp), not as soon as each is copied out. Sixteen: on a
+// 144 or 165 Hz display a tick has up to seven pictures, drawn at once, ahead of the refreshes they're for.
+constexpr unsigned kDisplayRing = 16;
 static GLuint s_ring_real[kDisplayRing], s_ring_mid[kDisplayRing];
 static unsigned s_ring_w[kDisplayRing], s_ring_h[kDisplayRing];
 static bool s_ring_mid_ok[kDisplayRing];

@@ -59,6 +59,7 @@
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
+#include <functional>
 #include <tuple>
 #include "runtime/config.h"
 #include "runtime/host.h"
@@ -1172,41 +1173,64 @@ void SendStamp(CPUContext &ctx, double ticks) {
   ctx.mmu.write8(0xCC008000, 0x08), ctx.mmu.write8(0xCC008000, 0xFA), ctx.mmu.write32(0xCC008000, v);
 }
 
-// Timed pictures' rates, the most first: a picture for every d-th refresh, from the display's own
-// rate (at most seven in-between pictures a tick: d = 1 up to 210 Hz) down to 45 a second (144 Hz:
-// 144, 72, 48; 165 Hz: 165, 82, 55; 90 Hz: 90, 45). Not full ([graphics] smooth_120 = false): 90 at
-// most (144 Hz: 72, 48). Returns how many (dv: the d's, at most 8).
-int TimedRates(int hz, bool full, int *dv) {
-  int n = 0, all[8], na = 0;
-  for (int d = 1; na < 8 && (na == 0 || hz / (double)d >= 45); ++d)
-    if (hz / (30.0 * d) <= 7.0) all[na++] = d;
-  for (int i = 0; i < na; ++i)
-    if (full || hz / (double)all[i] <= 90.5 || (i == na - 1 && n == 0)) dv[n++] = all[i];
+// Timed pictures' rates, the most first (pictures a second): the display's own rate (at most seven
+// in-between pictures a tick: up to 210 Hz), its halves and thirds, and 120, 90 and 60 between them,
+// down to 45 (165 Hz: 165, 120, 90, 83, 60, 55; 144 Hz: 144, 120, 90, 72, 60, 48). A rate that isn't
+// the display's divided evenly shows some pictures for one refresh and some for two, each still drawn
+// for the moment it's shown. Not full ([graphics] smooth_120 = false): 90 at most. Last, always,
+// rate 0: one in-between picture a tick (at the refresh nearest halfway), as the 60 a second of a
+// 60 or 120 Hz display costs - the others cost rate / 30 a tick (the real pictures mostly fall between
+// refreshes), so 60 there is twice that. Returns how many (at most 8).
+int TimedRates(int hz, bool full, double *rate) {
+  std::vector<double> c;
+  for (int d = 1; hz / (double)d >= 45; ++d) c.push_back(hz / (double)d);
+  for (double f : {120.0, 90.0, 60.0})
+    if (f < hz) c.push_back(f);
+  std::sort(c.begin(), c.end(), std::greater<double>());
+  int n = 0;
+  for (double f : c) {
+    if (f / 30 > 7.0 || (!full && f > 90.5) || n == 7 || f < 60) continue;
+    if (n && rate[n - 1] - f < 0.05 * f) {  // (close together: the even one)
+      if (std::fmod(hz, f) < 0.01) rate[n - 1] = f;
+      continue;
+    }
+    rate[n++] = f;
+  }
+  rate[n++] = 0;
   return n;
 }
 }  // namespace
 int nwii_smooth_fps(int hz, bool full) {  // (the menu: the most pictures a second timed smoothing gives)
   if (hz <= 0) return 60;
-  int dv[8];
-  TimedRates(hz, full, dv);
-  return (int)std::lround(hz / (double)dv[0]);
+  double r[8];
+  TimedRates(hz, full, r);
+  return r[0] > 0 ? (int)std::lround(r[0]) : 60;
 }
 namespace {
 
-// This tick's in-between pictures: one for each d-th refresh between last tick's time and this
-// one's (on the timeline), well clear of both (there the real pictures are shown). False: none
-// (no timeline or refreshes yet)
-bool TimedAlphas(int d) {
+// This tick's in-between pictures: one for each refresh between last tick's time and this one's (on
+// the timeline), well clear of both (there the real pictures are shown) - at a rate below the
+// display's, the refreshes evenly spread among all of them that it takes. False: none (no timeline
+// or refreshes yet)
+bool TimedAlphas(double rate) {
   s_tl_alphas.clear();
   int64_t base, phase, period;
   if (!nwii_timeline(&base, &phase, &period)) return false;
   const double T = nwii_tick_ns(), from = base + (double)(s_tl_tick - 1) * T, to = from + T, eps = 0.1 * period;
+  const double r = rate <= 0 ? 1.0 : std::min(1.0, rate * period / 1e9);  // (the share of refreshes that get a picture)
   for (int64_t k = (int64_t)std::ceil((from + eps - phase) / period); phase + k * (double)period < to - eps && s_tl_alphas.size() < 7; ++k)
-    if (k % d == 0) s_tl_alphas.push_back((float)((phase + k * (double)period - from) / T));
+    if (r >= 0.999 || std::floor((k + 1) * r + 1e-6) > std::floor(k * r + 1e-6)) s_tl_alphas.push_back((float)((phase + k * (double)period - from) / T));
   if (s_tl_alphas.empty()) return false;
-  s_tl_wait = 1;
-  for (size_t i = 0; i < s_tl_alphas.size(); ++i)
-    if (std::fabs(s_tl_alphas[i] - 0.5f) < std::fabs(s_tl_alphas[s_tl_wait - 1] - 0.5f)) s_tl_wait = (int)i + 1;
+  if (rate <= 0) {  // (one a tick: the one nearest halfway)
+    float best = s_tl_alphas[0];
+    for (float a : s_tl_alphas)
+      if (std::fabs(a - 0.5f) < std::fabs(best - 0.5f)) best = a;
+    s_tl_alphas.assign(1, best);
+  }
+  // the last one's show waits for the retrace (as with one in-between picture a tick): the others are
+  // drawn and shown at once after the real one, so the in-between time Auto measures is all drawing
+  // (with the wait among them it counted ~16 ms of waiting, and Auto kept stepping down for no reason)
+  s_tl_wait = (int)s_tl_alphas.size();
   return true;
 }
 
@@ -1228,13 +1252,14 @@ struct AutoSmooth {
   bool on = true;
   int pictures = 2;                         // this tick's (MaxPictures, or 2 while 4 ran late)
   // the picture rates to choose from (level 0 the most): with retraces locked to the display, four
-  // pictures a tick or two; timed, every d-th refresh (level_div) - level_in: in-between pictures a tick
-  int levels = 1, level = 0, level_div[8] = {1}, kind = 0;
-  double level_in[8] = {1};
-  int div = 1;                              // (timed) this tick's d
+  // pictures a tick or two; timed, pictures a second (level_rate) - level_in: in-between pictures a tick
+  int levels = 1, level = 0, kind = 0;
+  double level_rate[8] = {60}, level_in[8] = {1};
+  double rate = 60;                         // (timed) this tick's pictures a second
   uint64_t win_shows = 0, win_pub = 0;      // at the start of the renderer check's window
   int win_ticks = 0, behind = 0;            // ticks in it; windows in a row the renderer fell behind in
   double pics_changed = 0, pics_hold = 10000;  // when 4 last stopped/started; how long to stay at 2
+  double up_wait = 10000;                   // before the next step up (3 s after a step up that held)
   double last_wall = -1, last_idle = 0;  // at the last tick: time, idle ms so far
   double last_cpu = 0;                   // ...the game thread's CPU time so far
   double between_start = 0, between = 0;  // this tick's in-between draw (wall ms)
@@ -1289,27 +1314,26 @@ struct AutoSmooth {
       static const int env = std::getenv("NWII_SMOOTHPICS") ? std::atoi(std::getenv("NWII_SMOOTHPICS")) : 0;
       const bool timed = nwii_timed_display();
       const int hz = nwii_display_hz();
-      int L = 0, dv[8];
-      double in[8];
+      int L = 0;
+      double in[8], rt[8];
       if (timed) {
         const bool full = !(GuideCheck() || env == 2 || (!env && !nwii::runtime::Config::get().smooth_120));
-        L = TimedRates(hz, full, dv);
-        for (int l = 0; l < L; ++l) in[l] = hz / (30.0 * dv[l]);
+        L = TimedRates(hz, full, rt);
+        if (env == 1) rt[0] = 0, L = 1;  // (NWII_SMOOTHPICS=1: one in-between picture a tick only)
+        for (int l = 0; l < L; ++l) in[l] = rt[l] > 0 ? rt[l] / 30.0 : 1.0;
       } else if (MaxPictures() == 4) {
-        L = 2, dv[0] = dv[1] = 1, in[0] = 3, in[1] = 1;
+        L = 2, rt[0] = 120, rt[1] = 60, in[0] = 3, in[1] = 1;
       } else {
-        L = 1, dv[0] = 1, in[0] = 1;
+        L = 1, rt[0] = 60, in[0] = 1;
       }
       const int k = timed ? hz * 16 + L : L;
       if (k != kind) {  // (another display, or the menu's choice: start from the least)
         kind = k, levels = L, level = L - 1;
-        std::copy(dv, dv + L, level_div), std::copy(in, in + L, level_in);
+        std::copy(rt, rt + L, level_rate), std::copy(in, in + L, level_in);
         win_ticks = behind = 0;
       }
     }
-    auto rate = [&](int l) {
-      return nwii_timed_display() ? (int)std::lround(nwii_display_hz() / (double)level_div[l]) : (levels == 2 && l == 0 ? 120 : 60);
-    };
+    auto rate_of = [&](int l) { return level_rate[l] > 0 ? (int)std::lround(level_rate[l]) : 60; };
     static const bool forced4 = std::getenv("NWII_SMOOTHPICS") && std::atoi(std::getenv("NWII_SMOOTHPICS")) == 4;
     // the renderer keeping up: over each 30 ticks above the least, the pictures it finished
     // against the game's shows (a farm view costs it ~10 ms a picture: some 85 of the 120 a
@@ -1328,26 +1352,26 @@ struct AutoSmooth {
     } else if (level < levels - 1 && !forced4 &&
                (late15 >= 3 || renderer_behind || (was_on && work_avg >= 0 && cpu_avg >= 0 && work_avg + cpu_avg > 31.5))) {  // (by late ticks: the in-between time
                                                               // now includes a show's retrace wait)
-      ++level;
+      level = late15 >= 8 ? levels - 1 : level + 1;  // (far behind: straight to the least)
       pics_hold = wall - pics_changed < 15000 ? std::min(pics_hold * 2, 120000.0) : 10000;
-      pics_changed = wall;
+      pics_changed = wall, up_wait = pics_hold;
       if (log) std::printf("[SMOOTH] %d pictures a second: %d late ticks in 15%s, work %.1f + in-between %.1f ms; more again in %.0f s\n",
-                           rate(level), late15, renderer_behind ? ", the renderer behind" : "", work_avg, between_avg, pics_hold / 1000);
+                           rate_of(level), late15, renderer_behind ? ", the renderer behind" : "", work_avg, between_avg, pics_hold / 1000);
       behind = win_ticks = 0;
       work_avg = between_avg = cpu_avg = -1, late = 0;
-      pictures = levels == 2 && level == 0 && !nwii_timed_display() ? 4 : 2, div = level_div[level];
+      pictures = levels == 2 && level == 0 && !nwii_timed_display() ? 4 : 2, rate = level_rate[level];
       g_pictures = pictures;
       return on;
-    } else if (level > 0 && (forced4 || (wall - pics_changed >= pics_hold && late30 <= 1 && work_avg >= 0 && cpu_avg >= 0 &&
+    } else if (level > 0 && (forced4 || (wall - pics_changed >= up_wait && late30 <= 1 && work_avg >= 0 && cpu_avg >= 0 &&
                                          work_avg + cpu_avg / level_in[level] * level_in[level - 1] < 30.0))) {  // (a late tick slows the game: try only
                                                                                                                 // when the in-between draws should fit)
       level = forced4 ? 0 : level - 1;
       win_ticks = 0, win_shows = s_shows, win_pub = nwii_pictures_published(), behind = 0;
-      pics_changed = wall;
+      pics_changed = wall, up_wait = 3000;
       work_avg = between_avg = cpu_avg = -1;
-      if (log) std::printf("[SMOOTH] %d pictures a second (trying)\n", rate(level));
+      if (log) std::printf("[SMOOTH] %d pictures a second (trying)\n", rate_of(level));
     }
-    pictures = levels == 2 && level == 0 && !nwii_timed_display() ? 4 : 2, div = level_div[level];
+    pictures = levels == 2 && level == 0 && !nwii_timed_display() ? 4 : 2, rate = level_rate[level];
     g_pictures = pictures;
     if (always) {
       on = true;
@@ -1514,7 +1538,7 @@ extern "C" void AP_FrameShow(CPUContext &ctx) {
       return;
     }
     s_active = s_auto.Decide();
-    if (s_active && s_timed && !GuideCheck()) s_active = s_tl_pics = TimedAlphas(s_auto.div);  // (no refresh to draw for: a plain tick)
+    if (s_active && s_timed && !GuideCheck()) s_active = s_tl_pics = TimedAlphas(s_auto.rate);  // (no refresh to draw for: a plain tick)
     if (!s_active) {
       ++s_tick;  // (so the next in-between draw doesn't blend with a tick long gone)
       MarkDraw(ctx, 3);
