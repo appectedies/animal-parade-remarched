@@ -8,6 +8,7 @@ import zipfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from apmod import gamefiles   # noqa: E402
 from apmod_gui import dolphin, modfile   # noqa: E402
 
 
@@ -63,6 +64,16 @@ class Zips(unittest.TestCase):
         with self.assertRaises(ValueError):
             modfile.install_zip(make_zip(self.dir / "2.zip", {"pie/mod.json": "{oops"}), self.mods)
         self.assertEqual(modfile.Mod(self.mods / "pie").name, "one")
+
+
+class GameFiles(unittest.TestCase):
+    def test_named(self):
+        with tempfile.TemporaryDirectory() as t:
+            for rel in ("b/X.cmp", "a/X.cmp", "a/Y.cmp"):
+                (Path(t) / rel).parent.mkdir(exist_ok=True)
+                (Path(t) / rel).touch()
+            self.assertEqual([p.relative_to(t).as_posix() for p in gamefiles.named(t, "X.cmp")], ["a/X.cmp", "b/X.cmp"])
+            self.assertEqual(gamefiles.named(t, "Z.cmp"), [])
 
 
 class Dolphin(unittest.TestCase):

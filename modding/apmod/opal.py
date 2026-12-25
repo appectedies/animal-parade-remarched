@@ -16,6 +16,8 @@ its own argument words; a float argument is written as 0x02000000 followed by th
 import re
 import struct
 
+from apmod import gamefiles
+
 # Command names. "?" marks names inferred from use but not yet confirmed in-game; the rest are
 # confirmed by the scripts they appear in (see README). Actors are character ids (0 = player,
 # 17 = Hamilton, 58 = Finn, ...: the talk-file numbers). Floats may be plain or tagged (0x02000000 +
@@ -166,7 +168,7 @@ def expand(text, script_root):
         a = re.fullmatch(r"\s*(\w+)\s*,\s*(\d+)\s*,\s*(\d+)\s*(?:,\s*([A-Za-z_]\w*)\s*,\s*([A-Za-z_]\w*)\s*)?", m[1])
         if not a:
             raise ValueError(f"can't read {line.strip()!r}: game_script(NAME, from, to) or (NAME, from, to, prefix, end)")
-        found = sorted(Path(script_root).glob(f"**/{a[1]}.opb"))
+        found = gamefiles.named(script_root, f"{a[1]}.opb")
         if not found:
             raise ValueError(f"{line.strip()}: the game has no event script {a[1]}")
         st = parse(found[0].read_bytes())["statements"]

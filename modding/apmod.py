@@ -30,7 +30,7 @@ import struct
 import sys
 from pathlib import Path
 
-from apmod import mod_settings
+from apmod import gamefiles, mod_settings
 from apmod import item_dat, shop_dat, cook_dat, book_dat, ecp_dat, crp_dat, forage_dat, mine_dat, judge_dat, emt_dat, fishing_dat, prp_dat, model, patch
 from apmod import house_themes, costume_dat
 
@@ -523,7 +523,7 @@ def cmd_pack_wrap(args):
             if p.endswith(".brlyt"):
                 for img, st in brlyt.wraps(buf[o:o + s]).items():
                     used.setdefault(img, set()).update(st)
-        base = str(arc.relative_to(files).with_suffix(""))
+        base = arc.relative_to(files).with_suffix("").as_posix()
         for p, o, s in members:
             if p.endswith(".tpl") and p.rsplit("/", 1)[-1] in used:
                 for st in used[p.rsplit("/", 1)[-1]]:
@@ -536,7 +536,7 @@ def cmd_pack_wrap(args):
             found = breff.wraps(eff.read_bytes(), set(_raw_breft_names(bank.read_bytes())))
         except (ValueError, struct.error, IndexError):
             continue
-        base = str(eff.relative_to(files).with_suffix(""))
+        base = eff.relative_to(files).with_suffix("").as_posix()
         for tex, sts in found.items():
             for st in sts:
                 note(f"{base}/{texnames._safe(tex)}", "effect", st)
@@ -772,7 +772,7 @@ def cmd_build(args):
                 emit(rel, opal.from_text(text, f"E{no:06d}"))
             for m in mods:
                 for name, src in m.get("scripts", {}).items():
-                    found = sorted(files.glob(f"script/**/{name}.opb"))
+                    found = gamefiles.named(files / "script", f"{name}.opb")
                     if not found:
                         raise ValueError(f"{m['name']}: no event script {name} (scriptViewer.db lists them)")
                     rel_root = found[0].relative_to(files)
@@ -1199,13 +1199,13 @@ def model_scale_paths(files, mods):
     out = {}
     for m in mods:
         for name, spec in m.get("model_scale", {}).items():
-            found = sorted(files.glob(f"cg/3d/**/{name.upper()}.cmp"))
+            found = gamefiles.named(files / "cg/3d", f"{name.upper()}.cmp")
             if not found:
                 raise ValueError(f"{m['name']}: model_scale: no model {name} under cg/3d")
             scales = {"Bone_Root": spec} if isinstance(spec, (int, float)) else spec
             if not all(isinstance(v, (int, float)) and 0 < v < 10 for v in scales.values()):
                 raise ValueError(f"{m['name']}: model_scale {name}: factors are numbers above 0, like 1.066")
-            out.setdefault(str(found[0].relative_to(files)), []).append((m, scales))
+            out.setdefault(found[0].relative_to(files).as_posix(), []).append((m, scales))
     return out
 
 
