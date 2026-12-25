@@ -74,7 +74,12 @@ check_one() {
     (( v > limit )) && bad+=("read $r differs by $v (limit $limit)")
   done
   # route-specific checks
-  [[ $name == photo ]] && { ls $d/photos/*.png >/dev/null 2>&1 || bad+=("no photo PNG written") }
+  if [[ $name == photo ]]; then   # one press: one photo, not a black one; the camera's resolution switched on and off once or twice
+    local pics=($d/photos/*.png(N)) sw=$(grep -a -c '\[CAMERA\] drawing at' $d/log.txt)
+    (( $#pics == 1 )) || bad+=("$#pics photos written, not 1")
+    for v in $pics; do (( $(magick $v -resize 64x -format '%[fx:mean.r]' info:) > 0.1 )) || bad+=("a black photo") ; done
+    (( sw <= 5 )) || bad+=("the camera's resolution switched $sw times")
+  fi
   [[ $name == save ]] && { ls $d/nand/save-backups/*.sv.* >/dev/null 2>&1 || bad+=("no save backup made") }
   if (( $#bad )); then printf "FAIL %-8s %s\n" $name "${(j:; :)bad}"; return 1; fi
   (( update )) && printf "kept %-8s\n" $name || printf "PASS %-8s worst difference %.3f\n" $name $worst

@@ -288,12 +288,16 @@ void SavePhotoPng(std::vector<uint8_t> px, GLsizei dw, GLsizei dh, GLsizei out_w
     const std::time_t t = std::time(nullptr);
     char name[64];
     std::strftime(name, sizeof name, "/photo_%Y-%m-%d_%H-%M-%S", std::localtime(&t));
+    // (a name of its own: two saved at once both found the same one free, and one wrote over the other)
+    static std::mutex naming;
+    std::unique_lock<std::mutex> own(naming);
     std::string path = dir + name;
     for (int n = 2; std::filesystem::exists(path + ".png"); ++n) path = dir + name + "_" + std::to_string(n);
     path += ".png";
+    FILE *f = std::fopen(path.c_str(), "wb");
+    own.unlock();
     for (size_t i = 3; i < px.size(); i += 4) px[i] = 255;
     spng_ctx *ctx = spng_ctx_new(SPNG_CTX_ENCODER);
-    FILE *f = std::fopen(path.c_str(), "wb");
     bool ok = false;
     if (ctx && f) {
       spng_set_png_file(ctx, f);
@@ -323,7 +327,9 @@ std::atomic<bool> g_viewfinder_hidden{std::getenv("NWII_VIEWFINDER") && !std::st
 GLuint s_view_tex = 0, s_view_fbo = 0;
 GLsizei s_view_w = 0, s_view_h = 0;
 bool s_view_ok = false;
-bool CameraOut() { const uint32_t t = g_camera_out.load(); return t && SDL_GetTicks() - t < 500; }
+// (signed: the time kept is made odd, so it can be a millisecond ahead - unsigned, that read as long
+// ago, and the camera's resolution was switched back and forth, the picture cleared each time)
+bool CameraOut() { const uint32_t t = g_camera_out.load(); return t && (int32_t)(SDL_GetTicks() - t) < 500; }
 static GLuint EfbRead(GLint efb);  // (below: the anti-aliased EFB's resolved framebuffer)
 void PhotoKeepView() {
   const GLint S = nwii_efb_scale();

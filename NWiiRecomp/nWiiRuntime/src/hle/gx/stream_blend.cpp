@@ -325,9 +325,18 @@ bool StreamBlend::Prepare(const StreamTap& a, const StreamTap& r) {
     if (only_a + only_r > 2000 + commands / 10) return why = "too different", false;
     // the draw-done and token commands are the first picture's alone: the game waits for each once
     {
+        uint32_t size = 0;
         Cursor c{a.bytes.data(), a.bytes.size()};
         for (; c.Look(); c.Next()) {
             const uint8_t* p = c.p + c.at;
+            // The camera's shot is copied out in this picture (renderer_gl.cpp PhotoCopy: 320 x 224,
+            // RGBA8, not halved, not to the screen): each picture made from it would take the photo
+            // again (five files, all but one black, and a pause for each), so none are
+            if (p[0] == 0x61 && p[1] == 0x4A) size = Rd32(p + 1) & 0xFFFFF;
+            else if (p[0] == 0x61 && p[1] == 0x52 && size == (223u << 10 | 319u)) {
+                const uint32_t v = Rd32(p + 1), f = (v >> 3) & 15;
+                if (!(v & 0x4200) && (f >> 1 | (f & 1) << 3) == 6) return why = "the camera's photo", false;
+            }
             if (p[0] == 0x61 && (p[1] == 0x45 || p[1] == 0x47 || p[1] == 0x48)) list_.push_back({(uint32_t)c.at, 0, 5, Drop});
         }
     }

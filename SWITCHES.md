@@ -30,7 +30,7 @@ one feature off to find a fault. Those marked **(README)** are described for pla
 - `NWII_HOOKLOG` - 1: how often each hooked function ran and how often a hook took it over (every 10 s) _(script.cpp:529)_
 - `NWII_HOSTVBLANK` - 1 restores that. _(main.cpp:1494)_
 - `NWII_INPUT_REPLAY` - <file> plays such a file back in place of the live controllers, for repeating a route someone played by hand (e.g. _(mods.cpp:52, ap_kpad.cpp:152, ap_menumouse.cpp:1455)_
-- `NWII_INTERPLOG` - 1: how often translated code falls back to interpreting (every 5 s, with the addresses seen most) - e.g. a resume point a function's entry switch doesn't list _(main.cpp:1426, renderer_gl.cpp:1132, renderer_gl.cpp:1583)_
+- `NWII_INTERPLOG` - 1: how often translated code falls back to interpreting (every 5 s, with the addresses seen most) - e.g. a resume point a function's entry switch doesn't list _(main.cpp:1426, renderer_gl.cpp:1138, renderer_gl.cpp:1589)_
 - `NWII_INTERP_LOW` - (no description) _(main.cpp:765)_
 - `NWII_MENUAT` - <open s>:<close s>: F1 presses for the in-game menu (tests) _(main.cpp:1162)_
 - `NWII_MODDUMP` - <folder>: also write the rebuilt files there _(mods.cpp:197)_
@@ -101,7 +101,7 @@ one feature off to find a fault. Those marked **(README)** are described for pla
 - `NWII_EFFPRERUN` - 0: the game's own counts. _(ap_transitions.cpp:77)_
 - `NWII_FILELOG` - 1: name each file when a read starts at its beginning (which files the game loads) _(virtual_disc.cpp:239)_
 - `NWII_FIXEDSEED` - <n> fixes it (each call n, n+1...). Not on by default for replays: loading still takes a different number of frames each run (file reads finish in real time), so it doesn't make a replay repeat on its own, and the test suite's pictures were taken with the clock's seeds. _(ap_kpad.cpp:667)_
-- `NWII_FRAMEBATCH` - 1 restores the old hold-until-XFB-copy batching that drops all but the newest frame. _(gx.cpp:485, gx.cpp:740, renderer_gl.cpp:4595)_
+- `NWII_FRAMEBATCH` - 1 restores the old hold-until-XFB-copy batching that drops all but the newest frame. _(gx.cpp:485, gx.cpp:740, renderer_gl.cpp:4601)_
 - `NWII_FRAMECLOCK` - 1 (replays): the game's own calls (from below the SDK, 0x80250000) see a clock that moves exactly 1/30 s a game tick, so a busy machine's slow ticks don't change what the game does with the time (a replay walked further, missed the shipping bin); the SDK's (alarms, sound, discs) keep the real one. Within a tick the clock runs as real time up to the next tick's start; while ticks stop (loading) it runs free after 0.2 s. _(ap_kpad.cpp:682)_
 - `NWII_FRAMESIG` - per-frame signature (draw count + TEV colour/konst regs + alpha test). If the WARNING "press" blink exists in our command stream, some field here must alternate between frames. _(gx.cpp:523, fifo_parser.cpp:1769)_
 - `NWII_FREECAM` - on: from the start - tests) _(ap_menumouse.cpp:793, ap_menumouse.cpp:905)_
@@ -200,7 +200,7 @@ one feature off to find a fault. Those marked **(README)** are described for pla
 - `NWII_WGSEG` - / NWII_WGTRACE) _(gx.cpp:860, gx.cpp:972)_
 - `NWII_WGTRACE` - ) _(gx.cpp:886, gx.cpp:973)_
 - `NWII_WHEELTEST` - <s>:<notches>[,...]: notches at those seconds (tests) _(ap_menumouse.cpp:1364)_
-- `NWII_WIDELOG` - ((return address - 0x8024CA00) / 4, 0 if earlier). _(ap_widescreen.cpp:222, renderer_gl.cpp:4211)_
+- `NWII_WIDELOG` - ((return address - 0x8024CA00) / 4, 0 if earlier). _(ap_widescreen.cpp:222, renderer_gl.cpp:4217)_
 
 ## src/hle/devices
 
@@ -209,100 +209,100 @@ one feature off to find a fault. Those marked **(README)** are described for pla
 
 ## src/hle/gx
 
-- `NWII_2DLOG` - (no description) _(renderer_gl.cpp:1355, renderer_gl.cpp:1415)_
+- `NWII_2DLOG` - (no description) _(renderer_gl.cpp:1361, renderer_gl.cpp:1421)_
 - `NWII_ALPHAVIS` - <hash>[,<hash>]: those shaders, after the alpha test, show what made their alpha (red = final alpha x 8, green = vertex alpha, blue = C0 alpha), opaque - read back _(tev_shader_gen.cpp:636)_
-- `NWII_BLACKLOG` - save any presented frame that is (nearly) black right after a bright one, plus the frame before it (black_<s>.ppm, prev_<s>.ppm) _(renderer_gl.cpp:1771, renderer_gl.cpp:2107, renderer_gl.cpp:4601)_
-- `NWII_BPWATCH` - f4,f5,..: log changes to these BP registers (first 200) _(renderer_gl.cpp:4776)_
-- `NWII_COMPILEBUDGET` - 1: cap new shaders per batch and skip the draws past the cap (smoother, but whole layers vanish for a frame or two in a new scene). _(renderer_gl.cpp:3162)_
-- `NWII_COPYLOG` - each new kind of texture copy _(renderer_gl.cpp:4830)_
+- `NWII_BLACKLOG` - save any presented frame that is (nearly) black right after a bright one, plus the frame before it (black_<s>.ppm, prev_<s>.ppm) _(renderer_gl.cpp:1777, renderer_gl.cpp:2113, renderer_gl.cpp:4607)_
+- `NWII_BPWATCH` - f4,f5,..: log changes to these BP registers (first 200) _(renderer_gl.cpp:4782)_
+- `NWII_COMPILEBUDGET` - 1: cap new shaders per batch and skip the draws past the cap (smoother, but whole layers vanish for a frame or two in a new scene). _(renderer_gl.cpp:3168)_
+- `NWII_COPYLOG` - each new kind of texture copy _(renderer_gl.cpp:4836)_
 - `NWII_DESYNC` - histogram the byte the parser can't recognise, plus the 3 bytes before it (where the previous command over/under-ran). _(fifo_parser.cpp:2424)_
 - `NWII_DLCACHE` - 1 turns it back on. _(fifo_parser.cpp:461, fifo_parser.cpp:1119)_
 - `NWII_DLDBG` - are we expanding the same lists over and over? _(fifo_parser.cpp:1989)_
 - `NWII_DLDUMP` - <dir>: save the first 200 distinct display lists as <addr>_<size>.bin _(fifo_parser.cpp:1134)_
-- `NWII_DRAWLOG` - <s>: each draw's kind for one picture at s seconds (camera out): which projection, texture, z mode, matrices (debugging the free camera) _(renderer_gl.cpp:3317, renderer_gl.cpp:4664)_
-- `NWII_DUMPAT` - <s>[,<s>...]: dump the first frame after each time; the frame's image is saved as dump_<s>.ppm in the working directory. _(fifo_parser.cpp:1769, renderer_gl.cpp:4558)_
-- `NWII_DUMPFOR` - <s>: keep dumping every batch for that long after each time (a whole frame is several batches) _(renderer_gl.cpp:4569)_
-- `NWII_EMITCHECK` - 1: also finish each worker-finished vertex at draw time and report differences (checks that the parse-time XF snapshot matches the renderer's state). _(fifo_parser.cpp:1768, renderer_gl.cpp:4118)_
-- `NWII_EMITEACH` - 1: built for each triangle, as before. _(renderer_gl.cpp:4408)_
+- `NWII_DRAWLOG` - <s>: each draw's kind for one picture at s seconds (camera out): which projection, texture, z mode, matrices (debugging the free camera) _(renderer_gl.cpp:3323, renderer_gl.cpp:4670)_
+- `NWII_DUMPAT` - <s>[,<s>...]: dump the first frame after each time; the frame's image is saved as dump_<s>.ppm in the working directory. _(fifo_parser.cpp:1769, renderer_gl.cpp:4564)_
+- `NWII_DUMPFOR` - <s>: keep dumping every batch for that long after each time (a whole frame is several batches) _(renderer_gl.cpp:4575)_
+- `NWII_EMITCHECK` - 1: also finish each worker-finished vertex at draw time and report differences (checks that the parse-time XF snapshot matches the renderer's state). _(fifo_parser.cpp:1768, renderer_gl.cpp:4124)_
+- `NWII_EMITEACH` - 1: built for each triangle, as before. _(renderer_gl.cpp:4414)_
 - `NWII_FLATCOLOR` - 1 paints every draw red; =<hash>[,<hash>] only those shaders (the hashes _(tev_shader_gen.cpp:534)_
-- `NWII_FLATZ` - 1 keeps the old behaviour (depth only for perspective draws). _(fifo_parser.cpp:1923, renderer_gl.cpp:2841, renderer_gl.cpp:2851)_
-- `NWII_FLICKERAUTO` - textures bound this frame ("unit:addr size fmt gl"), so a detected flicker can list the textures only the odd frame used _(fifo_parser.cpp:1768, renderer_gl.cpp:1978)_
-- `NWII_FLICKERFROM` - <s>: only save flickers from s seconds on _(renderer_gl.cpp:2088)_
-- `NWII_FLICKERLOG` - catch one-frame flicker. Frames are compared on a grid of 16x16 cells; when some cells change in frame B and change back in C (A and C alike there, B different), frames A, B and C are saved as flicker_<s>_a/b/c.ppm with the cells listed in the log. _(renderer_gl.cpp:1943)_
-- `NWII_FRAMELOG` - <from>,<to>: each frame's copies and draw count in that window _(renderer_gl.cpp:1766, renderer_gl.cpp:4601)_
-- `NWII_FULLVERTEX` - 1 keeps all 8. (grow() leaves new room uninitialised: a std::vector zeroed it or checked capacity per vertex) _(renderer_gl.cpp:666)_
-- `NWII_GRASSCUT` - <0-1>: another cut-off (tests) _(renderer_gl.cpp:2693)_
-- `NWII_GREENLOG` - save any presented frame with a patch of saturated green (debugging a one-frame flash) as green_<seconds>.ppm. _(renderer_gl.cpp:2104)_
-- `NWII_GUIDEPROBE` - x0,y0,x1,y1 (a test, 640 x 480 pixels): guided, each 3D draw whose vertices' middle lands in that box - its matrices, which have halfway values, its texture _(renderer_gl.cpp:4137)_
-- `NWII_GXTRACE` - (no description) _(fifo_parser.cpp:515, renderer_gl.cpp:458, renderer_gl.cpp:2658)_
+- `NWII_FLATZ` - 1 keeps the old behaviour (depth only for perspective draws). _(fifo_parser.cpp:1923, renderer_gl.cpp:2847, renderer_gl.cpp:2857)_
+- `NWII_FLICKERAUTO` - textures bound this frame ("unit:addr size fmt gl"), so a detected flicker can list the textures only the odd frame used _(fifo_parser.cpp:1768, renderer_gl.cpp:1984)_
+- `NWII_FLICKERFROM` - <s>: only save flickers from s seconds on _(renderer_gl.cpp:2094)_
+- `NWII_FLICKERLOG` - catch one-frame flicker. Frames are compared on a grid of 16x16 cells; when some cells change in frame B and change back in C (A and C alike there, B different), frames A, B and C are saved as flicker_<s>_a/b/c.ppm with the cells listed in the log. _(renderer_gl.cpp:1949)_
+- `NWII_FRAMELOG` - <from>,<to>: each frame's copies and draw count in that window _(renderer_gl.cpp:1772, renderer_gl.cpp:4607)_
+- `NWII_FULLVERTEX` - 1 keeps all 8. (grow() leaves new room uninitialised: a std::vector zeroed it or checked capacity per vertex) _(renderer_gl.cpp:672)_
+- `NWII_GRASSCUT` - <0-1>: another cut-off (tests) _(renderer_gl.cpp:2699)_
+- `NWII_GREENLOG` - save any presented frame with a patch of saturated green (debugging a one-frame flash) as green_<seconds>.ppm. _(renderer_gl.cpp:2110)_
+- `NWII_GUIDEPROBE` - x0,y0,x1,y1 (a test, 640 x 480 pixels): guided, each 3D draw whose vertices' middle lands in that box - its matrices, which have halfway values, its texture _(renderer_gl.cpp:4143)_
+- `NWII_GXTRACE` - (no description) _(fifo_parser.cpp:515, renderer_gl.cpp:464, renderer_gl.cpp:2664)_
 - `NWII_INTERP` - 0/1): each game frame is also drawn halfway back towards the previous one, and the window shows that in-between frame first (see Interp* below). Needs a vertex shader that picks the layer it draws to; first called on the GL thread when the EFB is created (core/main.cpp). _(renderer_gl.cpp:117)_
-- `NWII_INTERPDBG` - (no description) _(renderer_gl.cpp:1693)_
-- `NWII_INTERPMISS` - (no description) _(renderer_gl.cpp:1397)_
-- `NWII_INTERP_MAXMOVE` - largest own motion per frame in 3D (the player walks ~0.17); beyond it a repeat of the model elsewhere was the nearest match (an object coming into view), so the draw just follows the camera _(renderer_gl.cpp:1476)_
-- `NWII_INTERP_REPEATMOVE` - (0.3 units a frame) on its own (moving shared models - animals - stay under that), and a vertex match must also be clearly nearer than the next candidate (a walking character's limbs move further than that limit). _(renderer_gl.cpp:1212)_
-- `NWII_IPTEST` - noinst|nomatch|notwin: switch one part off (cost experiments) _(renderer_gl.cpp:649)_
+- `NWII_INTERPDBG` - (no description) _(renderer_gl.cpp:1699)_
+- `NWII_INTERPMISS` - (no description) _(renderer_gl.cpp:1403)_
+- `NWII_INTERP_MAXMOVE` - largest own motion per frame in 3D (the player walks ~0.17); beyond it a repeat of the model elsewhere was the nearest match (an object coming into view), so the draw just follows the camera _(renderer_gl.cpp:1482)_
+- `NWII_INTERP_REPEATMOVE` - (0.3 units a frame) on its own (moving shared models - animals - stay under that), and a vertex match must also be clearly nearer than the next candidate (a walking character's limbs move further than that limit). _(renderer_gl.cpp:1218)_
+- `NWII_IPTEST` - noinst|nomatch|notwin: switch one part off (cost experiments) _(renderer_gl.cpp:655)_
 - `NWII_KEEPALLCMDS` - 1. _(fifo_parser.cpp:461)_
-- `NWII_MESHCHECK` - 1: every vertex through the record (as the shader does) against the CPU's own way _(fifo_parser.cpp:1718, renderer_gl.cpp:2584, renderer_gl.cpp:4046)_
+- `NWII_MESHCHECK` - 1: every vertex through the record (as the shader does) against the CPU's own way _(fifo_parser.cpp:1718, renderer_gl.cpp:2590, renderer_gl.cpp:4052)_
 - `NWII_MESHLOG` - 1: every 240 pictures, how many draws and vertices went which way _(fifo_parser.cpp:1455)_
 - `NWII_MESHMIN` - (no description) _(fifo_parser.cpp:1690)_
 - `NWII_MIPALPHA` - 1: the mipmaps' alpha as before (tests). _(tev_shader_gen.cpp:212)_
 - `NWII_NOA2C` - tests: the plain alpha test _(tev_shader_gen.cpp:593)_
 - `NWII_NOALPHATEST` - (no description) _(tev_shader_gen.cpp:572)_
-- `NWII_NOBATCHKEEP` - 1 ends runs at every command as before. _(renderer_gl.cpp:3114)_
+- `NWII_NOBATCHKEEP` - 1 ends runs at every command as before. _(renderer_gl.cpp:3120)_
 - `NWII_NOCOMPACT` - 1: whole ones. _(fifo_parser.cpp:1813)_
-- `NWII_NOCULL` - 1 disables culling entirely. _(renderer_gl.cpp:2929)_
+- `NWII_NOCULL` - 1 disables culling entirely. _(renderer_gl.cpp:2935)_
 - `NWII_NOFOG` - (no description) _(tev_shader_gen.cpp:510)_
 - `NWII_NOINDIRECT` - 1: no indirect texturing, as before (comparisons) _(tev_shader_gen.cpp:229)_
-- `NWII_NOMESH` - 1, the renderer's own in-between pictures, a driver without base instances or persistent mapping) _(renderer_gl.cpp:2491)_
-- `NWII_NOPERSISTENT` - 1 uses the mapped-per-draw ring below. _(renderer_gl.cpp:2377)_
-- `NWII_NOSHADER` - (no description) _(renderer_gl.cpp:3633)_
-- `NWII_NOSTATECACHE` - 1 sends everything as before. _(renderer_gl.cpp:2283)_
-- `NWII_NOUNIFORMCACHE` - 1 sends everything as before. _(renderer_gl.cpp:817)_
-- `NWII_NOVIEWPORT` - 1 keeps the old full-frame path. _(renderer_gl.cpp:2947)_
-- `NWII_NOWIDEPARK` - 1: narrowed too _(renderer_gl.cpp:4241)_
-- `NWII_NOWRITEMASK` - at 1 when the EFB format has no alpha channel. _(renderer_gl.cpp:2888)_
-- `NWII_OLDCOPY` - (no description) _(renderer_gl.cpp:4849)_
-- `NWII_OLDSHADERKEY` - 1, or draws sharing a program keep its colour). _(renderer_gl.cpp:3390)_
+- `NWII_NOMESH` - 1, the renderer's own in-between pictures, a driver without base instances or persistent mapping) _(renderer_gl.cpp:2497)_
+- `NWII_NOPERSISTENT` - 1 uses the mapped-per-draw ring below. _(renderer_gl.cpp:2383)_
+- `NWII_NOSHADER` - (no description) _(renderer_gl.cpp:3639)_
+- `NWII_NOSTATECACHE` - 1 sends everything as before. _(renderer_gl.cpp:2289)_
+- `NWII_NOUNIFORMCACHE` - 1 sends everything as before. _(renderer_gl.cpp:823)_
+- `NWII_NOVIEWPORT` - 1 keeps the old full-frame path. _(renderer_gl.cpp:2953)_
+- `NWII_NOWIDEPARK` - 1: narrowed too _(renderer_gl.cpp:4247)_
+- `NWII_NOWRITEMASK` - at 1 when the EFB format has no alpha channel. _(renderer_gl.cpp:2894)_
+- `NWII_OLDCOPY` - (no description) _(renderer_gl.cpp:4855)_
+- `NWII_OLDSHADERKEY` - 1, or draws sharing a program keep its colour). _(renderer_gl.cpp:3396)_
 - `NWII_PHOTO` - 0: neither; NWII_PHOTO=ram: only the RAM. _(renderer_gl.cpp:235)_
-- `NWII_PHOTODBG` - (no description) _(renderer_gl.cpp:348)_
-- `NWII_PROBE` - x,y (EFB pixels, top-left origin): during a dump frame, report every draw that changes that pixel. _(renderer_gl.cpp:2710)_
-- `NWII_PROJLOG` - ) _(renderer_gl.cpp:2819)_
+- `NWII_PHOTODBG` - (no description) _(renderer_gl.cpp:354)_
+- `NWII_PROBE` - x,y (EFB pixels, top-left origin): during a dump frame, report every draw that changes that pixel. _(renderer_gl.cpp:2716)_
+- `NWII_PROJLOG` - ) _(renderer_gl.cpp:2825)_
 - `NWII_RENDEREMIT` - 1 keeps the old draw-time path; the debug _(fifo_parser.cpp:1923)_
-- `NWII_RINGDIRECT` - 1: a batch is built straight in the persistent vertex ring (RingBegin: the rest of the ring's current quarter) instead of here and copied over at the flush (~9% of the renderer's thread at 165 Hz offscreen, where building in place was ~12% faster a picture). Off by default: on a real screen (NVIDIA, 2026-12-21) writing into the ring made the vertex conversion slower than the copy it saved - that memory is likely uncached there. Only a batch outgrowing the room moves to the heap. _(renderer_gl.cpp:2411)_
-- `NWII_RTIME` - 1: the renderer's time per picture by part (texture lookup and binding, draw state, vertex building, upload and draw call), printed every 120 pictures. _(renderer_gl.cpp:792)_
+- `NWII_RINGDIRECT` - 1: a batch is built straight in the persistent vertex ring (RingBegin: the rest of the ring's current quarter) instead of here and copied over at the flush (~9% of the renderer's thread at 165 Hz offscreen, where building in place was ~12% faster a picture). Off by default: on a real screen (NVIDIA, 2026-12-21) writing into the ring made the vertex conversion slower than the copy it saved - that memory is likely uncached there. Only a batch outgrowing the room moves to the heap. _(renderer_gl.cpp:2417)_
+- `NWII_RTIME` - 1: the renderer's time per picture by part (texture lookup and binding, draw state, vertex building, upload and draw call), printed every 120 pictures. _(renderer_gl.cpp:798)_
 - `NWII_SCALE` - . The game still works in 640x480 EFB coordinates; every rectangle that meets real pixels is multiplied by this. The display scale (the setting) is what the window is shown at; the EFB's (nwii_efb_scale) can be raised for a while - twice it while the camera is out, for sharper photos (UpdateCameraBoost) - and is then scaled down into the display pictures. _(renderer_gl.cpp:95)_
-- `NWII_SCRLOG` - which textures these coordinates sample _(renderer_gl.cpp:3952)_
+- `NWII_SCRLOG` - which textures these coordinates sample _(renderer_gl.cpp:3958)_
 - `NWII_SEED` - 1 restores the seeding. _(fifo_parser.cpp:597)_
-- `NWII_SELDRAWLOG` - (no description) _(renderer_gl.cpp:4279)_
+- `NWII_SELDRAWLOG` - (no description) _(renderer_gl.cpp:4285)_
 - `NWII_SERIALRENDER` - 1 restores the old order. _(fifo_parser.cpp:1931)_
-- `NWII_SHADERDIR` - <dir>: write each generated shader as <hash>.vert/.frag _(renderer_gl.cpp:3686)_
-- `NWII_SHADERDUMP` - (no description) _(renderer_gl.cpp:3693, renderer_gl.cpp:3703)_
-- `NWII_SHADERLOG` - one line per new shader with the state that shaped it. _(renderer_gl.cpp:3657)_
-- `NWII_SHADERWARM` - 0: off. _(renderer_gl.cpp:3507)_
-- `NWII_SHOTBURST` - <k>: also the k - 1 frames shown after each, as shot_r<n>_<i>.ppm (the game's own in-between pictures and its real ones in turn) _(renderer_gl.cpp:5123)_
-- `NWII_SHOTEFB` - 1 reads the EFB _(renderer_gl.cpp:4502)_
-- `NWII_SHOTEVERY` - <s>: save the frame every s seconds as shot_<seconds>.ppm (to the ms under 0.1) _(renderer_gl.cpp:5089)_
-- `NWII_SHOTFROM` - <s>: start those shots at s seconds instead of at boot _(renderer_gl.cpp:5094)_
-- `NWII_SHOTFULL` - 1 _(renderer_gl.cpp:4497)_
-- `NWII_SHOTPAIRS` - <s>[,<count>[,<every>]] as below (the in-between picture is the ring slot before this one); with <every>, another <count> every <every> seconds, numbered from 100 * batch. r<n> for <s>: once the controller has been read n times (a replayed route's moment) _(renderer_gl.cpp:1869, renderer_gl.cpp:1895, renderer_gl.cpp:1897)_
-- `NWII_SHOTREADS` - <n>[,<n>...]: save the first frame shown once the game has read the controller n times, as shot_r<n>.ppm. With a replayed route (which is timed by those reads) the same moment of the route every run, however long loading took: for comparing runs (tests/regress.sh) _(renderer_gl.cpp:5111)_
-- `NWII_SHOTXFB` - <reads>[,<count>]: once the controller has been read <reads> times (a replayed route's moment), save every picture the game copies out - in-between and real ones in turn - as xfb_<k>.ppm (16 unless given), whatever the display shows _(renderer_gl.cpp:1846)_
-- `NWII_SKIPHASH` - h1,h2: drop draws with these shader hashes (isolation tests) _(renderer_gl.cpp:3371)_
-- `NWII_SNAPAFTER` - <shader hash>: once, after a draw with that shader, save the EFB as snap_<hash>.ppm (to see one pass of a multi-pass frame) _(renderer_gl.cpp:5056)_
-- `NWII_TCLOG` - (no description) _(renderer_gl.cpp:1170, renderer_gl.cpp:1224)_
-- `NWII_TEVTRACE` - (no description) _(renderer_gl.cpp:3853)_
+- `NWII_SHADERDIR` - <dir>: write each generated shader as <hash>.vert/.frag _(renderer_gl.cpp:3692)_
+- `NWII_SHADERDUMP` - (no description) _(renderer_gl.cpp:3699, renderer_gl.cpp:3709)_
+- `NWII_SHADERLOG` - one line per new shader with the state that shaped it. _(renderer_gl.cpp:3663)_
+- `NWII_SHADERWARM` - 0: off. _(renderer_gl.cpp:3513)_
+- `NWII_SHOTBURST` - <k>: also the k - 1 frames shown after each, as shot_r<n>_<i>.ppm (the game's own in-between pictures and its real ones in turn) _(renderer_gl.cpp:5129)_
+- `NWII_SHOTEFB` - 1 reads the EFB _(renderer_gl.cpp:4508)_
+- `NWII_SHOTEVERY` - <s>: save the frame every s seconds as shot_<seconds>.ppm (to the ms under 0.1) _(renderer_gl.cpp:5095)_
+- `NWII_SHOTFROM` - <s>: start those shots at s seconds instead of at boot _(renderer_gl.cpp:5100)_
+- `NWII_SHOTFULL` - 1 _(renderer_gl.cpp:4503)_
+- `NWII_SHOTPAIRS` - <s>[,<count>[,<every>]] as below (the in-between picture is the ring slot before this one); with <every>, another <count> every <every> seconds, numbered from 100 * batch. r<n> for <s>: once the controller has been read n times (a replayed route's moment) _(renderer_gl.cpp:1875, renderer_gl.cpp:1901, renderer_gl.cpp:1903)_
+- `NWII_SHOTREADS` - <n>[,<n>...]: save the first frame shown once the game has read the controller n times, as shot_r<n>.ppm. With a replayed route (which is timed by those reads) the same moment of the route every run, however long loading took: for comparing runs (tests/regress.sh) _(renderer_gl.cpp:5117)_
+- `NWII_SHOTXFB` - <reads>[,<count>]: once the controller has been read <reads> times (a replayed route's moment), save every picture the game copies out - in-between and real ones in turn - as xfb_<k>.ppm (16 unless given), whatever the display shows _(renderer_gl.cpp:1852)_
+- `NWII_SKIPHASH` - h1,h2: drop draws with these shader hashes (isolation tests) _(renderer_gl.cpp:3377)_
+- `NWII_SNAPAFTER` - <shader hash>: once, after a draw with that shader, save the EFB as snap_<hash>.ppm (to see one pass of a multi-pass frame) _(renderer_gl.cpp:5062)_
+- `NWII_TCLOG` - (no description) _(renderer_gl.cpp:1176, renderer_gl.cpp:1230)_
+- `NWII_TEVTRACE` - (no description) _(renderer_gl.cpp:3859)_
 - `NWII_TEXMTXDBG` - (no description) _(fifo_parser.cpp:773, fifo_parser.cpp:791)_
 - `NWII_TEXSLIDELOG` - 1: every 60th in-between draw, how many texture matrices were slid back and why the rest were not _(fifo_parser.cpp:431, fifo_parser.cpp:446)_
 - `NWII_TEXSNAPCMP` - check _(fifo_parser.cpp:562)_
-- `NWII_TEXWRAP` - <file>: note how each texture is wrapped when it is drawn, one line per texture and mode ("<readable name>\t<S>\t<T>", clamp/repeat/mirror), appended to the file (lines already in it aren't written again), so a texture pack can pad tiled textures by wrapping and stretched ones by repeating the edge (apmod's texwrap tool turns it into lists). _(renderer_gl.cpp:3029)_
+- `NWII_TEXWRAP` - <file>: note how each texture is wrapped when it is drawn, one line per texture and mode ("<readable name>\t<S>\t<T>", clamp/repeat/mirror), appended to the file (lines already in it aren't written again), so a texture pack can pad tiled textures by wrapping and stretched ones by repeating the edge (apmod's texwrap tool turns it into lists). _(renderer_gl.cpp:3035)_
 - `NWII_VATDBG` - (no description) _(fifo_parser.cpp:2373)_
-- `NWII_VIEWFINDER` - hidden: from the start - tests)  // (the player's toggle: the screen's 2D not drawn while the camera is out) _(renderer_gl.cpp:322)_
-- `NWII_VTXTRACE` - need it too. _(fifo_parser.cpp:1924, renderer_gl.cpp:2798, renderer_gl.cpp:3084)_
-- `NWII_WIDEDUMP` - <s>: as F10, at s seconds (for scripted runs); r<n>: once the controller has _(renderer_gl.cpp:402)_
-- `NWII_WIDELOGSECS` - (no description) _(renderer_gl.cpp:4212)_
+- `NWII_VIEWFINDER` - hidden: from the start - tests)  // (the player's toggle: the screen's 2D not drawn while the camera is out) _(renderer_gl.cpp:326)_
+- `NWII_VTXTRACE` - need it too. _(fifo_parser.cpp:1924, renderer_gl.cpp:2804, renderer_gl.cpp:3090)_
+- `NWII_WIDEDUMP` - <s>: as F10, at s seconds (for scripted runs); r<n>: once the controller has _(renderer_gl.cpp:408)_
+- `NWII_WIDELOGSECS` - (no description) _(renderer_gl.cpp:4218)_
 - `NWII_XFDBG` - is the game actually animating the colour-channel material/ambient registers? (0x100a-0x1011). Runs in the parser so it works headless, where the renderer never runs. _(fifo_parser.cpp:2204)_
 - `NWII_XFHIST` - which XF registers (>= 0x1000) the stream writes. _(fifo_parser.cpp:2231)_
-- `NWII_ZLOG` - <reads>[,<pictures>]: once the controller has been read that many times (a replayed route's moment), each draw and texture copy of the next pictures (2 unless given: an in-between and a real one): 2D/3D, z mode, blend, whether the camera correction applies, and per TEV stage the texture and how its coordinates are made (diagnosis) _(renderer_gl.cpp:4631)_
+- `NWII_ZLOG` - <reads>[,<pictures>]: once the controller has been read that many times (a replayed route's moment), each draw and texture copy of the next pictures (2 unless given: an in-between and a real one): 2D/3D, z mode, blend, whether the camera correction applies, and per TEV stage the texture and how its coordinates are made (diagnosis) _(renderer_gl.cpp:4637)_
 
 ## src/hw
 

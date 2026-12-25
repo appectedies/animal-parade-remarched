@@ -249,7 +249,7 @@ public:
         if (mx != last_mx || my != last_my) { last_move = SDL_GetTicks(); last_mx = mx; last_my = my; }
         {
             const uint32_t want = g_cam_want.load();
-            const bool cap = want && SDL_GetTicks() - want < 250 && win && (SDL_GetWindowFlags(win) & SDL_WINDOW_INPUT_FOCUS);
+            const bool cap = want && (int32_t)(SDL_GetTicks() - want) < 250 && win && (SDL_GetWindowFlags(win) & SDL_WINDOW_INPUT_FOCUS);
             if (cap != g_cam_captured.load()) {
                 SDL_SetRelativeMouseMode(cap ? SDL_TRUE : SDL_FALSE);
                 int rx, ry;
