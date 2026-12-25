@@ -104,11 +104,19 @@ int CtxNewIndex(lua_State *L) {
 
 // ---- game.*
 
+// (Lua's error formatter knows no %08x)
+struct HexText { char t[12]; const char *c_str() const { return t; } };
+HexText Hex(uint32_t v) {
+  HexText h;
+  std::snprintf(h.t, sizeof h.t, "0x%08X", (unsigned)v);
+  return h;
+}
+
 int Hook_(lua_State *L) {
   const uint32_t addr = Addr(L, 1);
   luaL_checktype(L, 2, LUA_TFUNCTION);
   if (addr < 0x80000000u || addr >= 0x80800000u || (addr & 3))
-    return luaL_error(L, "game.hook: 0x%08x is not a function address in the game's code", (unsigned)addr);
+    return luaL_error(L, "game.hook: %s is not a function address in the game's code", Hex(addr).c_str());
   std::vector<uint32_t> from;
   if (!lua_isnoneornil(L, 3)) {  // game.hook(addr, fn, {return addresses}): only those callers
     luaL_checktype(L, 3, LUA_TTABLE);
@@ -177,7 +185,7 @@ int Call(lua_State *L) {
   const uint32_t addr = Addr(L, 1);
   if (!g_event_ctx || g_ctx) return luaL_error(L, "game.call works in event handlers (game.on) only");
   if (addr < 0x80000000u || addr >= 0x80800000u || (addr & 3))
-    return luaL_error(L, "game.call: 0x%08x is not a function address in the game's code", (unsigned)addr);
+    return luaL_error(L, "game.call: %s is not a function address in the game's code", Hex(addr).c_str());
   CPUContext &c = *g_event_ctx;
   const auto gpr = c.gpr;
   const auto fpr = c.fpr;
@@ -200,8 +208,8 @@ int Call(lua_State *L) {
   const bool returned = c.pc == kBack;
   c.gpr = gpr, c.fpr = fpr, c.ps1 = ps1, c.cr = cr;
   c.lr = lr, c.ctr = ctr, c.xer = xer, c.pc = pc, c.fpscr = fpscr, c.msr = msr;
-  if (!ran) return luaL_error(L, "game.call: no game function starts at 0x%08x", (unsigned)addr);
-  if (!returned) return luaL_error(L, "game.call: 0x%08x didn't return normally", (unsigned)addr);
+  if (!ran) return luaL_error(L, "game.call: no game function starts at %s", Hex(addr).c_str());
+  if (!returned) return luaL_error(L, "game.call: %s didn't return normally", Hex(addr).c_str());
   lua_pushinteger(L, r3);
   return 1;
 }

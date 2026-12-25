@@ -79,3 +79,25 @@ const bool s_effects_hooked = [] {
   return true;
 }();
 }  // namespace
+
+// The item card after a floor change. Clearing a mine's or the forest's floor (0x801186AC, state 3 of
+// the map change) removes the items left on it with the function that picks one up (0x80154260), which
+// also puts up the item's card: the yellow window with its name (0x802432B0), for 1.0 s. On the console
+// that second is over while the disc is still loading, behind the black screen. Loading is quicker
+// here, so the end of it showed over the new floor's fade-in: the last item of the floor left behind.
+// No card for items cleared away. NWII_CLEARCARD=1: as the game does it.
+namespace {
+constexpr uint32_t kCardFromRemove = 0x801543E0;  // the card's call in 0x80154260 (return address)
+constexpr uint32_t kRemoveFromClear = 0x8011879C; // 0x80154260's call in 0x801186AC (return address)
+bool ItemCard(nwii::runtime::CPUContext &ctx) {
+  if (ctx.lr != kCardFromRemove) return false;
+  // who called 0x80154260: saved in its caller's frame
+  const uint32_t frame = ctx.mmu.read32(ctx.gpr[1]);
+  return ctx.mmu.read32(frame + 4) == kRemoveFromClear;  // (true: the function is skipped)
+}
+const bool s_card_hooked = [] {
+  const char *e = std::getenv("NWII_CLEARCARD");
+  if (!e || std::atoi(e) == 0) nwii_native_hook(0x802432B0, ItemCard);
+  return true;
+}();
+}  // namespace
