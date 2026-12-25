@@ -46,6 +46,8 @@ def copy_modding(dest):
     def ignore(folder, names):
         rel = Path(folder).relative_to(src)
         out = {n for n in names if n in SKIP_MODDING}
+        if rel.as_posix() == "mods":
+            out |= {n for n in names if n.startswith("test-")}   # set up a save for testing: not for players
         for n in names:
             path = (rel / n).as_posix()
             if any(Path(path).match(pat) for pat in ignored):
