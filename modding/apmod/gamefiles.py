@@ -1,4 +1,4 @@
-"""Finding the game's files by name. Each folder is searched once: on Windows a search takes long."""
+"""Finding the game's files by name. Each folder is searched once, however many files a build asks for."""
 
 import os
 from functools import lru_cache
