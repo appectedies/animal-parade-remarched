@@ -2737,5 +2737,4323 @@
   "girl_a": "shared-girl_a.png",
   "boy_b": "shared-boy_b.png",
   "girl_b": "shared-girl_b.png"
+ },
+ "children": {
+  "version": 1,
+  "textures": {
+   "cg/3d/chr/tex/BABY/BABY_head_tc00/0": {
+    "mask": "child_BABY_head.png",
+    "skin": [
+     0.9596,
+     0.8899,
+     0.7148
+    ],
+    "tc": 0
+   },
+   "cg/3d/chr/tex/BABY/BABY_head_tc01/0": {
+    "mask": "child_BABY_head.png",
+    "skin": [
+     0.9596,
+     0.8899,
+     0.7148
+    ],
+    "tc": 1
+   },
+   "cg/3d/chr/tex/BABY/BABY_head_tc02/0": {
+    "mask": "child_BABY_head.png",
+    "skin": [
+     0.9596,
+     0.8899,
+     0.7148
+    ],
+    "tc": 2
+   },
+   "cg/3d/chr/tex/BABY/BABY_head_tc03/0": {
+    "mask": "child_BABY_head.png",
+    "skin": [
+     0.9596,
+     0.8899,
+     0.7148
+    ],
+    "tc": 3
+   },
+   "cg/3d/chr/tex/BABY/BABY_head_tc04/0": {
+    "mask": "child_BABY_head.png",
+    "skin": [
+     0.9596,
+     0.8899,
+     0.7148
+    ],
+    "tc": 4
+   },
+   "cg/3d/chr/tex/BABY/BABY_head_tc05/0": {
+    "mask": "child_BABY_head.png",
+    "skin": [
+     0.9596,
+     0.8899,
+     0.7148
+    ],
+    "tc": 5
+   },
+   "cg/3d/chr/tex/BABY/BABY_head_tc06/0": {
+    "mask": "child_BABY_head.png",
+    "skin": [
+     0.9596,
+     0.8899,
+     0.7148
+    ],
+    "tc": 6
+   },
+   "cg/3d/chr/tex/BABY/BABY_head_tc07/0": {
+    "mask": "child_BABY_head.png",
+    "skin": [
+     0.9596,
+     0.8899,
+     0.7148
+    ],
+    "tc": 7
+   },
+   "cg/3d/chr/tex/BABY/BABY_head_tc08/0": {
+    "mask": "child_BABY_head.png",
+    "skin": [
+     0.9596,
+     0.8899,
+     0.7148
+    ],
+    "tc": 8
+   },
+   "cg/3d/chr/tex/BABY/BABY_head_tc09/0": {
+    "mask": "child_BABY_head.png",
+    "skin": [
+     0.9596,
+     0.8899,
+     0.7148
+    ],
+    "tc": 9
+   },
+   "cg/3d/chr/tex/BABY/BABY_head_tc10/0": {
+    "mask": "child_BABY_head.png",
+    "skin": [
+     0.9596,
+     0.8899,
+     0.7148
+    ],
+    "tc": 10
+   },
+   "cg/3d/chr/tex/BABY/BABY_head_tc11/0": {
+    "mask": "child_BABY_head.png",
+    "skin": [
+     0.9596,
+     0.8899,
+     0.7148
+    ],
+    "tc": 11
+   },
+   "cg/3d/chr/tex/BABY/BABY_head_tc12/0": {
+    "mask": "child_BABY_head.png",
+    "skin": [
+     0.9596,
+     0.8899,
+     0.7148
+    ],
+    "tc": 12
+   },
+   "cg/3d/chr/tex/BABY/BABY_head_tc13/0": {
+    "mask": "child_BABY_head.png",
+    "skin": [
+     0.9596,
+     0.8899,
+     0.7148
+    ],
+    "tc": 13
+   },
+   "cg/3d/chr/tex/BABY/BABY_head_tc14/0": {
+    "mask": "child_BABY_head.png",
+    "skin": [
+     0.9596,
+     0.8899,
+     0.7148
+    ],
+    "tc": 14
+   },
+   "cg/3d/chr/tex/BABY/BABY_head_tc15/0": {
+    "mask": "child_BABY_head.png",
+    "skin": [
+     0.9596,
+     0.8899,
+     0.7148
+    ],
+    "tc": 15
+   },
+   "cg/3d/chr/tex/BABY/BABY_head_tc16/0": {
+    "mask": "child_BABY_head.png",
+    "skin": [
+     0.9596,
+     0.8899,
+     0.7148
+    ],
+    "tc": 16
+   },
+   "cg/3d/chr/tex/BABY/BABY_head_tc17/0": {
+    "mask": "child_BABY_head.png",
+    "skin": [
+     0.9596,
+     0.8899,
+     0.7148
+    ],
+    "tc": 17
+   },
+   "cg/3d/chr/tex/BABY/BABY_head_tc18/0": {
+    "mask": "child_BABY_head.png",
+    "skin": [
+     0.9596,
+     0.8899,
+     0.7148
+    ],
+    "tc": 18
+   },
+   "cg/3d/chr/tex/BABY/BABY_head_tc19/0": {
+    "mask": "child_BABY_head.png",
+    "skin": [
+     0.9596,
+     0.8899,
+     0.7148
+    ],
+    "tc": 19
+   },
+   "cg/3d/chr/tex/BABY/BABY_head_tc20/0": {
+    "mask": "child_BABY_head.png",
+    "skin": [
+     0.9596,
+     0.8899,
+     0.7148
+    ],
+    "tc": 20
+   },
+   "cg/3d/chr/tex/BABY/BABY_head_tc21/0": {
+    "mask": "child_BABY_head.png",
+    "skin": [
+     0.9596,
+     0.8899,
+     0.7148
+    ],
+    "tc": 21
+   },
+   "cg/3d/chr/tex/BABY/BABY_facial_tc00/0": {
+    "mask": "child_BABY_facial.png",
+    "skin": [
+     0.9596,
+     0.8899,
+     0.7148
+    ],
+    "tc": 0
+   },
+   "cg/3d/chr/tex/BABY/BABY_facial_tc01/0": {
+    "mask": "child_BABY_facial.png",
+    "skin": [
+     0.9596,
+     0.8899,
+     0.7148
+    ],
+    "tc": 1
+   },
+   "cg/3d/chr/tex/BABY/BABY_facial_tc02/0": {
+    "mask": "child_BABY_facial.png",
+    "skin": [
+     0.9596,
+     0.8899,
+     0.7148
+    ],
+    "tc": 2
+   },
+   "cg/3d/chr/tex/BABY/BABY_facial_tc03/0": {
+    "mask": "child_BABY_facial.png",
+    "skin": [
+     0.9596,
+     0.8899,
+     0.7148
+    ],
+    "tc": 3
+   },
+   "cg/3d/chr/tex/BABY/BABY_facial_tc04/0": {
+    "mask": "child_BABY_facial.png",
+    "skin": [
+     0.9596,
+     0.8899,
+     0.7148
+    ],
+    "tc": 4
+   },
+   "cg/3d/chr/tex/BABY/BABY_facial_tc05/0": {
+    "mask": "child_BABY_facial.png",
+    "skin": [
+     0.9596,
+     0.8899,
+     0.7148
+    ],
+    "tc": 5
+   },
+   "cg/3d/chr/tex/BABY/BABY_facial_tc06/0": {
+    "mask": "child_BABY_facial.png",
+    "skin": [
+     0.9596,
+     0.8899,
+     0.7148
+    ],
+    "tc": 6
+   },
+   "cg/3d/chr/tex/BABY/BABY_facial_tc07/0": {
+    "mask": "child_BABY_facial.png",
+    "skin": [
+     0.9596,
+     0.8899,
+     0.7148
+    ],
+    "tc": 7
+   },
+   "cg/3d/chr/tex/BABY/BABY_facial_tc08/0": {
+    "mask": "child_BABY_facial.png",
+    "skin": [
+     0.9596,
+     0.8899,
+     0.7148
+    ],
+    "tc": 8
+   },
+   "cg/3d/chr/tex/BABY/BABY_facial_tc09/0": {
+    "mask": "child_BABY_facial.png",
+    "skin": [
+     0.9596,
+     0.8899,
+     0.7148
+    ],
+    "tc": 9
+   },
+   "cg/3d/chr/tex/BABY/BABY_facial_tc10/0": {
+    "mask": "child_BABY_facial.png",
+    "skin": [
+     0.9596,
+     0.8899,
+     0.7148
+    ],
+    "tc": 10
+   },
+   "cg/3d/chr/tex/BABY/BABY_facial_tc11/0": {
+    "mask": "child_BABY_facial.png",
+    "skin": [
+     0.9596,
+     0.8899,
+     0.7148
+    ],
+    "tc": 11
+   },
+   "cg/3d/chr/tex/BABY/BABY_facial_tc12/0": {
+    "mask": "child_BABY_facial.png",
+    "skin": [
+     0.9596,
+     0.8899,
+     0.7148
+    ],
+    "tc": 12
+   },
+   "cg/3d/chr/tex/BABY/BABY_facial_tc13/0": {
+    "mask": "child_BABY_facial.png",
+    "skin": [
+     0.9596,
+     0.8899,
+     0.7148
+    ],
+    "tc": 13
+   },
+   "cg/3d/chr/tex/BABY/BABY_facial_tc14/0": {
+    "mask": "child_BABY_facial.png",
+    "skin": [
+     0.9596,
+     0.8899,
+     0.7148
+    ],
+    "tc": 14
+   },
+   "cg/3d/chr/tex/BABY/BABY_facial_tc15/0": {
+    "mask": "child_BABY_facial.png",
+    "skin": [
+     0.9596,
+     0.8899,
+     0.7148
+    ],
+    "tc": 15
+   },
+   "cg/3d/chr/tex/BABY/BABY_facial_tc16/0": {
+    "mask": "child_BABY_facial.png",
+    "skin": [
+     0.9596,
+     0.8899,
+     0.7148
+    ],
+    "tc": 16
+   },
+   "cg/3d/chr/tex/BABY/BABY_facial_tc17/0": {
+    "mask": "child_BABY_facial.png",
+    "skin": [
+     0.9596,
+     0.8899,
+     0.7148
+    ],
+    "tc": 17
+   },
+   "cg/3d/chr/tex/BABY/BABY_facial_tc18/0": {
+    "mask": "child_BABY_facial.png",
+    "skin": [
+     0.9596,
+     0.8899,
+     0.7148
+    ],
+    "tc": 18
+   },
+   "cg/3d/chr/tex/BABY/BABY_facial_tc19/0": {
+    "mask": "child_BABY_facial.png",
+    "skin": [
+     0.9596,
+     0.8899,
+     0.7148
+    ],
+    "tc": 19
+   },
+   "cg/3d/chr/tex/BABY/BABY_facial_tc20/0": {
+    "mask": "child_BABY_facial.png",
+    "skin": [
+     0.9596,
+     0.8899,
+     0.7148
+    ],
+    "tc": 20
+   },
+   "cg/3d/chr/tex/BABY/BABY_facial_tc21/0": {
+    "mask": "child_BABY_facial.png",
+    "skin": [
+     0.9596,
+     0.8899,
+     0.7148
+    ],
+    "tc": 21
+   },
+   "cg/3d/chr/tex/LITB/LITB_head_tc00/0": {
+    "mask": "child_LITB_head.png",
+    "skin": [
+     0.964,
+     0.8959,
+     0.7652
+    ],
+    "tc": 0
+   },
+   "cg/3d/chr/tex/LITB/LITB_head_tc01/0": {
+    "mask": "child_LITB_head.png",
+    "skin": [
+     0.964,
+     0.8959,
+     0.7652
+    ],
+    "tc": 1
+   },
+   "cg/3d/chr/tex/LITB/LITB_head_tc02/0": {
+    "mask": "child_LITB_head.png",
+    "skin": [
+     0.964,
+     0.8959,
+     0.7652
+    ],
+    "tc": 2
+   },
+   "cg/3d/chr/tex/LITB/LITB_head_tc03/0": {
+    "mask": "child_LITB_head.png",
+    "skin": [
+     0.964,
+     0.8959,
+     0.7652
+    ],
+    "tc": 3
+   },
+   "cg/3d/chr/tex/LITB/LITB_head_tc04/0": {
+    "mask": "child_LITB_head.png",
+    "skin": [
+     0.964,
+     0.8959,
+     0.7652
+    ],
+    "tc": 4
+   },
+   "cg/3d/chr/tex/LITB/LITB_head_tc05/0": {
+    "mask": "child_LITB_head.png",
+    "skin": [
+     0.964,
+     0.8959,
+     0.7652
+    ],
+    "tc": 5
+   },
+   "cg/3d/chr/tex/LITB/LITB_head_tc06/0": {
+    "mask": "child_LITB_head.png",
+    "skin": [
+     0.964,
+     0.8959,
+     0.7652
+    ],
+    "tc": 6
+   },
+   "cg/3d/chr/tex/LITB/LITB_head_tc07/0": {
+    "mask": "child_LITB_head.png",
+    "skin": [
+     0.964,
+     0.8959,
+     0.7652
+    ],
+    "tc": 7
+   },
+   "cg/3d/chr/tex/LITB/LITB_head_tc08/0": {
+    "mask": "child_LITB_head.png",
+    "skin": [
+     0.964,
+     0.8959,
+     0.7652
+    ],
+    "tc": 8
+   },
+   "cg/3d/chr/tex/LITB/LITB_head_tc09/0": {
+    "mask": "child_LITB_head.png",
+    "skin": [
+     0.964,
+     0.8959,
+     0.7652
+    ],
+    "tc": 9
+   },
+   "cg/3d/chr/tex/LITB/LITB_head_tc10/0": {
+    "mask": "child_LITB_head.png",
+    "skin": [
+     0.964,
+     0.8959,
+     0.7652
+    ],
+    "tc": 10
+   },
+   "cg/3d/chr/tex/LITB/LITB_head_tc11/0": {
+    "mask": "child_LITB_head.png",
+    "skin": [
+     0.964,
+     0.8959,
+     0.7652
+    ],
+    "tc": 11
+   },
+   "cg/3d/chr/tex/LITB/LITB_head_tc12/0": {
+    "mask": "child_LITB_head.png",
+    "skin": [
+     0.964,
+     0.8959,
+     0.7652
+    ],
+    "tc": 12
+   },
+   "cg/3d/chr/tex/LITB/LITB_head_tc13/0": {
+    "mask": "child_LITB_head.png",
+    "skin": [
+     0.964,
+     0.8959,
+     0.7652
+    ],
+    "tc": 13
+   },
+   "cg/3d/chr/tex/LITB/LITB_head_tc14/0": {
+    "mask": "child_LITB_head.png",
+    "skin": [
+     0.964,
+     0.8959,
+     0.7652
+    ],
+    "tc": 14
+   },
+   "cg/3d/chr/tex/LITB/LITB_head_tc15/0": {
+    "mask": "child_LITB_head.png",
+    "skin": [
+     0.964,
+     0.8959,
+     0.7652
+    ],
+    "tc": 15
+   },
+   "cg/3d/chr/tex/LITB/LITB_head_tc16/0": {
+    "mask": "child_LITB_head.png",
+    "skin": [
+     0.964,
+     0.8959,
+     0.7652
+    ],
+    "tc": 16
+   },
+   "cg/3d/chr/tex/LITB/LITB_head_tc17/0": {
+    "mask": "child_LITB_head.png",
+    "skin": [
+     0.964,
+     0.8959,
+     0.7652
+    ],
+    "tc": 17
+   },
+   "cg/3d/chr/tex/LITB/LITB_head_tc18/0": {
+    "mask": "child_LITB_head.png",
+    "skin": [
+     0.964,
+     0.8959,
+     0.7652
+    ],
+    "tc": 18
+   },
+   "cg/3d/chr/tex/LITB/LITB_head_tc19/0": {
+    "mask": "child_LITB_head.png",
+    "skin": [
+     0.964,
+     0.8959,
+     0.7652
+    ],
+    "tc": 19
+   },
+   "cg/3d/chr/tex/LITB/LITB_head_tc20/0": {
+    "mask": "child_LITB_head.png",
+    "skin": [
+     0.964,
+     0.8959,
+     0.7652
+    ],
+    "tc": 20
+   },
+   "cg/3d/chr/tex/LITB/LITB_head_tc21/0": {
+    "mask": "child_LITB_head.png",
+    "skin": [
+     0.964,
+     0.8959,
+     0.7652
+    ],
+    "tc": 21
+   },
+   "cg/3d/chr/tex/LITB/LITB_facial_tc00/0": {
+    "mask": "child_LITB_facial.png",
+    "skin": [
+     0.964,
+     0.8959,
+     0.7652
+    ],
+    "tc": 0
+   },
+   "cg/3d/chr/tex/LITB/LITB_facial_tc01/0": {
+    "mask": "child_LITB_facial.png",
+    "skin": [
+     0.964,
+     0.8959,
+     0.7652
+    ],
+    "tc": 1
+   },
+   "cg/3d/chr/tex/LITB/LITB_facial_tc02/0": {
+    "mask": "child_LITB_facial.png",
+    "skin": [
+     0.964,
+     0.8959,
+     0.7652
+    ],
+    "tc": 2
+   },
+   "cg/3d/chr/tex/LITB/LITB_facial_tc03/0": {
+    "mask": "child_LITB_facial.png",
+    "skin": [
+     0.964,
+     0.8959,
+     0.7652
+    ],
+    "tc": 3
+   },
+   "cg/3d/chr/tex/LITB/LITB_facial_tc04/0": {
+    "mask": "child_LITB_facial.png",
+    "skin": [
+     0.964,
+     0.8959,
+     0.7652
+    ],
+    "tc": 4
+   },
+   "cg/3d/chr/tex/LITB/LITB_facial_tc05/0": {
+    "mask": "child_LITB_facial.png",
+    "skin": [
+     0.964,
+     0.8959,
+     0.7652
+    ],
+    "tc": 5
+   },
+   "cg/3d/chr/tex/LITB/LITB_facial_tc06/0": {
+    "mask": "child_LITB_facial.png",
+    "skin": [
+     0.964,
+     0.8959,
+     0.7652
+    ],
+    "tc": 6
+   },
+   "cg/3d/chr/tex/LITB/LITB_facial_tc07/0": {
+    "mask": "child_LITB_facial.png",
+    "skin": [
+     0.964,
+     0.8959,
+     0.7652
+    ],
+    "tc": 7
+   },
+   "cg/3d/chr/tex/LITB/LITB_facial_tc08/0": {
+    "mask": "child_LITB_facial.png",
+    "skin": [
+     0.964,
+     0.8959,
+     0.7652
+    ],
+    "tc": 8
+   },
+   "cg/3d/chr/tex/LITB/LITB_facial_tc09/0": {
+    "mask": "child_LITB_facial.png",
+    "skin": [
+     0.964,
+     0.8959,
+     0.7652
+    ],
+    "tc": 9
+   },
+   "cg/3d/chr/tex/LITB/LITB_facial_tc10/0": {
+    "mask": "child_LITB_facial.png",
+    "skin": [
+     0.964,
+     0.8959,
+     0.7652
+    ],
+    "tc": 10
+   },
+   "cg/3d/chr/tex/LITB/LITB_facial_tc11/0": {
+    "mask": "child_LITB_facial.png",
+    "skin": [
+     0.964,
+     0.8959,
+     0.7652
+    ],
+    "tc": 11
+   },
+   "cg/3d/chr/tex/LITB/LITB_facial_tc12/0": {
+    "mask": "child_LITB_facial.png",
+    "skin": [
+     0.964,
+     0.8959,
+     0.7652
+    ],
+    "tc": 12
+   },
+   "cg/3d/chr/tex/LITB/LITB_facial_tc13/0": {
+    "mask": "child_LITB_facial.png",
+    "skin": [
+     0.964,
+     0.8959,
+     0.7652
+    ],
+    "tc": 13
+   },
+   "cg/3d/chr/tex/LITB/LITB_facial_tc14/0": {
+    "mask": "child_LITB_facial.png",
+    "skin": [
+     0.964,
+     0.8959,
+     0.7652
+    ],
+    "tc": 14
+   },
+   "cg/3d/chr/tex/LITB/LITB_facial_tc15/0": {
+    "mask": "child_LITB_facial.png",
+    "skin": [
+     0.964,
+     0.8959,
+     0.7652
+    ],
+    "tc": 15
+   },
+   "cg/3d/chr/tex/LITB/LITB_facial_tc16/0": {
+    "mask": "child_LITB_facial.png",
+    "skin": [
+     0.964,
+     0.8959,
+     0.7652
+    ],
+    "tc": 16
+   },
+   "cg/3d/chr/tex/LITB/LITB_facial_tc17/0": {
+    "mask": "child_LITB_facial.png",
+    "skin": [
+     0.964,
+     0.8959,
+     0.7652
+    ],
+    "tc": 17
+   },
+   "cg/3d/chr/tex/LITB/LITB_facial_tc18/0": {
+    "mask": "child_LITB_facial.png",
+    "skin": [
+     0.964,
+     0.8959,
+     0.7652
+    ],
+    "tc": 18
+   },
+   "cg/3d/chr/tex/LITB/LITB_facial_tc19/0": {
+    "mask": "child_LITB_facial.png",
+    "skin": [
+     0.964,
+     0.8959,
+     0.7652
+    ],
+    "tc": 19
+   },
+   "cg/3d/chr/tex/LITB/LITB_facial_tc20/0": {
+    "mask": "child_LITB_facial.png",
+    "skin": [
+     0.964,
+     0.8959,
+     0.7652
+    ],
+    "tc": 20
+   },
+   "cg/3d/chr/tex/LITB/LITB_facial_tc21/0": {
+    "mask": "child_LITB_facial.png",
+    "skin": [
+     0.964,
+     0.8959,
+     0.7652
+    ],
+    "tc": 21
+   },
+   "cg/3d/chr/tex/LITG/LITG_head_tc00/0": {
+    "mask": "child_LITG_head.png",
+    "skin": [
+     0.964,
+     0.896,
+     0.7652
+    ],
+    "tc": 0
+   },
+   "cg/3d/chr/tex/LITG/LITG_head_tc01/0": {
+    "mask": "child_LITG_head.png",
+    "skin": [
+     0.964,
+     0.896,
+     0.7652
+    ],
+    "tc": 1
+   },
+   "cg/3d/chr/tex/LITG/LITG_head_tc02/0": {
+    "mask": "child_LITG_head.png",
+    "skin": [
+     0.964,
+     0.896,
+     0.7652
+    ],
+    "tc": 2
+   },
+   "cg/3d/chr/tex/LITG/LITG_head_tc03/0": {
+    "mask": "child_LITG_head.png",
+    "skin": [
+     0.964,
+     0.896,
+     0.7652
+    ],
+    "tc": 3
+   },
+   "cg/3d/chr/tex/LITG/LITG_head_tc04/0": {
+    "mask": "child_LITG_head.png",
+    "skin": [
+     0.964,
+     0.896,
+     0.7652
+    ],
+    "tc": 4
+   },
+   "cg/3d/chr/tex/LITG/LITG_head_tc05/0": {
+    "mask": "child_LITG_head.png",
+    "skin": [
+     0.964,
+     0.896,
+     0.7652
+    ],
+    "tc": 5
+   },
+   "cg/3d/chr/tex/LITG/LITG_head_tc06/0": {
+    "mask": "child_LITG_head.png",
+    "skin": [
+     0.964,
+     0.896,
+     0.7652
+    ],
+    "tc": 6
+   },
+   "cg/3d/chr/tex/LITG/LITG_head_tc07/0": {
+    "mask": "child_LITG_head.png",
+    "skin": [
+     0.964,
+     0.896,
+     0.7652
+    ],
+    "tc": 7
+   },
+   "cg/3d/chr/tex/LITG/LITG_head_tc08/0": {
+    "mask": "child_LITG_head.png",
+    "skin": [
+     0.964,
+     0.896,
+     0.7652
+    ],
+    "tc": 8
+   },
+   "cg/3d/chr/tex/LITG/LITG_head_tc09/0": {
+    "mask": "child_LITG_head.png",
+    "skin": [
+     0.964,
+     0.896,
+     0.7652
+    ],
+    "tc": 9
+   },
+   "cg/3d/chr/tex/LITG/LITG_head_tc10/0": {
+    "mask": "child_LITG_head.png",
+    "skin": [
+     0.964,
+     0.896,
+     0.7652
+    ],
+    "tc": 10
+   },
+   "cg/3d/chr/tex/LITG/LITG_head_tc11/0": {
+    "mask": "child_LITG_head.png",
+    "skin": [
+     0.964,
+     0.896,
+     0.7652
+    ],
+    "tc": 11
+   },
+   "cg/3d/chr/tex/LITG/LITG_head_tc12/0": {
+    "mask": "child_LITG_head.png",
+    "skin": [
+     0.964,
+     0.896,
+     0.7652
+    ],
+    "tc": 12
+   },
+   "cg/3d/chr/tex/LITG/LITG_head_tc13/0": {
+    "mask": "child_LITG_head.png",
+    "skin": [
+     0.964,
+     0.896,
+     0.7652
+    ],
+    "tc": 13
+   },
+   "cg/3d/chr/tex/LITG/LITG_head_tc14/0": {
+    "mask": "child_LITG_head.png",
+    "skin": [
+     0.964,
+     0.896,
+     0.7652
+    ],
+    "tc": 14
+   },
+   "cg/3d/chr/tex/LITG/LITG_head_tc15/0": {
+    "mask": "child_LITG_head.png",
+    "skin": [
+     0.964,
+     0.896,
+     0.7652
+    ],
+    "tc": 15
+   },
+   "cg/3d/chr/tex/LITG/LITG_head_tc16/0": {
+    "mask": "child_LITG_head.png",
+    "skin": [
+     0.964,
+     0.896,
+     0.7652
+    ],
+    "tc": 16
+   },
+   "cg/3d/chr/tex/LITG/LITG_head_tc17/0": {
+    "mask": "child_LITG_head.png",
+    "skin": [
+     0.964,
+     0.896,
+     0.7652
+    ],
+    "tc": 17
+   },
+   "cg/3d/chr/tex/LITG/LITG_head_tc18/0": {
+    "mask": "child_LITG_head.png",
+    "skin": [
+     0.964,
+     0.896,
+     0.7652
+    ],
+    "tc": 18
+   },
+   "cg/3d/chr/tex/LITG/LITG_head_tc19/0": {
+    "mask": "child_LITG_head.png",
+    "skin": [
+     0.964,
+     0.896,
+     0.7652
+    ],
+    "tc": 19
+   },
+   "cg/3d/chr/tex/LITG/LITG_head_tc20/0": {
+    "mask": "child_LITG_head.png",
+    "skin": [
+     0.964,
+     0.896,
+     0.7652
+    ],
+    "tc": 20
+   },
+   "cg/3d/chr/tex/LITG/LITG_head_tc21/0": {
+    "mask": "child_LITG_head.png",
+    "skin": [
+     0.964,
+     0.896,
+     0.7652
+    ],
+    "tc": 21
+   },
+   "cg/3d/chr/tex/LITG/LITG_facial_tc00/0": {
+    "mask": "child_LITG_facial.png",
+    "skin": [
+     0.964,
+     0.896,
+     0.7652
+    ],
+    "tc": 0
+   },
+   "cg/3d/chr/tex/LITG/LITG_facial_tc01/0": {
+    "mask": "child_LITG_facial.png",
+    "skin": [
+     0.964,
+     0.896,
+     0.7652
+    ],
+    "tc": 1
+   },
+   "cg/3d/chr/tex/LITG/LITG_facial_tc02/0": {
+    "mask": "child_LITG_facial.png",
+    "skin": [
+     0.964,
+     0.896,
+     0.7652
+    ],
+    "tc": 2
+   },
+   "cg/3d/chr/tex/LITG/LITG_facial_tc03/0": {
+    "mask": "child_LITG_facial.png",
+    "skin": [
+     0.964,
+     0.896,
+     0.7652
+    ],
+    "tc": 3
+   },
+   "cg/3d/chr/tex/LITG/LITG_facial_tc04/0": {
+    "mask": "child_LITG_facial.png",
+    "skin": [
+     0.964,
+     0.896,
+     0.7652
+    ],
+    "tc": 4
+   },
+   "cg/3d/chr/tex/LITG/LITG_facial_tc05/0": {
+    "mask": "child_LITG_facial.png",
+    "skin": [
+     0.964,
+     0.896,
+     0.7652
+    ],
+    "tc": 5
+   },
+   "cg/3d/chr/tex/LITG/LITG_facial_tc06/0": {
+    "mask": "child_LITG_facial.png",
+    "skin": [
+     0.964,
+     0.896,
+     0.7652
+    ],
+    "tc": 6
+   },
+   "cg/3d/chr/tex/LITG/LITG_facial_tc07/0": {
+    "mask": "child_LITG_facial.png",
+    "skin": [
+     0.964,
+     0.896,
+     0.7652
+    ],
+    "tc": 7
+   },
+   "cg/3d/chr/tex/LITG/LITG_facial_tc08/0": {
+    "mask": "child_LITG_facial.png",
+    "skin": [
+     0.964,
+     0.896,
+     0.7652
+    ],
+    "tc": 8
+   },
+   "cg/3d/chr/tex/LITG/LITG_facial_tc09/0": {
+    "mask": "child_LITG_facial.png",
+    "skin": [
+     0.964,
+     0.896,
+     0.7652
+    ],
+    "tc": 9
+   },
+   "cg/3d/chr/tex/LITG/LITG_facial_tc10/0": {
+    "mask": "child_LITG_facial.png",
+    "skin": [
+     0.964,
+     0.896,
+     0.7652
+    ],
+    "tc": 10
+   },
+   "cg/3d/chr/tex/LITG/LITG_facial_tc11/0": {
+    "mask": "child_LITG_facial.png",
+    "skin": [
+     0.964,
+     0.896,
+     0.7652
+    ],
+    "tc": 11
+   },
+   "cg/3d/chr/tex/LITG/LITG_facial_tc12/0": {
+    "mask": "child_LITG_facial.png",
+    "skin": [
+     0.964,
+     0.896,
+     0.7652
+    ],
+    "tc": 12
+   },
+   "cg/3d/chr/tex/LITG/LITG_facial_tc13/0": {
+    "mask": "child_LITG_facial.png",
+    "skin": [
+     0.964,
+     0.896,
+     0.7652
+    ],
+    "tc": 13
+   },
+   "cg/3d/chr/tex/LITG/LITG_facial_tc14/0": {
+    "mask": "child_LITG_facial.png",
+    "skin": [
+     0.964,
+     0.896,
+     0.7652
+    ],
+    "tc": 14
+   },
+   "cg/3d/chr/tex/LITG/LITG_facial_tc15/0": {
+    "mask": "child_LITG_facial.png",
+    "skin": [
+     0.964,
+     0.896,
+     0.7652
+    ],
+    "tc": 15
+   },
+   "cg/3d/chr/tex/LITG/LITG_facial_tc16/0": {
+    "mask": "child_LITG_facial.png",
+    "skin": [
+     0.964,
+     0.896,
+     0.7652
+    ],
+    "tc": 16
+   },
+   "cg/3d/chr/tex/LITG/LITG_facial_tc17/0": {
+    "mask": "child_LITG_facial.png",
+    "skin": [
+     0.964,
+     0.896,
+     0.7652
+    ],
+    "tc": 17
+   },
+   "cg/3d/chr/tex/LITG/LITG_facial_tc18/0": {
+    "mask": "child_LITG_facial.png",
+    "skin": [
+     0.964,
+     0.896,
+     0.7652
+    ],
+    "tc": 18
+   },
+   "cg/3d/chr/tex/LITG/LITG_facial_tc19/0": {
+    "mask": "child_LITG_facial.png",
+    "skin": [
+     0.964,
+     0.896,
+     0.7652
+    ],
+    "tc": 19
+   },
+   "cg/3d/chr/tex/LITG/LITG_facial_tc20/0": {
+    "mask": "child_LITG_facial.png",
+    "skin": [
+     0.964,
+     0.896,
+     0.7652
+    ],
+    "tc": 20
+   },
+   "cg/3d/chr/tex/LITG/LITG_facial_tc21/0": {
+    "mask": "child_LITG_facial.png",
+    "skin": [
+     0.964,
+     0.896,
+     0.7652
+    ],
+    "tc": 21
+   },
+   "cg/3d/chr/tex/BOYA/BOYA_head_tc00/0": {
+    "mask": "child_BOYA_head.png",
+    "skin": [
+     0.9397,
+     0.8319,
+     0.6678
+    ],
+    "tc": 0
+   },
+   "cg/3d/chr/tex/BOYA/BOYA_head_tc01/0": {
+    "mask": "child_BOYA_head.png",
+    "skin": [
+     0.9397,
+     0.8319,
+     0.6678
+    ],
+    "tc": 1
+   },
+   "cg/3d/chr/tex/BOYA/BOYA_head_tc02/0": {
+    "mask": "child_BOYA_head.png",
+    "skin": [
+     0.9397,
+     0.8319,
+     0.6678
+    ],
+    "tc": 2
+   },
+   "cg/3d/chr/tex/BOYA/BOYA_head_tc03/0": {
+    "mask": "child_BOYA_head.png",
+    "skin": [
+     0.9397,
+     0.8319,
+     0.6678
+    ],
+    "tc": 3
+   },
+   "cg/3d/chr/tex/BOYA/BOYA_head_tc04/0": {
+    "mask": "child_BOYA_head.png",
+    "skin": [
+     0.9397,
+     0.8319,
+     0.6678
+    ],
+    "tc": 4
+   },
+   "cg/3d/chr/tex/BOYA/BOYA_head_tc05/0": {
+    "mask": "child_BOYA_head.png",
+    "skin": [
+     0.9397,
+     0.8319,
+     0.6678
+    ],
+    "tc": 5
+   },
+   "cg/3d/chr/tex/BOYA/BOYA_head_tc06/0": {
+    "mask": "child_BOYA_head.png",
+    "skin": [
+     0.9397,
+     0.8319,
+     0.6678
+    ],
+    "tc": 6
+   },
+   "cg/3d/chr/tex/BOYA/BOYA_head_tc07/0": {
+    "mask": "child_BOYA_head.png",
+    "skin": [
+     0.9397,
+     0.8319,
+     0.6678
+    ],
+    "tc": 7
+   },
+   "cg/3d/chr/tex/BOYA/BOYA_head_tc08/0": {
+    "mask": "child_BOYA_head.png",
+    "skin": [
+     0.9397,
+     0.8319,
+     0.6678
+    ],
+    "tc": 8
+   },
+   "cg/3d/chr/tex/BOYA/BOYA_head_tc09/0": {
+    "mask": "child_BOYA_head.png",
+    "skin": [
+     0.9397,
+     0.8319,
+     0.6678
+    ],
+    "tc": 9
+   },
+   "cg/3d/chr/tex/BOYA/BOYA_head_tc10/0": {
+    "mask": "child_BOYA_head.png",
+    "skin": [
+     0.9397,
+     0.8319,
+     0.6678
+    ],
+    "tc": 10
+   },
+   "cg/3d/chr/tex/BOYA/BOYA_head_tc11/0": {
+    "mask": "child_BOYA_head.png",
+    "skin": [
+     0.9397,
+     0.8319,
+     0.6678
+    ],
+    "tc": 11
+   },
+   "cg/3d/chr/tex/BOYA/BOYA_head_tc12/0": {
+    "mask": "child_BOYA_head.png",
+    "skin": [
+     0.9397,
+     0.8319,
+     0.6678
+    ],
+    "tc": 12
+   },
+   "cg/3d/chr/tex/BOYA/BOYA_head_tc13/0": {
+    "mask": "child_BOYA_head.png",
+    "skin": [
+     0.9397,
+     0.8319,
+     0.6678
+    ],
+    "tc": 13
+   },
+   "cg/3d/chr/tex/BOYA/BOYA_head_tc14/0": {
+    "mask": "child_BOYA_head.png",
+    "skin": [
+     0.9397,
+     0.8319,
+     0.6678
+    ],
+    "tc": 14
+   },
+   "cg/3d/chr/tex/BOYA/BOYA_head_tc15/0": {
+    "mask": "child_BOYA_head.png",
+    "skin": [
+     0.9397,
+     0.8319,
+     0.6678
+    ],
+    "tc": 15
+   },
+   "cg/3d/chr/tex/BOYA/BOYA_head_tc16/0": {
+    "mask": "child_BOYA_head.png",
+    "skin": [
+     0.9397,
+     0.8319,
+     0.6678
+    ],
+    "tc": 16
+   },
+   "cg/3d/chr/tex/BOYA/BOYA_head_tc17/0": {
+    "mask": "child_BOYA_head.png",
+    "skin": [
+     0.9397,
+     0.8319,
+     0.6678
+    ],
+    "tc": 17
+   },
+   "cg/3d/chr/tex/BOYA/BOYA_head_tc18/0": {
+    "mask": "child_BOYA_head.png",
+    "skin": [
+     0.9397,
+     0.8319,
+     0.6678
+    ],
+    "tc": 18
+   },
+   "cg/3d/chr/tex/BOYA/BOYA_head_tc19/0": {
+    "mask": "child_BOYA_head.png",
+    "skin": [
+     0.9397,
+     0.8319,
+     0.6678
+    ],
+    "tc": 19
+   },
+   "cg/3d/chr/tex/BOYA/BOYA_head_tc20/0": {
+    "mask": "child_BOYA_head.png",
+    "skin": [
+     0.9397,
+     0.8319,
+     0.6678
+    ],
+    "tc": 20
+   },
+   "cg/3d/chr/tex/BOYA/BOYA_head_tc21/0": {
+    "mask": "child_BOYA_head.png",
+    "skin": [
+     0.9397,
+     0.8319,
+     0.6678
+    ],
+    "tc": 21
+   },
+   "cg/3d/chr/tex/BOYA/BOYA_facial_tc00/0": {
+    "mask": "child_BOYA_facial.png",
+    "skin": [
+     0.9397,
+     0.8319,
+     0.6678
+    ],
+    "tc": 0
+   },
+   "cg/3d/chr/tex/BOYA/BOYA_facial_tc01/0": {
+    "mask": "child_BOYA_facial.png",
+    "skin": [
+     0.9397,
+     0.8319,
+     0.6678
+    ],
+    "tc": 1
+   },
+   "cg/3d/chr/tex/BOYA/BOYA_facial_tc02/0": {
+    "mask": "child_BOYA_facial.png",
+    "skin": [
+     0.9397,
+     0.8319,
+     0.6678
+    ],
+    "tc": 2
+   },
+   "cg/3d/chr/tex/BOYA/BOYA_facial_tc03/0": {
+    "mask": "child_BOYA_facial.png",
+    "skin": [
+     0.9397,
+     0.8319,
+     0.6678
+    ],
+    "tc": 3
+   },
+   "cg/3d/chr/tex/BOYA/BOYA_facial_tc04/0": {
+    "mask": "child_BOYA_facial.png",
+    "skin": [
+     0.9397,
+     0.8319,
+     0.6678
+    ],
+    "tc": 4
+   },
+   "cg/3d/chr/tex/BOYA/BOYA_facial_tc05/0": {
+    "mask": "child_BOYA_facial.png",
+    "skin": [
+     0.9397,
+     0.8319,
+     0.6678
+    ],
+    "tc": 5
+   },
+   "cg/3d/chr/tex/BOYA/BOYA_facial_tc06/0": {
+    "mask": "child_BOYA_facial.png",
+    "skin": [
+     0.9397,
+     0.8319,
+     0.6678
+    ],
+    "tc": 6
+   },
+   "cg/3d/chr/tex/BOYA/BOYA_facial_tc07/0": {
+    "mask": "child_BOYA_facial.png",
+    "skin": [
+     0.9397,
+     0.8319,
+     0.6678
+    ],
+    "tc": 7
+   },
+   "cg/3d/chr/tex/BOYA/BOYA_facial_tc08/0": {
+    "mask": "child_BOYA_facial.png",
+    "skin": [
+     0.9397,
+     0.8319,
+     0.6678
+    ],
+    "tc": 8
+   },
+   "cg/3d/chr/tex/BOYA/BOYA_facial_tc09/0": {
+    "mask": "child_BOYA_facial.png",
+    "skin": [
+     0.9397,
+     0.8319,
+     0.6678
+    ],
+    "tc": 9
+   },
+   "cg/3d/chr/tex/BOYA/BOYA_facial_tc10/0": {
+    "mask": "child_BOYA_facial.png",
+    "skin": [
+     0.9397,
+     0.8319,
+     0.6678
+    ],
+    "tc": 10
+   },
+   "cg/3d/chr/tex/BOYA/BOYA_facial_tc11/0": {
+    "mask": "child_BOYA_facial.png",
+    "skin": [
+     0.9397,
+     0.8319,
+     0.6678
+    ],
+    "tc": 11
+   },
+   "cg/3d/chr/tex/BOYA/BOYA_facial_tc12/0": {
+    "mask": "child_BOYA_facial.png",
+    "skin": [
+     0.9397,
+     0.8319,
+     0.6678
+    ],
+    "tc": 12
+   },
+   "cg/3d/chr/tex/BOYA/BOYA_facial_tc13/0": {
+    "mask": "child_BOYA_facial.png",
+    "skin": [
+     0.9397,
+     0.8319,
+     0.6678
+    ],
+    "tc": 13
+   },
+   "cg/3d/chr/tex/BOYA/BOYA_facial_tc14/0": {
+    "mask": "child_BOYA_facial.png",
+    "skin": [
+     0.9397,
+     0.8319,
+     0.6678
+    ],
+    "tc": 14
+   },
+   "cg/3d/chr/tex/BOYA/BOYA_facial_tc15/0": {
+    "mask": "child_BOYA_facial.png",
+    "skin": [
+     0.9397,
+     0.8319,
+     0.6678
+    ],
+    "tc": 15
+   },
+   "cg/3d/chr/tex/BOYA/BOYA_facial_tc16/0": {
+    "mask": "child_BOYA_facial.png",
+    "skin": [
+     0.9397,
+     0.8319,
+     0.6678
+    ],
+    "tc": 16
+   },
+   "cg/3d/chr/tex/BOYA/BOYA_facial_tc17/0": {
+    "mask": "child_BOYA_facial.png",
+    "skin": [
+     0.9397,
+     0.8319,
+     0.6678
+    ],
+    "tc": 17
+   },
+   "cg/3d/chr/tex/BOYA/BOYA_facial_tc18/0": {
+    "mask": "child_BOYA_facial.png",
+    "skin": [
+     0.9397,
+     0.8319,
+     0.6678
+    ],
+    "tc": 18
+   },
+   "cg/3d/chr/tex/BOYA/BOYA_facial_tc19/0": {
+    "mask": "child_BOYA_facial.png",
+    "skin": [
+     0.9397,
+     0.8319,
+     0.6678
+    ],
+    "tc": 19
+   },
+   "cg/3d/chr/tex/BOYA/BOYA_facial_tc20/0": {
+    "mask": "child_BOYA_facial.png",
+    "skin": [
+     0.9397,
+     0.8319,
+     0.6678
+    ],
+    "tc": 20
+   },
+   "cg/3d/chr/tex/BOYA/BOYA_facial_tc21/0": {
+    "mask": "child_BOYA_facial.png",
+    "skin": [
+     0.9397,
+     0.8319,
+     0.6678
+    ],
+    "tc": 21
+   },
+   "cg/3d/chr/tex/BOYB/BOYB_head_tc00/0": {
+    "mask": "child_BOYB_head.png",
+    "skin": [
+     0.9483,
+     0.8539,
+     0.6885
+    ],
+    "tc": 0
+   },
+   "cg/3d/chr/tex/BOYB/BOYB_head_tc01/0": {
+    "mask": "child_BOYB_head.png",
+    "skin": [
+     0.9483,
+     0.8539,
+     0.6885
+    ],
+    "tc": 1
+   },
+   "cg/3d/chr/tex/BOYB/BOYB_head_tc02/0": {
+    "mask": "child_BOYB_head.png",
+    "skin": [
+     0.9483,
+     0.8539,
+     0.6885
+    ],
+    "tc": 2
+   },
+   "cg/3d/chr/tex/BOYB/BOYB_head_tc03/0": {
+    "mask": "child_BOYB_head.png",
+    "skin": [
+     0.9483,
+     0.8539,
+     0.6885
+    ],
+    "tc": 3
+   },
+   "cg/3d/chr/tex/BOYB/BOYB_head_tc04/0": {
+    "mask": "child_BOYB_head.png",
+    "skin": [
+     0.9483,
+     0.8539,
+     0.6885
+    ],
+    "tc": 4
+   },
+   "cg/3d/chr/tex/BOYB/BOYB_head_tc05/0": {
+    "mask": "child_BOYB_head.png",
+    "skin": [
+     0.9483,
+     0.8539,
+     0.6885
+    ],
+    "tc": 5
+   },
+   "cg/3d/chr/tex/BOYB/BOYB_head_tc06/0": {
+    "mask": "child_BOYB_head.png",
+    "skin": [
+     0.9483,
+     0.8539,
+     0.6885
+    ],
+    "tc": 6
+   },
+   "cg/3d/chr/tex/BOYB/BOYB_head_tc07/0": {
+    "mask": "child_BOYB_head.png",
+    "skin": [
+     0.9483,
+     0.8539,
+     0.6885
+    ],
+    "tc": 7
+   },
+   "cg/3d/chr/tex/BOYB/BOYB_head_tc08/0": {
+    "mask": "child_BOYB_head.png",
+    "skin": [
+     0.9483,
+     0.8539,
+     0.6885
+    ],
+    "tc": 8
+   },
+   "cg/3d/chr/tex/BOYB/BOYB_head_tc09/0": {
+    "mask": "child_BOYB_head.png",
+    "skin": [
+     0.9483,
+     0.8539,
+     0.6885
+    ],
+    "tc": 9
+   },
+   "cg/3d/chr/tex/BOYB/BOYB_head_tc10/0": {
+    "mask": "child_BOYB_head.png",
+    "skin": [
+     0.9483,
+     0.8539,
+     0.6885
+    ],
+    "tc": 10
+   },
+   "cg/3d/chr/tex/BOYB/BOYB_head_tc11/0": {
+    "mask": "child_BOYB_head.png",
+    "skin": [
+     0.9483,
+     0.8539,
+     0.6885
+    ],
+    "tc": 11
+   },
+   "cg/3d/chr/tex/BOYB/BOYB_head_tc12/0": {
+    "mask": "child_BOYB_head.png",
+    "skin": [
+     0.9483,
+     0.8539,
+     0.6885
+    ],
+    "tc": 12
+   },
+   "cg/3d/chr/tex/BOYB/BOYB_head_tc13/0": {
+    "mask": "child_BOYB_head.png",
+    "skin": [
+     0.9483,
+     0.8539,
+     0.6885
+    ],
+    "tc": 13
+   },
+   "cg/3d/chr/tex/BOYB/BOYB_head_tc14/0": {
+    "mask": "child_BOYB_head.png",
+    "skin": [
+     0.9483,
+     0.8539,
+     0.6885
+    ],
+    "tc": 14
+   },
+   "cg/3d/chr/tex/BOYB/BOYB_head_tc15/0": {
+    "mask": "child_BOYB_head.png",
+    "skin": [
+     0.9483,
+     0.8539,
+     0.6885
+    ],
+    "tc": 15
+   },
+   "cg/3d/chr/tex/BOYB/BOYB_head_tc16/0": {
+    "mask": "child_BOYB_head.png",
+    "skin": [
+     0.9483,
+     0.8539,
+     0.6885
+    ],
+    "tc": 16
+   },
+   "cg/3d/chr/tex/BOYB/BOYB_head_tc17/0": {
+    "mask": "child_BOYB_head.png",
+    "skin": [
+     0.9483,
+     0.8539,
+     0.6885
+    ],
+    "tc": 17
+   },
+   "cg/3d/chr/tex/BOYB/BOYB_head_tc18/0": {
+    "mask": "child_BOYB_head.png",
+    "skin": [
+     0.9483,
+     0.8539,
+     0.6885
+    ],
+    "tc": 18
+   },
+   "cg/3d/chr/tex/BOYB/BOYB_head_tc19/0": {
+    "mask": "child_BOYB_head.png",
+    "skin": [
+     0.9483,
+     0.8539,
+     0.6885
+    ],
+    "tc": 19
+   },
+   "cg/3d/chr/tex/BOYB/BOYB_head_tc20/0": {
+    "mask": "child_BOYB_head.png",
+    "skin": [
+     0.9483,
+     0.8539,
+     0.6885
+    ],
+    "tc": 20
+   },
+   "cg/3d/chr/tex/BOYB/BOYB_head_tc21/0": {
+    "mask": "child_BOYB_head.png",
+    "skin": [
+     0.9483,
+     0.8539,
+     0.6885
+    ],
+    "tc": 21
+   },
+   "cg/3d/chr/tex/BOYB/BOYB_facial_tc00/0": {
+    "mask": "child_BOYB_facial.png",
+    "skin": [
+     0.9483,
+     0.8539,
+     0.6885
+    ],
+    "tc": 0
+   },
+   "cg/3d/chr/tex/BOYB/BOYB_facial_tc01/0": {
+    "mask": "child_BOYB_facial.png",
+    "skin": [
+     0.9483,
+     0.8539,
+     0.6885
+    ],
+    "tc": 1
+   },
+   "cg/3d/chr/tex/BOYB/BOYB_facial_tc02/0": {
+    "mask": "child_BOYB_facial.png",
+    "skin": [
+     0.9483,
+     0.8539,
+     0.6885
+    ],
+    "tc": 2
+   },
+   "cg/3d/chr/tex/BOYB/BOYB_facial_tc03/0": {
+    "mask": "child_BOYB_facial.png",
+    "skin": [
+     0.9483,
+     0.8539,
+     0.6885
+    ],
+    "tc": 3
+   },
+   "cg/3d/chr/tex/BOYB/BOYB_facial_tc04/0": {
+    "mask": "child_BOYB_facial.png",
+    "skin": [
+     0.9483,
+     0.8539,
+     0.6885
+    ],
+    "tc": 4
+   },
+   "cg/3d/chr/tex/BOYB/BOYB_facial_tc05/0": {
+    "mask": "child_BOYB_facial.png",
+    "skin": [
+     0.9483,
+     0.8539,
+     0.6885
+    ],
+    "tc": 5
+   },
+   "cg/3d/chr/tex/BOYB/BOYB_facial_tc06/0": {
+    "mask": "child_BOYB_facial.png",
+    "skin": [
+     0.9483,
+     0.8539,
+     0.6885
+    ],
+    "tc": 6
+   },
+   "cg/3d/chr/tex/BOYB/BOYB_facial_tc07/0": {
+    "mask": "child_BOYB_facial.png",
+    "skin": [
+     0.9483,
+     0.8539,
+     0.6885
+    ],
+    "tc": 7
+   },
+   "cg/3d/chr/tex/BOYB/BOYB_facial_tc08/0": {
+    "mask": "child_BOYB_facial.png",
+    "skin": [
+     0.9483,
+     0.8539,
+     0.6885
+    ],
+    "tc": 8
+   },
+   "cg/3d/chr/tex/BOYB/BOYB_facial_tc09/0": {
+    "mask": "child_BOYB_facial.png",
+    "skin": [
+     0.9483,
+     0.8539,
+     0.6885
+    ],
+    "tc": 9
+   },
+   "cg/3d/chr/tex/BOYB/BOYB_facial_tc10/0": {
+    "mask": "child_BOYB_facial.png",
+    "skin": [
+     0.9483,
+     0.8539,
+     0.6885
+    ],
+    "tc": 10
+   },
+   "cg/3d/chr/tex/BOYB/BOYB_facial_tc11/0": {
+    "mask": "child_BOYB_facial.png",
+    "skin": [
+     0.9483,
+     0.8539,
+     0.6885
+    ],
+    "tc": 11
+   },
+   "cg/3d/chr/tex/BOYB/BOYB_facial_tc12/0": {
+    "mask": "child_BOYB_facial.png",
+    "skin": [
+     0.9483,
+     0.8539,
+     0.6885
+    ],
+    "tc": 12
+   },
+   "cg/3d/chr/tex/BOYB/BOYB_facial_tc13/0": {
+    "mask": "child_BOYB_facial.png",
+    "skin": [
+     0.9483,
+     0.8539,
+     0.6885
+    ],
+    "tc": 13
+   },
+   "cg/3d/chr/tex/BOYB/BOYB_facial_tc14/0": {
+    "mask": "child_BOYB_facial.png",
+    "skin": [
+     0.9483,
+     0.8539,
+     0.6885
+    ],
+    "tc": 14
+   },
+   "cg/3d/chr/tex/BOYB/BOYB_facial_tc15/0": {
+    "mask": "child_BOYB_facial.png",
+    "skin": [
+     0.9483,
+     0.8539,
+     0.6885
+    ],
+    "tc": 15
+   },
+   "cg/3d/chr/tex/BOYB/BOYB_facial_tc16/0": {
+    "mask": "child_BOYB_facial.png",
+    "skin": [
+     0.9483,
+     0.8539,
+     0.6885
+    ],
+    "tc": 16
+   },
+   "cg/3d/chr/tex/BOYB/BOYB_facial_tc17/0": {
+    "mask": "child_BOYB_facial.png",
+    "skin": [
+     0.9483,
+     0.8539,
+     0.6885
+    ],
+    "tc": 17
+   },
+   "cg/3d/chr/tex/BOYB/BOYB_facial_tc18/0": {
+    "mask": "child_BOYB_facial.png",
+    "skin": [
+     0.9483,
+     0.8539,
+     0.6885
+    ],
+    "tc": 18
+   },
+   "cg/3d/chr/tex/BOYB/BOYB_facial_tc19/0": {
+    "mask": "child_BOYB_facial.png",
+    "skin": [
+     0.9483,
+     0.8539,
+     0.6885
+    ],
+    "tc": 19
+   },
+   "cg/3d/chr/tex/BOYB/BOYB_facial_tc20/0": {
+    "mask": "child_BOYB_facial.png",
+    "skin": [
+     0.9483,
+     0.8539,
+     0.6885
+    ],
+    "tc": 20
+   },
+   "cg/3d/chr/tex/BOYB/BOYB_facial_tc21/0": {
+    "mask": "child_BOYB_facial.png",
+    "skin": [
+     0.9483,
+     0.8539,
+     0.6885
+    ],
+    "tc": 21
+   },
+   "cg/3d/chr/tex/GIRLA/GIRLA_head_tc00/0": {
+    "mask": "child_GIRLA_head.png",
+    "skin": [
+     0.9427,
+     0.8354,
+     0.6758
+    ],
+    "tc": 0
+   },
+   "cg/3d/chr/tex/GIRLA/GIRLA_head_tc01/0": {
+    "mask": "child_GIRLA_head.png",
+    "skin": [
+     0.9427,
+     0.8354,
+     0.6758
+    ],
+    "tc": 1
+   },
+   "cg/3d/chr/tex/GIRLA/GIRLA_head_tc02/0": {
+    "mask": "child_GIRLA_head.png",
+    "skin": [
+     0.9427,
+     0.8354,
+     0.6758
+    ],
+    "tc": 2
+   },
+   "cg/3d/chr/tex/GIRLA/GIRLA_head_tc03/0": {
+    "mask": "child_GIRLA_head.png",
+    "skin": [
+     0.9427,
+     0.8354,
+     0.6758
+    ],
+    "tc": 3
+   },
+   "cg/3d/chr/tex/GIRLA/GIRLA_head_tc04/0": {
+    "mask": "child_GIRLA_head.png",
+    "skin": [
+     0.9427,
+     0.8354,
+     0.6758
+    ],
+    "tc": 4
+   },
+   "cg/3d/chr/tex/GIRLA/GIRLA_head_tc05/0": {
+    "mask": "child_GIRLA_head.png",
+    "skin": [
+     0.9427,
+     0.8354,
+     0.6758
+    ],
+    "tc": 5
+   },
+   "cg/3d/chr/tex/GIRLA/GIRLA_head_tc06/0": {
+    "mask": "child_GIRLA_head.png",
+    "skin": [
+     0.9427,
+     0.8354,
+     0.6758
+    ],
+    "tc": 6
+   },
+   "cg/3d/chr/tex/GIRLA/GIRLA_head_tc07/0": {
+    "mask": "child_GIRLA_head.png",
+    "skin": [
+     0.9427,
+     0.8354,
+     0.6758
+    ],
+    "tc": 7
+   },
+   "cg/3d/chr/tex/GIRLA/GIRLA_head_tc08/0": {
+    "mask": "child_GIRLA_head.png",
+    "skin": [
+     0.9427,
+     0.8354,
+     0.6758
+    ],
+    "tc": 8
+   },
+   "cg/3d/chr/tex/GIRLA/GIRLA_head_tc09/0": {
+    "mask": "child_GIRLA_head.png",
+    "skin": [
+     0.9427,
+     0.8354,
+     0.6758
+    ],
+    "tc": 9
+   },
+   "cg/3d/chr/tex/GIRLA/GIRLA_head_tc10/0": {
+    "mask": "child_GIRLA_head.png",
+    "skin": [
+     0.9427,
+     0.8354,
+     0.6758
+    ],
+    "tc": 10
+   },
+   "cg/3d/chr/tex/GIRLA/GIRLA_head_tc11/0": {
+    "mask": "child_GIRLA_head.png",
+    "skin": [
+     0.9427,
+     0.8354,
+     0.6758
+    ],
+    "tc": 11
+   },
+   "cg/3d/chr/tex/GIRLA/GIRLA_head_tc12/0": {
+    "mask": "child_GIRLA_head.png",
+    "skin": [
+     0.9427,
+     0.8354,
+     0.6758
+    ],
+    "tc": 12
+   },
+   "cg/3d/chr/tex/GIRLA/GIRLA_head_tc13/0": {
+    "mask": "child_GIRLA_head.png",
+    "skin": [
+     0.9427,
+     0.8354,
+     0.6758
+    ],
+    "tc": 13
+   },
+   "cg/3d/chr/tex/GIRLA/GIRLA_head_tc14/0": {
+    "mask": "child_GIRLA_head.png",
+    "skin": [
+     0.9427,
+     0.8354,
+     0.6758
+    ],
+    "tc": 14
+   },
+   "cg/3d/chr/tex/GIRLA/GIRLA_head_tc15/0": {
+    "mask": "child_GIRLA_head.png",
+    "skin": [
+     0.9427,
+     0.8354,
+     0.6758
+    ],
+    "tc": 15
+   },
+   "cg/3d/chr/tex/GIRLA/GIRLA_head_tc16/0": {
+    "mask": "child_GIRLA_head.png",
+    "skin": [
+     0.9427,
+     0.8354,
+     0.6758
+    ],
+    "tc": 16
+   },
+   "cg/3d/chr/tex/GIRLA/GIRLA_head_tc17/0": {
+    "mask": "child_GIRLA_head.png",
+    "skin": [
+     0.9427,
+     0.8354,
+     0.6758
+    ],
+    "tc": 17
+   },
+   "cg/3d/chr/tex/GIRLA/GIRLA_head_tc18/0": {
+    "mask": "child_GIRLA_head.png",
+    "skin": [
+     0.9427,
+     0.8354,
+     0.6758
+    ],
+    "tc": 18
+   },
+   "cg/3d/chr/tex/GIRLA/GIRLA_head_tc19/0": {
+    "mask": "child_GIRLA_head.png",
+    "skin": [
+     0.9427,
+     0.8354,
+     0.6758
+    ],
+    "tc": 19
+   },
+   "cg/3d/chr/tex/GIRLA/GIRLA_head_tc20/0": {
+    "mask": "child_GIRLA_head.png",
+    "skin": [
+     0.9427,
+     0.8354,
+     0.6758
+    ],
+    "tc": 20
+   },
+   "cg/3d/chr/tex/GIRLA/GIRLA_head_tc21/0": {
+    "mask": "child_GIRLA_head.png",
+    "skin": [
+     0.9427,
+     0.8354,
+     0.6758
+    ],
+    "tc": 21
+   },
+   "cg/3d/chr/tex/GIRLA/GIRLA_facial_tc00/0": {
+    "mask": "child_GIRLA_facial.png",
+    "skin": [
+     0.9427,
+     0.8354,
+     0.6758
+    ],
+    "tc": 0
+   },
+   "cg/3d/chr/tex/GIRLA/GIRLA_facial_tc01/0": {
+    "mask": "child_GIRLA_facial.png",
+    "skin": [
+     0.9427,
+     0.8354,
+     0.6758
+    ],
+    "tc": 1
+   },
+   "cg/3d/chr/tex/GIRLA/GIRLA_facial_tc02/0": {
+    "mask": "child_GIRLA_facial.png",
+    "skin": [
+     0.9427,
+     0.8354,
+     0.6758
+    ],
+    "tc": 2
+   },
+   "cg/3d/chr/tex/GIRLA/GIRLA_facial_tc03/0": {
+    "mask": "child_GIRLA_facial.png",
+    "skin": [
+     0.9427,
+     0.8354,
+     0.6758
+    ],
+    "tc": 3
+   },
+   "cg/3d/chr/tex/GIRLA/GIRLA_facial_tc04/0": {
+    "mask": "child_GIRLA_facial.png",
+    "skin": [
+     0.9427,
+     0.8354,
+     0.6758
+    ],
+    "tc": 4
+   },
+   "cg/3d/chr/tex/GIRLA/GIRLA_facial_tc05/0": {
+    "mask": "child_GIRLA_facial.png",
+    "skin": [
+     0.9427,
+     0.8354,
+     0.6758
+    ],
+    "tc": 5
+   },
+   "cg/3d/chr/tex/GIRLA/GIRLA_facial_tc06/0": {
+    "mask": "child_GIRLA_facial.png",
+    "skin": [
+     0.9427,
+     0.8354,
+     0.6758
+    ],
+    "tc": 6
+   },
+   "cg/3d/chr/tex/GIRLA/GIRLA_facial_tc07/0": {
+    "mask": "child_GIRLA_facial.png",
+    "skin": [
+     0.9427,
+     0.8354,
+     0.6758
+    ],
+    "tc": 7
+   },
+   "cg/3d/chr/tex/GIRLA/GIRLA_facial_tc08/0": {
+    "mask": "child_GIRLA_facial.png",
+    "skin": [
+     0.9427,
+     0.8354,
+     0.6758
+    ],
+    "tc": 8
+   },
+   "cg/3d/chr/tex/GIRLA/GIRLA_facial_tc09/0": {
+    "mask": "child_GIRLA_facial.png",
+    "skin": [
+     0.9427,
+     0.8354,
+     0.6758
+    ],
+    "tc": 9
+   },
+   "cg/3d/chr/tex/GIRLA/GIRLA_facial_tc10/0": {
+    "mask": "child_GIRLA_facial.png",
+    "skin": [
+     0.9427,
+     0.8354,
+     0.6758
+    ],
+    "tc": 10
+   },
+   "cg/3d/chr/tex/GIRLA/GIRLA_facial_tc11/0": {
+    "mask": "child_GIRLA_facial.png",
+    "skin": [
+     0.9427,
+     0.8354,
+     0.6758
+    ],
+    "tc": 11
+   },
+   "cg/3d/chr/tex/GIRLA/GIRLA_facial_tc12/0": {
+    "mask": "child_GIRLA_facial.png",
+    "skin": [
+     0.9427,
+     0.8354,
+     0.6758
+    ],
+    "tc": 12
+   },
+   "cg/3d/chr/tex/GIRLA/GIRLA_facial_tc13/0": {
+    "mask": "child_GIRLA_facial.png",
+    "skin": [
+     0.9427,
+     0.8354,
+     0.6758
+    ],
+    "tc": 13
+   },
+   "cg/3d/chr/tex/GIRLA/GIRLA_facial_tc14/0": {
+    "mask": "child_GIRLA_facial.png",
+    "skin": [
+     0.9427,
+     0.8354,
+     0.6758
+    ],
+    "tc": 14
+   },
+   "cg/3d/chr/tex/GIRLA/GIRLA_facial_tc15/0": {
+    "mask": "child_GIRLA_facial.png",
+    "skin": [
+     0.9427,
+     0.8354,
+     0.6758
+    ],
+    "tc": 15
+   },
+   "cg/3d/chr/tex/GIRLA/GIRLA_facial_tc16/0": {
+    "mask": "child_GIRLA_facial.png",
+    "skin": [
+     0.9427,
+     0.8354,
+     0.6758
+    ],
+    "tc": 16
+   },
+   "cg/3d/chr/tex/GIRLA/GIRLA_facial_tc17/0": {
+    "mask": "child_GIRLA_facial.png",
+    "skin": [
+     0.9427,
+     0.8354,
+     0.6758
+    ],
+    "tc": 17
+   },
+   "cg/3d/chr/tex/GIRLA/GIRLA_facial_tc18/0": {
+    "mask": "child_GIRLA_facial.png",
+    "skin": [
+     0.9427,
+     0.8354,
+     0.6758
+    ],
+    "tc": 18
+   },
+   "cg/3d/chr/tex/GIRLA/GIRLA_facial_tc19/0": {
+    "mask": "child_GIRLA_facial.png",
+    "skin": [
+     0.9427,
+     0.8354,
+     0.6758
+    ],
+    "tc": 19
+   },
+   "cg/3d/chr/tex/GIRLA/GIRLA_facial_tc20/0": {
+    "mask": "child_GIRLA_facial.png",
+    "skin": [
+     0.9427,
+     0.8354,
+     0.6758
+    ],
+    "tc": 20
+   },
+   "cg/3d/chr/tex/GIRLA/GIRLA_facial_tc21/0": {
+    "mask": "child_GIRLA_facial.png",
+    "skin": [
+     0.9427,
+     0.8354,
+     0.6758
+    ],
+    "tc": 21
+   },
+   "cg/3d/chr/tex/GIRLB/GIRLB_head_tc00/0": {
+    "mask": "child_GIRLB_head.png",
+    "skin": [
+     0.9456,
+     0.845,
+     0.6834
+    ],
+    "tc": 0
+   },
+   "cg/3d/chr/tex/GIRLB/GIRLB_head_tc01/0": {
+    "mask": "child_GIRLB_head.png",
+    "skin": [
+     0.9456,
+     0.845,
+     0.6834
+    ],
+    "tc": 1
+   },
+   "cg/3d/chr/tex/GIRLB/GIRLB_head_tc02/0": {
+    "mask": "child_GIRLB_head.png",
+    "skin": [
+     0.9456,
+     0.845,
+     0.6834
+    ],
+    "tc": 2
+   },
+   "cg/3d/chr/tex/GIRLB/GIRLB_head_tc03/0": {
+    "mask": "child_GIRLB_head.png",
+    "skin": [
+     0.9456,
+     0.845,
+     0.6834
+    ],
+    "tc": 3
+   },
+   "cg/3d/chr/tex/GIRLB/GIRLB_head_tc04/0": {
+    "mask": "child_GIRLB_head.png",
+    "skin": [
+     0.9456,
+     0.845,
+     0.6834
+    ],
+    "tc": 4
+   },
+   "cg/3d/chr/tex/GIRLB/GIRLB_head_tc05/0": {
+    "mask": "child_GIRLB_head.png",
+    "skin": [
+     0.9456,
+     0.845,
+     0.6834
+    ],
+    "tc": 5
+   },
+   "cg/3d/chr/tex/GIRLB/GIRLB_head_tc06/0": {
+    "mask": "child_GIRLB_head.png",
+    "skin": [
+     0.9456,
+     0.845,
+     0.6834
+    ],
+    "tc": 6
+   },
+   "cg/3d/chr/tex/GIRLB/GIRLB_head_tc07/0": {
+    "mask": "child_GIRLB_head.png",
+    "skin": [
+     0.9456,
+     0.845,
+     0.6834
+    ],
+    "tc": 7
+   },
+   "cg/3d/chr/tex/GIRLB/GIRLB_head_tc08/0": {
+    "mask": "child_GIRLB_head.png",
+    "skin": [
+     0.9456,
+     0.845,
+     0.6834
+    ],
+    "tc": 8
+   },
+   "cg/3d/chr/tex/GIRLB/GIRLB_head_tc09/0": {
+    "mask": "child_GIRLB_head.png",
+    "skin": [
+     0.9456,
+     0.845,
+     0.6834
+    ],
+    "tc": 9
+   },
+   "cg/3d/chr/tex/GIRLB/GIRLB_head_tc10/0": {
+    "mask": "child_GIRLB_head.png",
+    "skin": [
+     0.9456,
+     0.845,
+     0.6834
+    ],
+    "tc": 10
+   },
+   "cg/3d/chr/tex/GIRLB/GIRLB_head_tc11/0": {
+    "mask": "child_GIRLB_head.png",
+    "skin": [
+     0.9456,
+     0.845,
+     0.6834
+    ],
+    "tc": 11
+   },
+   "cg/3d/chr/tex/GIRLB/GIRLB_head_tc12/0": {
+    "mask": "child_GIRLB_head.png",
+    "skin": [
+     0.9456,
+     0.845,
+     0.6834
+    ],
+    "tc": 12
+   },
+   "cg/3d/chr/tex/GIRLB/GIRLB_head_tc13/0": {
+    "mask": "child_GIRLB_head.png",
+    "skin": [
+     0.9456,
+     0.845,
+     0.6834
+    ],
+    "tc": 13
+   },
+   "cg/3d/chr/tex/GIRLB/GIRLB_head_tc14/0": {
+    "mask": "child_GIRLB_head.png",
+    "skin": [
+     0.9456,
+     0.845,
+     0.6834
+    ],
+    "tc": 14
+   },
+   "cg/3d/chr/tex/GIRLB/GIRLB_head_tc15/0": {
+    "mask": "child_GIRLB_head.png",
+    "skin": [
+     0.9456,
+     0.845,
+     0.6834
+    ],
+    "tc": 15
+   },
+   "cg/3d/chr/tex/GIRLB/GIRLB_head_tc16/0": {
+    "mask": "child_GIRLB_head.png",
+    "skin": [
+     0.9456,
+     0.845,
+     0.6834
+    ],
+    "tc": 16
+   },
+   "cg/3d/chr/tex/GIRLB/GIRLB_head_tc17/0": {
+    "mask": "child_GIRLB_head.png",
+    "skin": [
+     0.9456,
+     0.845,
+     0.6834
+    ],
+    "tc": 17
+   },
+   "cg/3d/chr/tex/GIRLB/GIRLB_head_tc18/0": {
+    "mask": "child_GIRLB_head.png",
+    "skin": [
+     0.9456,
+     0.845,
+     0.6834
+    ],
+    "tc": 18
+   },
+   "cg/3d/chr/tex/GIRLB/GIRLB_head_tc19/0": {
+    "mask": "child_GIRLB_head.png",
+    "skin": [
+     0.9456,
+     0.845,
+     0.6834
+    ],
+    "tc": 19
+   },
+   "cg/3d/chr/tex/GIRLB/GIRLB_head_tc20/0": {
+    "mask": "child_GIRLB_head.png",
+    "skin": [
+     0.9456,
+     0.845,
+     0.6834
+    ],
+    "tc": 20
+   },
+   "cg/3d/chr/tex/GIRLB/GIRLB_head_tc21/0": {
+    "mask": "child_GIRLB_head.png",
+    "skin": [
+     0.9456,
+     0.845,
+     0.6834
+    ],
+    "tc": 21
+   },
+   "cg/3d/chr/tex/GIRLB/GIRLB_facial_tc00/0": {
+    "mask": "child_GIRLB_facial.png",
+    "skin": [
+     0.9456,
+     0.845,
+     0.6834
+    ],
+    "tc": 0
+   },
+   "cg/3d/chr/tex/GIRLB/GIRLB_facial_tc01/0": {
+    "mask": "child_GIRLB_facial.png",
+    "skin": [
+     0.9456,
+     0.845,
+     0.6834
+    ],
+    "tc": 1
+   },
+   "cg/3d/chr/tex/GIRLB/GIRLB_facial_tc02/0": {
+    "mask": "child_GIRLB_facial.png",
+    "skin": [
+     0.9456,
+     0.845,
+     0.6834
+    ],
+    "tc": 2
+   },
+   "cg/3d/chr/tex/GIRLB/GIRLB_facial_tc03/0": {
+    "mask": "child_GIRLB_facial.png",
+    "skin": [
+     0.9456,
+     0.845,
+     0.6834
+    ],
+    "tc": 3
+   },
+   "cg/3d/chr/tex/GIRLB/GIRLB_facial_tc04/0": {
+    "mask": "child_GIRLB_facial.png",
+    "skin": [
+     0.9456,
+     0.845,
+     0.6834
+    ],
+    "tc": 4
+   },
+   "cg/3d/chr/tex/GIRLB/GIRLB_facial_tc05/0": {
+    "mask": "child_GIRLB_facial.png",
+    "skin": [
+     0.9456,
+     0.845,
+     0.6834
+    ],
+    "tc": 5
+   },
+   "cg/3d/chr/tex/GIRLB/GIRLB_facial_tc06/0": {
+    "mask": "child_GIRLB_facial.png",
+    "skin": [
+     0.9456,
+     0.845,
+     0.6834
+    ],
+    "tc": 6
+   },
+   "cg/3d/chr/tex/GIRLB/GIRLB_facial_tc07/0": {
+    "mask": "child_GIRLB_facial.png",
+    "skin": [
+     0.9456,
+     0.845,
+     0.6834
+    ],
+    "tc": 7
+   },
+   "cg/3d/chr/tex/GIRLB/GIRLB_facial_tc08/0": {
+    "mask": "child_GIRLB_facial.png",
+    "skin": [
+     0.9456,
+     0.845,
+     0.6834
+    ],
+    "tc": 8
+   },
+   "cg/3d/chr/tex/GIRLB/GIRLB_facial_tc09/0": {
+    "mask": "child_GIRLB_facial.png",
+    "skin": [
+     0.9456,
+     0.845,
+     0.6834
+    ],
+    "tc": 9
+   },
+   "cg/3d/chr/tex/GIRLB/GIRLB_facial_tc10/0": {
+    "mask": "child_GIRLB_facial.png",
+    "skin": [
+     0.9456,
+     0.845,
+     0.6834
+    ],
+    "tc": 10
+   },
+   "cg/3d/chr/tex/GIRLB/GIRLB_facial_tc11/0": {
+    "mask": "child_GIRLB_facial.png",
+    "skin": [
+     0.9456,
+     0.845,
+     0.6834
+    ],
+    "tc": 11
+   },
+   "cg/3d/chr/tex/GIRLB/GIRLB_facial_tc12/0": {
+    "mask": "child_GIRLB_facial.png",
+    "skin": [
+     0.9456,
+     0.845,
+     0.6834
+    ],
+    "tc": 12
+   },
+   "cg/3d/chr/tex/GIRLB/GIRLB_facial_tc13/0": {
+    "mask": "child_GIRLB_facial.png",
+    "skin": [
+     0.9456,
+     0.845,
+     0.6834
+    ],
+    "tc": 13
+   },
+   "cg/3d/chr/tex/GIRLB/GIRLB_facial_tc14/0": {
+    "mask": "child_GIRLB_facial.png",
+    "skin": [
+     0.9456,
+     0.845,
+     0.6834
+    ],
+    "tc": 14
+   },
+   "cg/3d/chr/tex/GIRLB/GIRLB_facial_tc15/0": {
+    "mask": "child_GIRLB_facial.png",
+    "skin": [
+     0.9456,
+     0.845,
+     0.6834
+    ],
+    "tc": 15
+   },
+   "cg/3d/chr/tex/GIRLB/GIRLB_facial_tc16/0": {
+    "mask": "child_GIRLB_facial.png",
+    "skin": [
+     0.9456,
+     0.845,
+     0.6834
+    ],
+    "tc": 16
+   },
+   "cg/3d/chr/tex/GIRLB/GIRLB_facial_tc17/0": {
+    "mask": "child_GIRLB_facial.png",
+    "skin": [
+     0.9456,
+     0.845,
+     0.6834
+    ],
+    "tc": 17
+   },
+   "cg/3d/chr/tex/GIRLB/GIRLB_facial_tc18/0": {
+    "mask": "child_GIRLB_facial.png",
+    "skin": [
+     0.9456,
+     0.845,
+     0.6834
+    ],
+    "tc": 18
+   },
+   "cg/3d/chr/tex/GIRLB/GIRLB_facial_tc19/0": {
+    "mask": "child_GIRLB_facial.png",
+    "skin": [
+     0.9456,
+     0.845,
+     0.6834
+    ],
+    "tc": 19
+   },
+   "cg/3d/chr/tex/GIRLB/GIRLB_facial_tc20/0": {
+    "mask": "child_GIRLB_facial.png",
+    "skin": [
+     0.9456,
+     0.845,
+     0.6834
+    ],
+    "tc": 20
+   },
+   "cg/3d/chr/tex/GIRLB/GIRLB_facial_tc21/0": {
+    "mask": "child_GIRLB_facial.png",
+    "skin": [
+     0.9456,
+     0.845,
+     0.6834
+    ],
+    "tc": 21
+   },
+   "cg/3d/chr/tex/GIRLA/GIRLA_SM_body_tc04/0": {
+    "mask": "child_GIRLA_SM_body_tc04.png",
+    "skin": [
+     0.9427,
+     0.8354,
+     0.6758
+    ],
+    "tc": -1
+   },
+   "cg/3d/chr/tex/GIRLA/GIRLA_WI_body_tc00/0": {
+    "mask": "child_GIRLA_WI_body_tc00.png",
+    "skin": [
+     0.9427,
+     0.8354,
+     0.6758
+    ],
+    "tc": -1
+   },
+   "cg/3d/chr/tex/GIRLA/GIRLA_WI_body_tc01/0": {
+    "mask": "child_GIRLA_WI_body_tc01.png",
+    "skin": [
+     0.9427,
+     0.8354,
+     0.6758
+    ],
+    "tc": -1
+   },
+   "cg/3d/chr/tex/GIRLA/GIRLA_WI_body_tc05/0": {
+    "mask": "child_GIRLA_WI_body_tc05.png",
+    "skin": [
+     0.9427,
+     0.8354,
+     0.6758
+    ],
+    "tc": -1
+   },
+   "cg/3d/chr/tex/GIRLA/GIRLA_WI_body_tc07/0": {
+    "mask": "child_GIRLA_WI_body_tc07.png",
+    "skin": [
+     0.9427,
+     0.8354,
+     0.6758
+    ],
+    "tc": -1
+   },
+   "cg/3d/chr/tex/GIRLB/GIRLB_SM_body_tc04/0": {
+    "mask": "child_GIRLB_SM_body_tc04.png",
+    "skin": [
+     0.9456,
+     0.845,
+     0.6834
+    ],
+    "tc": -1
+   },
+   "cg/3d/chr/tex/GIRLB/GIRLB_WI_body_tc00/0": {
+    "mask": "child_GIRLB_WI_body_tc00.png",
+    "skin": [
+     0.9456,
+     0.845,
+     0.6834
+    ],
+    "tc": -1
+   },
+   "cg/3d/chr/tex/GIRLB/GIRLB_WI_body_tc01/0": {
+    "mask": "child_GIRLB_WI_body_tc01.png",
+    "skin": [
+     0.9456,
+     0.845,
+     0.6834
+    ],
+    "tc": -1
+   },
+   "cg/3d/chr/tex/GIRLB/GIRLB_WI_body_tc05/0": {
+    "mask": "child_GIRLB_WI_body_tc05.png",
+    "skin": [
+     0.9456,
+     0.845,
+     0.6834
+    ],
+    "tc": -1
+   },
+   "cg/3d/chr/tex/GIRLB/GIRLB_WI_body_tc07/0": {
+    "mask": "child_GIRLB_WI_body_tc07.png",
+    "skin": [
+     0.9456,
+     0.845,
+     0.6834
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_064": {
+    "mask": "child_icon_0.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_065": {
+    "mask": "child_icon_0.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_066": {
+    "mask": "child_icon_0.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_067": {
+    "mask": "child_icon_0.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_068": {
+    "mask": "child_icon_0.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_069": {
+    "mask": "child_icon_0.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_070": {
+    "mask": "child_icon_0.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_071": {
+    "mask": "child_icon_0.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_072": {
+    "mask": "child_icon_0.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_073": {
+    "mask": "child_icon_0.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_074": {
+    "mask": "child_icon_0.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_075": {
+    "mask": "child_icon_0.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_076": {
+    "mask": "child_icon_0.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_077": {
+    "mask": "child_icon_0.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_078": {
+    "mask": "child_icon_0.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_079": {
+    "mask": "child_icon_0.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_080": {
+    "mask": "child_icon_0.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_081": {
+    "mask": "child_icon_0.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_082": {
+    "mask": "child_icon_0.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_083": {
+    "mask": "child_icon_0.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_084": {
+    "mask": "child_icon_1.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_085": {
+    "mask": "child_icon_1.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_086": {
+    "mask": "child_icon_1.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_087": {
+    "mask": "child_icon_1.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_088": {
+    "mask": "child_icon_1.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_089": {
+    "mask": "child_icon_1.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_090": {
+    "mask": "child_icon_1.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_091": {
+    "mask": "child_icon_1.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_092": {
+    "mask": "child_icon_1.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_093": {
+    "mask": "child_icon_1.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_094": {
+    "mask": "child_icon_1.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_095": {
+    "mask": "child_icon_1.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_096": {
+    "mask": "child_icon_1.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_097": {
+    "mask": "child_icon_1.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_098": {
+    "mask": "child_icon_1.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_099": {
+    "mask": "child_icon_1.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_100": {
+    "mask": "child_icon_1.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_101": {
+    "mask": "child_icon_1.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_102": {
+    "mask": "child_icon_1.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_103": {
+    "mask": "child_icon_1.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_104": {
+    "mask": "child_icon_2.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_105": {
+    "mask": "child_icon_2.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_106": {
+    "mask": "child_icon_2.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_107": {
+    "mask": "child_icon_2.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_108": {
+    "mask": "child_icon_2.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_109": {
+    "mask": "child_icon_2.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_110": {
+    "mask": "child_icon_2.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_111": {
+    "mask": "child_icon_2.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_112": {
+    "mask": "child_icon_2.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_113": {
+    "mask": "child_icon_2.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_114": {
+    "mask": "child_icon_2.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_115": {
+    "mask": "child_icon_2.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_116": {
+    "mask": "child_icon_2.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_117": {
+    "mask": "child_icon_2.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_118": {
+    "mask": "child_icon_2.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_119": {
+    "mask": "child_icon_2.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_120": {
+    "mask": "child_icon_2.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_121": {
+    "mask": "child_icon_2.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_122": {
+    "mask": "child_icon_2.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_123": {
+    "mask": "child_icon_2.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_124": {
+    "mask": "child_icon_3.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_125": {
+    "mask": "child_icon_3.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_126": {
+    "mask": "child_icon_3.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_127": {
+    "mask": "child_icon_3.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_128": {
+    "mask": "child_icon_3.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_129": {
+    "mask": "child_icon_3.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_130": {
+    "mask": "child_icon_3.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_131": {
+    "mask": "child_icon_3.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_132": {
+    "mask": "child_icon_3.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_133": {
+    "mask": "child_icon_3.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_134": {
+    "mask": "child_icon_3.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_135": {
+    "mask": "child_icon_3.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_136": {
+    "mask": "child_icon_3.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_137": {
+    "mask": "child_icon_3.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_138": {
+    "mask": "child_icon_3.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_139": {
+    "mask": "child_icon_3.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_140": {
+    "mask": "child_icon_3.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_141": {
+    "mask": "child_icon_3.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_142": {
+    "mask": "child_icon_3.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_143": {
+    "mask": "child_icon_3.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_144": {
+    "mask": "child_icon_4.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_145": {
+    "mask": "child_icon_4.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_146": {
+    "mask": "child_icon_4.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_147": {
+    "mask": "child_icon_4.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_148": {
+    "mask": "child_icon_4.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_149": {
+    "mask": "child_icon_4.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_150": {
+    "mask": "child_icon_4.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_151": {
+    "mask": "child_icon_4.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_152": {
+    "mask": "child_icon_4.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_153": {
+    "mask": "child_icon_4.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_154": {
+    "mask": "child_icon_4.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_155": {
+    "mask": "child_icon_4.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_156": {
+    "mask": "child_icon_4.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_157": {
+    "mask": "child_icon_4.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_158": {
+    "mask": "child_icon_4.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_159": {
+    "mask": "child_icon_4.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_160": {
+    "mask": "child_icon_4.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_161": {
+    "mask": "child_icon_4.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_162": {
+    "mask": "child_icon_4.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_163": {
+    "mask": "child_icon_4.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_164": {
+    "mask": "child_icon_5.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_165": {
+    "mask": "child_icon_5.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_166": {
+    "mask": "child_icon_5.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_167": {
+    "mask": "child_icon_5.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_168": {
+    "mask": "child_icon_5.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_169": {
+    "mask": "child_icon_5.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_170": {
+    "mask": "child_icon_5.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_171": {
+    "mask": "child_icon_5.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_172": {
+    "mask": "child_icon_5.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_173": {
+    "mask": "child_icon_5.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_174": {
+    "mask": "child_icon_5.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_175": {
+    "mask": "child_icon_5.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_176": {
+    "mask": "child_icon_5.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_177": {
+    "mask": "child_icon_5.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_178": {
+    "mask": "child_icon_5.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_179": {
+    "mask": "child_icon_5.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_180": {
+    "mask": "child_icon_5.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_181": {
+    "mask": "child_icon_5.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_182": {
+    "mask": "child_icon_5.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_183": {
+    "mask": "child_icon_5.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_184": {
+    "mask": "child_icon_6.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_185": {
+    "mask": "child_icon_6.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_186": {
+    "mask": "child_icon_6.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_187": {
+    "mask": "child_icon_6.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_188": {
+    "mask": "child_icon_6.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_189": {
+    "mask": "child_icon_6.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_190": {
+    "mask": "child_icon_6.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_191": {
+    "mask": "child_icon_6.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_192": {
+    "mask": "child_icon_6.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_193": {
+    "mask": "child_icon_6.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_194": {
+    "mask": "child_icon_6.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_195": {
+    "mask": "child_icon_6.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_196": {
+    "mask": "child_icon_6.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_197": {
+    "mask": "child_icon_6.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_198": {
+    "mask": "child_icon_6.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_199": {
+    "mask": "child_icon_6.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_200": {
+    "mask": "child_icon_6.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_201": {
+    "mask": "child_icon_6.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_202": {
+    "mask": "child_icon_6.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   },
+   "cg/2d/face_icon/child/icon_CHR_203": {
+    "mask": "child_icon_6.png",
+    "skin": [
+     0.9686,
+     0.8902,
+     0.7412
+    ],
+    "tc": -1
+   }
+  },
+  "spouses": {
+   "1": {
+    "skin": [
+     0.9384,
+     0.8176,
+     0.6951
+    ],
+    "tc": 2
+   },
+   "2": {
+    "skin": [
+     0.971,
+     0.8441,
+     0.663
+    ],
+    "tc": 3
+   },
+   "3": {
+    "skin": [
+     0.9593,
+     0.8479,
+     0.6774
+    ],
+    "tc": 4
+   },
+   "4": {
+    "skin": [
+     0.9567,
+     0.758,
+     0.5681
+    ],
+    "tc": 5
+   },
+   "5": {
+    "skin": [
+     0.975,
+     0.7539,
+     0.5791
+    ],
+    "tc": 6
+   },
+   "6": {
+    "skin": [
+     0.9788,
+     0.8257,
+     0.7072
+    ],
+    "tc": 7
+   },
+   "7": {
+    "skin": [
+     0.9349,
+     0.8658,
+     0.7328
+    ],
+    "tc": 8
+   },
+   "8": {
+    "skin": [
+     0.9806,
+     0.8527,
+     0.733
+    ],
+    "tc": 9
+   },
+   "9": {
+    "skin": [
+     0.9826,
+     0.8982,
+     0.7364
+    ],
+    "tc": 10
+   },
+   "10": {
+    "skin": [
+     0.9607,
+     0.8451,
+     0.6545
+    ],
+    "tc": 11
+   },
+   "11": {
+    "skin": [
+     0.9566,
+     0.8721,
+     0.6934
+    ],
+    "tc": 12
+   },
+   "12": {
+    "skin": [
+     0.9469,
+     0.7922,
+     0.5964
+    ],
+    "tc": 13
+   },
+   "13": {
+    "skin": [
+     0.9324,
+     0.7668,
+     0.5615
+    ],
+    "tc": 14
+   },
+   "14": {
+    "skin": [
+     0.9455,
+     0.8508,
+     0.6924
+    ],
+    "tc": 15
+   },
+   "15": {
+    "skin": [
+     0.9784,
+     0.8439,
+     0.6945
+    ],
+    "tc": 16
+   },
+   "16": {
+    "skin": [
+     0.9965,
+     0.8467,
+     0.6291
+    ],
+    "tc": 17
+   },
+   "60": {
+    "skin": [
+     0.9239,
+     0.7329,
+     0.5865
+    ],
+    "tc": 18
+   },
+   "52": {
+    "skin": [
+     0.9744,
+     0.9109,
+     0.8095
+    ],
+    "tc": 19
+   },
+   "61": {
+    "skin": [
+     0.7522,
+     0.6078,
+     0.4779
+    ],
+    "tc": 20
+   },
+   "59": {
+    "skin": [
+     0.9368,
+     0.8622,
+     0.7262
+    ],
+    "tc": 21
+   }
+  },
+  "players": {
+   "boy_a": [
+    0.916,
+    0.8106,
+    0.6199
+   ],
+   "girl_a": [
+    0.9727,
+    0.811,
+    0.6503
+   ],
+   "boy_b": [
+    0.9053,
+    0.8021,
+    0.6252
+   ],
+   "girl_b": [
+    0.9713,
+    0.8562,
+    0.6695
+   ]
+  },
+  "odd_eyes": {
+   "61": [
+    0.1615,
+    0.9872,
+    1.2162
+   ]
+  }
  }
 }

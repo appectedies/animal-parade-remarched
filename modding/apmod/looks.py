@@ -482,7 +482,8 @@ def make(files, out, log=print, clean=None):
     shared = shared_regions(files, out)
     (out / "index.json").write_text(json.dumps({"version": VERSION, "textures": index, "shared": shared},
                                                indent=1) + "\n")
-    return count
+    from . import looks_children
+    return count + looks_children.make(files, out, log, clean)
 
 
 def same_reference(index):
