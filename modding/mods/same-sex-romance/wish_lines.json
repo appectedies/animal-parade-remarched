@@ -1,0 +1,759 @@
+{
+ "note": "Lines of the same-sex family scenes (see wish-scene-draft.md and arrival-scene-draft.md). Each list item is one message box; make.py fits the line breaks. %A% is your name, %0D% the baby's name. \"spouses\" holds each spouse's own version of a line (by villager number, \"scene.line\"); they are used when use_spouse_lines is true.",
+ "use_spouse_lines": true,
+ "use_second_child": true,
+ "use_second_spouse_lines": true,
+ "home": {
+  "ask": [
+   "Good morning, %A%. Can I talk to you about something?",
+   "I've been thinking about how happy I am here. With you, with the farm... all of it.",
+   "And lately I keep picturing someone else at the table with us. A little one.",
+   "I know it's not simple for the two of us. I don't even know where we'd start. But... would you want that? A family?"
+  ],
+  "question": "Would you like a family?",
+  "answers": [
+   "I'd love that.",
+   "Not yet..."
+  ],
+  "not_yet": [
+   "That's all right. I just wanted you to know it's on my mind.",
+   "Whenever you're ready, I'll be right here."
+  ],
+  "yes": [
+   "Really? ...Then I'm not dreaming alone.",
+   "But how would we even...?"
+  ],
+  "finn": [
+   "Sorry, sorry! I wasn't listening! ...Okay, I was listening a little.",
+   "You two should go to the Goddess Tree! The Harvest Goddess hears every wish made there with a true heart.",
+   "And a wish from two hearts at once? She can't miss that one!"
+  ],
+  "go": [
+   "The Goddess Tree...? I always felt there was something special about that place.",
+   "Let's go now, together. I don't want to wait another day."
+  ]
+ },
+ "tree": {
+  "arrive": [
+   "It's so peaceful here. It feels like the whole valley is holding its breath."
+  ],
+  "finn_call": [
+   "This is the spot! When you're ready, close your eyes and wish with all your heart!"
+  ],
+  "gill": [
+   "...Did you hear something just now? Like a tiny voice.",
+   "Never mind. Must be the wind."
+  ],
+  "who": [
+   "I keep trying to picture them. Our child, I mean.",
+   "Who do you see, %A%?"
+  ],
+  "question": "I see...",
+  "answers": [
+   "A boy.",
+   "A girl.",
+   "What about you?"
+  ],
+  "boy": [
+   "A boy... I can already hear him running around the farm."
+  ],
+  "girl": [
+   "A girl... I'd love that. She'll have the whole valley wrapped around her finger."
+  ],
+  "you_choose": [
+   "Me? Honestly, I'd be happy either way...",
+   "...but one like you would be wonderful."
+  ],
+  "promise": [
+   "If anyone's listening... we'd like a child. A family of our own.",
+   "We'd give them a warm home, and all the love we have. That's a promise."
+  ],
+  "thanks": [
+   "...Do you think anyone heard us?",
+   "I feel lighter, somehow. Thank you for coming here with me, %A%.",
+   "Come on. Let's go home."
+  ]
+ },
+ "arrival": {
+  "wake": [
+   "%A%, come quick! There's a light outside the door... and I think I hear bells."
+  ],
+  "hello": [
+   "Good morning, you two. You didn't see me that day at the tree, but I heard every word.",
+   "I had to think it over. A wish like yours isn't a small thing.",
+   "But then I remembered what you promised."
+  ],
+  "yours": [
+   "This child is yours now. Your wish, and your love, brought them here."
+  ],
+  "hands": [
+   "Oh... %A%, look. Look at those tiny hands.",
+   "Hello, little one. We've been waiting for you."
+  ],
+  "name": [
+   "Every child needs a name. What will you call them?"
+  ],
+  "named": [
+   "%0D%... It's perfect."
+  ],
+  "raise": [
+   "%0D%. A lovely name."
+  ],
+  "question": "How will you raise them?",
+  "answers": [
+   "Full of energy",
+   "Kind and gentle"
+  ],
+  "energy": [
+   "Running all over the farm, rain or shine! We'll have to keep up."
+  ],
+  "gentle": [
+   "Kind to people and animals alike. Just like you."
+  ],
+  "crib": [
+   "I've left a crib for %0D%. Watch over them well...",
+   "...and come and see me at the tree now and then. I'd like to see them grow."
+  ],
+  "finn": [
+   "Hi, %0D%! I'm Finn! ...Hey, I think they can see me! Babies always can, you know.",
+   "Don't worry. I'll help look after you!"
+  ],
+  "to_do": [
+   "Oh! There's so much to do. A crib's one thing, but we need blankets, bottles... and I want the doctor to take a look at %0D%, just to be safe.",
+   "Come on. Let's get everything ready."
+  ],
+  "evening": [
+   "The doctor says %0D% is perfectly healthy. And I think we have everything now... I hope.",
+   "Welcome home, %0D%."
+  ]
+ },
+ "home2": {
+  "ask": [
+   "Good morning, %A%. Can I tell you something funny?",
+   "%0D% set the table last night, and put out one chair too many.",
+   "I asked who it was for, and all I got was a big smile. ...I think I know who it's for. Don't you?"
+  ],
+  "question": "Another little one?",
+  "answers": [
+   "I'd love that.",
+   "Not yet..."
+  ],
+  "not_yet": [
+   "That's all right. We've got plenty to keep up with already.",
+   "We'll leave the chair out, though. Just in case."
+  ],
+  "yes": [
+   "I was hoping you'd say that!",
+   "And this time, we know exactly where to go."
+  ],
+  "finn": [
+   "Another baby?! ...Sorry! I wasn't listening! Okay, I was listening a lot.",
+   "Come on, come on! What are we waiting for?"
+  ],
+  "child": [
+   "A baby?! Are we getting a baby? I'm coming too!"
+  ],
+  "go": [
+   "Well, that settles it. The Goddess Tree, all three of us."
+  ]
+ },
+ "tree2": {
+  "arrive": [
+   "Here we are again. It looks just the way I remember.",
+   "This is where we made a wish for you, %0D%. Right on this spot."
+  ],
+  "child": [
+   "Really? I was a wish?"
+  ],
+  "who": [
+   "The very best one.",
+   "So, %A%... who do you see this time?"
+  ],
+  "question": "I see...",
+  "answers": [
+   "A boy.",
+   "A girl.",
+   "What about you?"
+  ],
+  "boy": [
+   "A boy... He'll have a good teacher for climbing trees."
+  ],
+  "girl": [
+   "A girl... She'll be giving the orders by her first birthday, I'm sure of it."
+  ],
+  "you_choose": [
+   "Me? ...One of each sounds nice."
+  ],
+  "promise": [
+   "We don't have a new promise to make. It's the same one as before, and we've kept it every day.",
+   "So... is there room for one more?"
+  ],
+  "goddess": [
+   "There's always room.",
+   "I kept quiet the last time you came, and let you go home wondering. I couldn't do that to you twice."
+  ],
+  "grown": [
+   "And you must be %0D%. You were so small when I carried you home... and just look at you now!"
+  ],
+  "wave": [
+   "Hi! Um... thank you for bringing me!"
+  ],
+  "answer": [
+   "A home where a child grows up like this one... How could I say no?",
+   "It will take a little while. But when the day comes, I'll bring them to you myself."
+  ],
+  "thanks": [
+   "Thank you. For this... and for the first time, too.",
+   "Come on, you two. Let's go home and get ready."
+  ]
+ },
+ "arrival2": {
+  "wake": [
+   "%A%, come and see! %0D%'s been sitting by the door since before sunrise."
+  ],
+  "look": [
+   "There's the light! They're here! They're here!"
+  ],
+  "hello": [
+   "Good morning, all of you. It looks like I kept someone waiting.",
+   "I promised I'd come myself, didn't I?"
+  ],
+  "yours": [
+   "Here you are. Your family just got a little bigger."
+  ],
+  "hands": [
+   "I thought I'd be ready this time... but look at them, %A%.",
+   "Hello, little one. Everyone's here to meet you."
+  ],
+  "child": [
+   "So tiny... Hi, baby. I saved you a chair."
+  ],
+  "name": [
+   "What will you call this one?"
+  ],
+  "named": [
+   "%1D%... Yes. That's just right."
+  ],
+  "raise": [
+   "Welcome to the valley, %1D%."
+  ],
+  "question": "How will you raise them?",
+  "answers": [
+   "Full of energy",
+   "Kind and gentle"
+  ],
+  "energy": [
+   "Then there'll be two of them to chase! We'd better rest while we can."
+  ],
+  "gentle": [
+   "A gentle little soul. The animals are going to love that."
+  ],
+  "crib": [
+   "The crib is ready for %1D%.",
+   "%0D%, being the oldest is an important job. Will you help look after the baby?"
+  ],
+  "promise": [
+   "I will! I promise!"
+  ],
+  "finn": [
+   "Hi, %1D%! I'm Finn! I'm an expert at this by now, you know."
+  ],
+  "to_do": [
+   "All right, everyone! Blankets, bottles, a quick check-up... I still remember the list.",
+   "%0D%, you're in charge of the blankets. Let's go!"
+  ],
+  "song": [
+   "I made up a song for %1D%! It's mostly the word \"baby.\""
+  ],
+  "evening": [
+   "It's a very good song.",
+   "I counted the chairs at supper. For once, there wasn't one too many.",
+   "Good night, %1D%. Good night, %0D%."
+  ]
+ },
+ "goddess_female": {
+  "18388": [
+   "Me? ...Either would be a blessing.",
+   "But I think I would like a boy. I can already picture him running among the trees."
+  ],
+  "18397": [
+   "Me? ...Either would be a blessing.",
+   "But perhaps a little sister this time. %0D% would adore her."
+  ],
+  "18396": [
+   "Me? ...Either would be a blessing.",
+   "But perhaps a little brother this time. %0D% would adore him."
+  ]
+ },
+ "spouses": {
+  "1": {
+   "tree.promise": [
+    "If anyone's listening... we'd like a child.",
+    "They'd grow up with animals all around them. I'd teach them to be gentle, and to listen to every one."
+   ],
+   "arrival.evening": [
+    "I introduced %0D% to every animal we passed today. They all came right over!",
+    "Welcome home, little one. You have a very big family.♪"
+   ]
+  },
+  "2": {
+   "tree.promise": [
+    "Okay, whoever's listening! We'd like a kid!",
+    "I can't promise it'll be quiet. But there'd be music, and dancing, and somebody cheering for them every single day."
+   ],
+   "arrival.evening": [
+    "I hummed %0D% a slow song, and those little feet started kicking. That's a dancer!",
+    "Welcome home, kid. It's never boring here."
+   ]
+  },
+  "3": {
+   "tree.promise": [
+    "Please, please, we'd really like a baby!",
+    "I'd bake them a cake every birthday! A good one! I'll practice until it's good. I promise!"
+   ],
+   "arrival.evening": [
+    "I baked a welcome cake for %0D%! It's, um... a little burnt.",
+    "That's okay! I have a whole year to practice for the birthday one!♪"
+   ]
+  },
+  "4": {
+   "tree.promise": [
+    "Hey. We'd like a child. And I don't ask for things twice.",
+    "I'd let them chase any dream they like. Even one I don't understand. That's my promise."
+   ],
+   "arrival.evening": [
+    "Look at that pout. Born for the stage, this one.",
+    "...Or a farm, or a ship. You pick, %0D%. We'll be in the front row."
+   ]
+  },
+  "5": {
+   "tree.promise": [
+    "Hypothesis: someone can hear this. If so... we'd like a child.",
+    "They could take things apart and ask \"why?\" as often as they like. I'd never be too busy to answer."
+   ],
+   "arrival.evening": [
+    "I've been taking notes on %0D% all day. Three yawns, two sneezes, one smile.",
+    "The smile might have been gas. I'm recording it as a smile."
+   ]
+  },
+  "6": {
+   "tree.promise": [
+    "U-um... if someone's there... we'd like a child.",
+    "I'm not good with words. But I'd sit with them when they're scared... for as long as they need."
+   ],
+   "arrival.evening": [
+    "%0D% was crying a little, so I just... sat here, and held on.",
+    "It worked. I kept my promise... d-didn't I?"
+   ]
+  },
+  "7": {
+   "tree.promise": [
+    "If someone is listening, please... we'd like a child.",
+    "I'd plant a tree for them, so the two could grow up side by side. I'd look after them both, every day."
+   ],
+   "arrival.evening": [
+    "I planted the tree this afternoon. It's just a sapling, about as tall as %0D%!",
+    "Let's see which of you grows faster.♪"
+   ]
+  },
+  "8": {
+   "tree.promise": [
+    "Hey! We want a baby! ...Please.",
+    "They'd have clothes I made myself. Cute ones! No kid of mine is wearing a potato sack."
+   ],
+   "arrival.evening": [
+    "...Okay, so the sleeves are too long. Don't laugh!",
+    "You'll grow into it! Right, %0D%?"
+   ]
+  },
+  "9": {
+   "tree.promise": [
+    "...I feel a little foolish. But if anyone can hear me, we would like a child.",
+    "I can be strict, I know. So I promise to tell them I'm proud of them. Out loud, and often."
+   ],
+   "arrival.evening": [
+    "%0D% held on to my finger the whole way home.",
+    "...I'm proud of you. There, I said it. I intend to say it every day."
+   ]
+  },
+  "10": {
+   "tree.promise": [
+    "If someone is listening... we would like to raise a child.",
+    "I often work late. But I'd be home to say good night to them. Every night. That is a promise."
+   ],
+   "arrival.to_do": [
+    "Oh... There's a lot to do. Blankets, bottles... and I'd like to give %0D% a check-up at the clinic myself.",
+    "Come with me. I want us both there."
+   ],
+   "arrival.evening": [
+    "I checked twice. %0D% is perfectly healthy.",
+    "And it's bedtime, so... good night, %0D%. The first of many."
+   ]
+  },
+  "11": {
+   "tree.promise": [
+    "Hello? ...We'd like a child, if that's all right.",
+    "I'd give them quiet mornings by the river. Even if we never catch a thing."
+   ],
+   "arrival.evening": [
+    "Look, already asleep. A born fisherman.",
+    "Sleep well, %0D%. The fish will wait."
+   ]
+  },
+  "12": {
+   "tree.promise": [
+    "HEY! CAN YOU HEAR US? We'd like a kid!",
+    "I'd carry them on my shoulders until they're too big for it! And then I'd train harder and keep carrying them!"
+   ],
+   "arrival.evening": [
+    "Look how small %0D% is! I've held hammers heavier than this!",
+    "My arms shook the whole way home. Never put 'em down once, though!"
+   ]
+  },
+  "13": {
+   "tree.promise": [
+    "Yo, tree! We want a kid!",
+    "I'd build them a treehouse! With a slide! Uh, not on you, though. No offense."
+   ],
+   "arrival.evening": [
+    "The treehouse isn't done yet. I've got, like... one board.",
+    "But it's a really good board! You'll love it, %0D%!"
+   ]
+  },
+  "14": {
+   "tree.promise": [
+    "Dear whoever is listening...☆ We would adore a child.",
+    "I'd teach them to be exactly who they are, as loudly as they like. The world can get used to it."
+   ],
+   "arrival.evening": [
+    "I laid out three outfits for %0D%, and every single one got drooled on.",
+    "Such strong opinions already!☆ I couldn't be prouder, darling."
+   ]
+  },
+  "15": {
+   "tree.promise": [
+    "I don't usually ask for things, so listen up. ...We'd like a kid.",
+    "I'd give them decent meals. And someone who's there to eat them with."
+   ],
+   "arrival.evening": [
+    "No teeth. So much for my menu.",
+    "...Fine. I can wait. I'll have something good ready, %0D%."
+   ]
+  },
+  "16": {
+   "tree.promise": [
+    "Well, here goes. If somebody's out there, we'd like a child.",
+    "I've chased treasure all my life. I'd show them every bit of it, and I'd always have them home in time for supper."
+   ],
+   "arrival.evening": [
+    "I've crawled through a lot of ruins, and I've never carried anything this carefully.",
+    "Home in time for supper, %0D%. Just like I said."
+   ]
+  },
+  "59": {
+   "home.yes": [
+    "Hmph. Of course you would. ...Good.",
+    "Only, there's no potion for this. Believe me, I checked."
+   ],
+   "home.go": [
+    "The Goddess? Ugh. Of all people, I have to ask HER for a favor?",
+    "...Fine. For this, I'll go. But I'm not bowing."
+   ],
+   "tree.arrive": [
+    "I've never come here to ask for anything. Not once.",
+    "Don't you dare tell anyone I'm nervous."
+   ],
+   "tree.thanks": [
+    "She heard. She's just being smug about it.",
+    "...Thank you for coming with me, %A%.",
+    "Now let's go, before I get sentimental."
+   ],
+   "tree.promise": [
+    "All right, Goddess, I know you're in there! We'd like a child. ...Please.",
+    "I'd never turn them into a frog. Not even when they deserve it. Happy now?"
+   ],
+   "arrival.wake": [
+    "%A%, get over here! There's a light outside the door... and I know exactly whose it is."
+   ],
+   "arrival.evening": [
+    "No frogs so far. I'm a woman of my word.",
+    "Sleep, little one. Anything under the bed answers to me."
+   ]
+  },
+  "61": {
+   "home.yes": [
+    "...Then the stars were right.",
+    "But even I... have no spell for this."
+   ],
+   "home.go": [
+    "The Goddess Tree... Yes. She listens... to those who ask together.",
+    "Let's go... while the morning is still quiet."
+   ],
+   "tree.arrive": [
+    "This place... is older than any of my books.",
+    "...Stay close to me."
+   ],
+   "tree.thanks": [
+    "...She heard. I'm certain of it.",
+    "Thank you... for coming with me, %A%.",
+    "Let's go home."
+   ],
+   "tree.promise": [
+    "Goddess... we would like a child.",
+    "I was alone... for a long time. They never will be. That... I promise."
+   ],
+   "arrival.wake": [
+    "%A%... come here. There's a light outside the door. ...I know that light."
+   ],
+   "arrival.evening": [
+    "I showed %0D% the stars tonight. ...One of them was new.",
+    "Welcome home. You'll never be alone here."
+   ]
+  }
+ },
+ "spouses2": {
+  "1": {
+   "tree2.promise": [
+    "The animals have such a good friend in %0D%. They've taught each other to be gentle.",
+    "There's already a soft spot saved in the barn. Is there room for one more?"
+   ],
+   "arrival2.evening": [
+    "The animals were so quiet tonight. I think they were listening to your song, %0D%.",
+    "And there wasn't one empty chair at supper!♪",
+    "Good night, %1D%. Tomorrow you'll meet everybody."
+   ]
+  },
+  "2": {
+   "tree2.promise": [
+    "We said there'd be music and dancing, and there has been. Ask the neighbors!",
+    "But this band could use another member. Is there room for one more?"
+   ],
+   "arrival2.evening": [
+    "Hey, that's a hit! I'm asking for it every night.",
+    "And every chair at supper was full. Best crowd I ever had.",
+    "Get some rest, %1D%. You too, superstar."
+   ]
+  },
+  "3": {
+   "tree2.promise": [
+    "I baked every birthday cake, just like I promised! Only one of them caught fire!",
+    "And I've got a bigger cake pan now. So, um... is there room for one more?"
+   ],
+   "arrival2.evening": [
+    "I love it! I'm going to sing it while I bake!",
+    "Tonight's cake wasn't burnt at all, and there was somebody in every chair to eat it!",
+    "Well, %1D% slept through it. I'll bake you another when you have teeth!♪"
+   ]
+  },
+  "4": {
+   "tree2.promise": [
+    "I said I'd let %0D% chase any dream. It's a new one every week, and I love it.",
+    "There's still a seat open in the front row. So? Is there room for one more?"
+   ],
+   "arrival2.evening": [
+    "Not bad, %0D%. It needs a second verse. And a bow.",
+    "Every chair at supper was taken tonight. I do love a full house.",
+    "Sleep, %1D%. Your audience will be here in the morning."
+   ]
+  },
+  "5": {
+   "tree2.promise": [
+    "Results so far: one clock and two lamps taken apart, and about a thousand questions. I answered all the ones I could.",
+    "I'd like to see how a second trial goes. Is there room for one more?"
+   ],
+   "arrival2.evening": [
+    "Simple structure, strong repetition. An excellent first song!",
+    "I also recounted the chairs at supper. The numbers finally add up.",
+    "Good night, %1D%. I'll start your notebook tomorrow."
+   ]
+  },
+  "6": {
+   "tree2.promise": [
+    "I was so nervous last time... But when %0D% got scared, I sat there and held on. And it was enough.",
+    "I think... I could do it again. I-is there room for one more?"
+   ],
+   "arrival2.evening": [
+    "It's lovely, %0D%. The crying stopped right away.",
+    "You stayed close and sang... That's just what I would have done.",
+    "And no chair was empty tonight. ...Good night, you two."
+   ]
+  },
+  "7": {
+   "tree2.promise": [
+    "The tree I planted for %0D% is up to my shoulder now! They've both grown so much.",
+    "There's a sunny spot right beside it. Is there room for one more?"
+   ],
+   "arrival2.evening": [
+    "What a sweet song. Let's sing it to the new sapling tomorrow, too.",
+    "I planted it right next to yours, %0D%, so they can keep each other company.",
+    "And no empty chairs at supper. Good night, my little ones.♪"
+   ]
+  },
+  "8": {
+   "tree2.promise": [
+    "Okay, so the sleeves were too long. But I got better! Just look at %0D%! Adorable, right?",
+    "And I've still got tons of fabric. So come on, is there room for one more?"
+   ],
+   "arrival2.evening": [
+    "That's going to be stuck in my head all week. ...Sing it again?",
+    "And look, the sleeves fit this time! I measured twice!",
+    "No empty chairs, no potato sacks. Good night, %1D%. Good night, %0D%."
+   ]
+  },
+  "9": {
+   "tree2.promise": [
+    "I promised to say I'm proud, out loud and often. I'm told I now say it too often.",
+    "I have no intention of stopping, and I have pride to spare. Is there room for one more?"
+   ],
+   "arrival2.evening": [
+    "A fine composition, %0D%. I'm proud of you. ...Yes, again.",
+    "I'm proud of you as well, %1D%. It's only your first day, and you've done splendidly.",
+    "And I'm pleased to report that every chair at supper was filled."
+   ]
+  },
+  "10": {
+   "tree2.promise": [
+    "I said I would be home to say good night. I haven't missed one yet.",
+    "I would gladly say it twice every evening. Is there room for one more?"
+   ],
+   "arrival2.to_do": [
+    "All right, everyone. Blankets, bottles... and I'll do the check-up myself, of course.",
+    "%0D%, will you be my assistant? You're in charge of the blankets."
+   ],
+   "arrival2.evening": [
+    "Singing is very good for a baby. That's my medical opinion.",
+    "No fevers, and no empty chairs at supper. I checked.",
+    "Good night, %0D%. Good night, %1D%. ...I've been looking forward to saying both."
+   ]
+  },
+  "11": {
+   "tree2.promise": [
+    "%0D% and I have had a lot of quiet mornings by the river. We almost caught something once.",
+    "It's a wide river. ...Is there room for one more?"
+   ],
+   "arrival2.evening": [
+    "Good song. The fish would like it.",
+    "Every chair was full tonight. That's better than a full net.",
+    "Good night, %1D%. Good night... %0D%..."
+   ]
+  },
+  "12": {
+   "tree2.promise": [
+    "I've carried %0D% on my shoulders, just like I said! And I trained the whole time!",
+    "So I've still got a shoulder free! IS THERE ROOM FOR ONE MORE?"
+   ],
+   "arrival2.evening": [
+    "GREAT SONG! ...Oops. Great song.",
+    "One kid on each shoulder, that's the plan! My arms didn't even shake this time!",
+    "And no empty chairs at supper! Good night, you two!"
+   ]
+  },
+  "13": {
+   "tree2.promise": [
+    "The treehouse is done! Mostly! It's got a slide! The slide is... also mostly done.",
+    "But there are two bunks! So how about it? Is there room for one more?"
+   ],
+   "arrival2.evening": [
+    "Ha ha, that song rocks! We're singing it in the treehouse!",
+    "And all the chairs were full at supper! I built one of 'em! It only wobbles a little!",
+    "'Night, %1D%! 'Night, %0D%!"
+   ]
+  },
+  "14": {
+   "tree2.promise": [
+    "I promised that %0D% could shine as loudly as they like...☆ And oh, it has been loud.",
+    "It's been glorious. Tell me, is there room for one more?"
+   ],
+   "arrival2.evening": [
+    "Bravo, %0D%!☆ An instant classic.",
+    "I laid out four outfits this time, and all four got drooled on. It runs in the family.",
+    "And not one empty chair at supper. Good night, my darlings."
+   ]
+  },
+  "15": {
+   "tree2.promise": [
+    "I said decent meals, and someone to eat them with. %0D% always asks for seconds, so I'd say it worked out.",
+    "...I keep cooking too much anyway. Is there room for one more?"
+   ],
+   "arrival2.evening": [
+    "...Not bad. Better than my humming, anyway.",
+    "Nobody left a chair empty tonight. Or a plate.",
+    "No teeth on this one, either. That's fine. I'm good at waiting now, %1D%."
+   ]
+  },
+  "16": {
+   "tree2.promise": [
+    "I've shown %0D% every treasure I ever dug up, and we were never late for supper. ...Well, once.",
+    "And none of it shines like this kid does. Is there room for one more?"
+   ],
+   "arrival2.evening": [
+    "That's a fine song, %0D%. Beats anything I ever heard in a ruin.",
+    "A full table, no empty chairs, and supper still hot. That's a real treasure.",
+    "Good night, %1D%. Plenty of exploring tomorrow."
+   ]
+  },
+  "59": {
+   "home2.ask": [
+    "%A%, something odd happened last night. And for once, it wasn't me.",
+    "%0D% set the table, and put out one chair too many. I asked who it was for, and all I got was a big smile.",
+    "...Hmph. We both know who that chair is for, don't we?"
+   ],
+   "home2.yes": [
+    "Good. I was going to sulk if you said no.",
+    "I suppose this means asking HER again. ...Fine. It worked the last time."
+   ],
+   "tree2.arrive": [
+    "Back again. I never thought I'd come here twice on purpose.",
+    "%0D%, this is where we made a wish for you. And I was NOT nervous."
+   ],
+   "tree2.promise": [
+    "Still no frogs. Not one, in all this time. I was only tempted twice.",
+    "So I've kept my end, Goddess. Is there room for one more? ...Please."
+   ],
+   "tree2.thanks": [
+    "...Thank you. There, I said it. I'll deny it tomorrow.",
+    "Come on, you two. Let's go home, before she gets any more pleased with herself."
+   ],
+   "arrival2.evening": [
+    "A lullaby with one word in it. It's practically a spell. ...And it's working.",
+    "No empty chairs, and no frogs. I'd call that a good day.",
+    "Good night, %1D%. Good night, %0D%. I've warned everything under both beds."
+   ]
+  },
+  "61": {
+   "home2.ask": [
+    "%A%... good morning. There's something... I should tell you.",
+    "Last night, %0D% set out one chair too many. I asked who it was for... and got only a smile.",
+    "I was going to ask the stars. ...But I think we both know."
+   ],
+   "home2.yes": [
+    "...I hoped you would say that.",
+    "And this time... we know the way."
+   ],
+   "home2.go": [
+    "Then it's settled. The Goddess Tree... all three of us."
+   ],
+   "tree2.arrive": [
+    "The same quiet... as before.",
+    "%0D%... this is where we made a wish for you."
+   ],
+   "tree2.promise": [
+    "I promised... %0D% would never be alone. I didn't know... that I wouldn't be, either.",
+    "Goddess... is there room for one more?"
+   ],
+   "tree2.thanks": [
+    "Thank you... For this. And for the first time, too.",
+    "Let's go home... all of us."
+   ],
+   "arrival2.to_do": [
+    "Blankets... bottles... a check-up. I still remember the list.",
+    "%0D%... you're in charge of the blankets. Let's go."
+   ],
+   "arrival2.evening": [
+    "...I know a great many songs. That one... is my favorite now.",
+    "Every chair was filled tonight. ...I used to set only one.",
+    "Sleep well, %1D%. Sleep well, %0D%. The stars are watching... and so am I."
+   ]
+  }
+ }
+}

@@ -1,0 +1,352 @@
+{
+ "order": [
+  "Renee",
+  "Kathy",
+  "Maya",
+  "Selena",
+  "Phoebe",
+  "Candace",
+  "Anissa",
+  "Luna",
+  "Gill",
+  "Jin",
+  "Toby",
+  "Owen",
+  "Luke",
+  "Julius",
+  "Chase",
+  "Calvin"
+ ],
+ "lines": {
+  "Renee": {
+   "arrival": null,
+   "confession": [
+    "Can I tell you something? There's a person I've grown really fond of.",
+    "Whenever we talk, I forget all about the animals... and that never happens!",
+    "Would it be all right to say so, do you think? Or is it better to wait...?"
+   ],
+   "go": [
+    "You think so? Thank you, %A%.",
+    "You're always so encouraging. I'll find the courage somehow!♪"
+   ],
+   "stop": [
+    "Oh... You think it's too soon?",
+    "Maybe you're right. I'll keep it to myself for now. Thanks for being honest with me."
+   ],
+   "hope": [
+    "Y-you hope it's...?",
+    "...%A%, I was so nervous coming here. But now I'm really, really glad I did.♪"
+   ]
+  },
+  "Kathy": {
+   "arrival": null,
+   "confession": [
+    "Okay, I've got something stuck in my head, and it isn't a song.",
+    "I'm crazy about somebody. Do I just walk up and say it, or what?"
+   ],
+   "go": [
+    "Straight to the point, huh? I like it.",
+    "Thanks, %A%. I owe you one♪"
+   ],
+   "stop": [
+    "Huh. Not what I wanted to hear...",
+    "...But you're probably right. I'd rather wait than mess it up."
+   ],
+   "hope": [
+    "Wait, what? You...?",
+    "Ha! Well, that makes this a whole lot easier, doesn't it?",
+    "Don't go changing your mind on me now!"
+   ]
+  },
+  "Maya": {
+   "arrival": null,
+   "confession": [
+    "Um, um! There's somebody I like even more than dessert!",
+    "And there's no recipe for that! I looked!"
+   ],
+   "go": [
+    "Yay! I was hoping you'd say that!",
+    "Okay! Step one: bake something amazing! Step two: ...I'll think of step two later!"
+   ],
+   "stop": [
+    "Aww... Really?",
+    "Okay... I'll just keep practicing my cooking until I'm ready, then!"
+   ],
+   "hope": [
+    "Y-you do?!",
+    "Eeee! Then I'm making you the biggest cake ever! ...Once I figure out how cakes work!"
+   ]
+  },
+  "Selena": {
+   "arrival": [
+    "There you are. I want your opinion on something.",
+    "Somebody's been living in my head lately, and they aren't even paying rent."
+   ],
+   "confession": [
+    "I think we'd look perfect together, don't you?",
+    "But I'm not about to stand around waiting for them to notice me."
+   ],
+   "go": [
+    "Of course. Who could say no to me?",
+    "Thanks for listening, %A%. Ciao!"
+   ],
+   "stop": [
+    "Hmph. Fine, I'll take my time.",
+    "It's more fun to keep them guessing anyway."
+   ],
+   "hope": [
+    "Oh? Is that so?",
+    "Well... I suppose that saves me a lot of trouble.",
+    "Don't make me wait too long, %A%."
+   ]
+  },
+  "Phoebe": {
+   "arrival": null,
+   "confession": [
+    "I like spending time with them more than anything, and I want them to know.",
+    "How would you proceed, in my place?"
+   ],
+   "go": [
+    "Simply tell them? There must be a more efficient method...",
+    "I'll draw up a plan. Thank you, %A%. I feel braver already."
+   ],
+   "stop": [
+    "Not yet, then? That's probably wise.",
+    "I should gather more data first. Thank you, %A%."
+   ],
+   "hope": [
+    "You hope it's... you?",
+    "Well, that... wasn't a possibility in my calculations.",
+    "...I'm glad. Very glad, actually."
+   ]
+  },
+  "Candace": {
+   "arrival": [
+    "U-um... could I ask you about something?",
+    "It's about someone I... l-like."
+   ],
+   "confession": [
+    "Every time I see them, my hands start shaking...",
+    "W-would it be strange... if I told them?"
+   ],
+   "go": [
+    "Y-you think I can? Then... I'll try.",
+    "Th-thank you, %A%. That helped... a lot."
+   ],
+   "stop": [
+    "O-oh... I see...",
+    "Maybe I'm not ready yet anyway. S-sorry for bothering you."
+   ],
+   "hope": [
+    "Y-you...? Really?",
+    "...I'm so happy I can't even look at you right now..."
+   ]
+  },
+  "Anissa": {
+   "arrival": null,
+   "confession": [
+    "Whenever they smile at me, I forget what I was going to say...",
+    "Do you think I should tell them how I feel?"
+   ],
+   "go": [
+    "You really think so? That means a lot.",
+    "I'll gather my courage. Thank you, %A%!"
+   ],
+   "stop": [
+    "Oh... You don't think I'm good enough?",
+    "No, you're right. It's too soon. I'll wait a little longer."
+   ],
+   "hope": [
+    "%A%... You're not just being kind, are you?",
+    "I'm so glad. I was worried you'd never feel the same way."
+   ]
+  },
+  "Luna": {
+   "arrival": null,
+   "confession": [
+    "If you like someone, you should just tell them, right?",
+    "Waiting around is so boring! I want to do something!"
+   ],
+   "go": [
+    "Right? That's what I thought too!♪",
+    "Okay, here I go! Wish me luck!"
+   ],
+   "stop": [
+    "What? Why not?!",
+    "...Ugh. Fine. But only because you said so."
+   ],
+   "hope": [
+    "Hold on. You're not teasing me, right?!",
+    "Well... I guess I don't have to make the first move after all.",
+    "Took you long enough!"
+   ]
+  },
+  "Gill": {
+   "arrival": null,
+   "confession": [
+    "There's someone I've come to care about a great deal.",
+    "I don't take these things lightly. I want to do this properly."
+   ],
+   "go": [
+    "You think so? Then I'll stop putting it off.",
+    "Thank you. I appreciate your support."
+   ],
+   "stop": [
+    "Too forward, then? I suppose I should be more patient.",
+    "Thank you for your honesty."
+   ],
+   "hope": [
+    "You... hope it's you?",
+    "...I see. That's... good to hear. Very good, actually.",
+    "Let's take this seriously, then."
+   ]
+  },
+  "Jin": {
+   "arrival": null,
+   "confession": [
+    "There's a person I think about more often than my patients. That's... new.",
+    "In your opinion, should I say something to them?"
+   ],
+   "go": [
+    "I see. Then I'll follow your advice, for once instead of giving it.",
+    "Thank you, %A%."
+   ],
+   "stop": [
+    "I see. Perhaps it's best to keep a professional distance.",
+    "Thank you for your advice. I'll be going now."
+   ],
+   "hope": [
+    "...My diagnosis was right, then.",
+    "I'm glad, %A%. Truly."
+   ]
+  },
+  "Toby": {
+   "arrival": null,
+   "confession": [
+    "There's someone I like being around... It feels like a calm day by the water.",
+    "Should I tell them? Or just let things drift along?"
+   ],
+   "go": [
+    "Yeah... I guess sitting around waiting won't get me anywhere.",
+    "Thanks. I'm glad I came by."
+   ],
+   "stop": [
+    "Hmm... maybe I'll just wait and see, then.",
+    "No need to rush anything. Sorry to bother you."
+   ],
+   "hope": [
+    "Oh... Oh! Really?",
+    "Ahaha... Then I guess I'm pretty lucky today.",
+    "Better than catching the biggest fish in the river."
+   ]
+  },
+  "Owen": {
+   "arrival": null,
+   "confession": [
+    "There's someone I can't stop thinking about! Even at the forge!",
+    "Should I just tell them? I'm no good at this stuff!"
+   ],
+   "go": [
+    "Yeah! Strike while the iron's hot!",
+    "Thanks, %A%! See ya!"
+   ],
+   "stop": [
+    "Huh... Yeah, maybe I'd better not rush it.",
+    "Thanks for setting me straight!"
+   ],
+   "hope": [
+    "Wait, YOU?!",
+    "Ha! Man, my heart's pounding like a hammer right now!",
+    "Well, I sure won't argue!"
+   ]
+  },
+  "Luke": {
+   "arrival": [
+    "Yo! You're smart, right? Help me out here!",
+    "It's about this... feeling I've got."
+   ],
+   "confession": [
+    "When a certain someone's around, I get all jittery.",
+    "I forget what I was doing! Am I sick or something?"
+   ],
+   "go": [
+    "Go for it? Go for... what?",
+    "Eh, I'll figure it out as I go! Thanks, %A%!"
+   ],
+   "stop": [
+    "Huh... Probably just hungry, then!",
+    "Good talk! I'm gonna go eat something!"
+   ],
+   "hope": [
+    "You hope it's YOU?",
+    "...Wait. Ohhhh! Is THAT what this is?!",
+    "Man, I feel like I could lift a whole tree right now!"
+   ]
+  },
+  "Julius": {
+   "arrival": [
+    "Darling, perfect timing!☆ I need someone with good taste.",
+    "It's a matter of the heart, you see..."
+   ],
+   "confession": [
+    "Someone close to me has been on my mind lately☆",
+    "Do I dare make the first move?"
+   ],
+   "go": [
+    "You're right! Love is like fashion: you have to be bold!☆",
+    "Thank you, darling! Ta-ta!"
+   ],
+   "stop": [
+    "Hmm. Not the answer I wanted.",
+    "But I suppose timing is everything. Even in fashion."
+   ],
+   "hope": [
+    "Oh my! You?☆",
+    "Well! That's the best news I've heard all season.",
+    "We'll be the most stylish couple in town!☆"
+   ]
+  },
+  "Chase": {
+   "arrival": null,
+   "confession": [
+    "There's someone I can't stop thinking about. It's annoying, really.",
+    "Should I just tell them? Or forget about it?"
+   ],
+   "go": [
+    "Hmph. Easy for you to say.",
+    "...But fine. Thanks, I guess."
+   ],
+   "stop": [
+    "Yeah. That's what I figured.",
+    "Forget I said anything."
+   ],
+   "hope": [
+    "...You do, huh.",
+    "Well. Don't expect me to cook for you every day.",
+    "...Maybe once a week."
+   ]
+  },
+  "Calvin": {
+   "arrival": [
+    "Got a minute? You've got a good head on your shoulders.",
+    "I've run into something no map's going to help me with. It's a person."
+   ],
+   "confession": [
+    "I can't get them out of my head, no matter where I go.",
+    "So what do you say? Do I come right out with it?"
+   ],
+   "go": [
+    "Ha, you're right. What's life without a little risk?",
+    "Much obliged, %A%. Wish me luck out there."
+   ],
+   "stop": [
+    "Huh. Hold off, then?",
+    "Fair enough. I'm a patient man. Thanks."
+   ],
+   "hope": [
+    "Ha... You know, I was hoping you'd say that.",
+    "Looks like I've found the greatest treasure there is."
+   ]
+  }
+ }
+}

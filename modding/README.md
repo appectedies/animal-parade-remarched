@@ -839,7 +839,7 @@ Limits and gotchas:
 line's chance, see "How villagers pick a line") and an MPC chunk holding the lines. `.mpc` files (`msglang/<lang>/<gender>/`)
 are event and festival dialogue. Lines use `\n` for a new line, `%k%` to wait for a button, `%g%`
 for a new page, `%Nc%`...`%0c%` for colored text, `%NIt%` for item N's name and `%Ni%` for an icon.
-The message window's size is recomputed from the text.
+The message window's size is recomputed from the text. A text can differ by the player's gender: `{"female": "..."}` changes only the female player's copy (`msglang/<lang>/female/`), `"male"` the male player's.
 
 Names the game fills in (worked out from how the game's own lines use them; `%A%` seen in the game):
 
@@ -1235,6 +1235,11 @@ older give-item), but the retail game's handlers for them are empty, so they sil
 `python3 -c "from apmod import opal; print(opal.listing(opal.parse(open(PATH,'rb').read()), labels=True))"`
 prints any game script in the same form.
 
+A line `game_script(NAME, from, to)` stands for those statements of the game's own script (`to` not
+included), read from your disc when the mod is built. With jumps in them, give a label prefix and a
+label for jumps past the end: `game_script(LC_L000015, 0, 440, v, done)`. Use it to keep part of a scene:
+a mod you share then contains only what you wrote, not the game's scene.
+
 ### Named events, flags and messages (recommended)
 Instead of picking numbers, give names; the build picks free numbers, keeps them in
 `mods/allocations.json` (so they stay the same on every build: saves remember events and flags by
@@ -1281,6 +1286,11 @@ block (the game skips an event that has no block at all) (`examples/example-hami
 ```
 
 - `oneShot: 1` makes an event play once: the game keeps a "seen" bit per event number.
+- Events that share a script (`"script"` the same file in one mod) share one spare disc file.
+- Character -10 and message bank -1 come from the event's entry in `event/varSet_*.db` (`chara0`, `msgPack`;
+  `msg0_0` names the message set of lines -320 + n). A new event has none; add one with
+  `"event_vars": {"loveW": {"893": {"chara0": 1, "msgPack": 40, "msg0_0": "RENA_L000015"}}}` (files `main`,
+  `sub`, `loveM`, `loveW`; bank numbers as in `msg_bank_load`, e.g. 40 = `loveChild.mpc`).
 - Story flags are bytes (save offset 280 + flag number, flags 0-4735). Scripts set them with
   `set_flag(flag, #value)`. Flags **319-1215** are used by no script, condition, flag table or code
   constant in the game, so mods can use them.
@@ -1579,6 +1589,17 @@ Lets either player romance all 16 regular bachelors and bachelorettes and the fo
   (world variable 76, -1 before the wedding) is someone other than that candidate. In Dolphin the block
   stays for good. Confirmed in-game (2026-11-25, set up by a test script): with Renee romanced, her
   rival visit plays when you're married to someone else, and not while you're single or married to her.
+- **The 5-heart visit** (rival events 654-669: a candidate of your own gender comes to your farm and
+  asks your advice about someone they like). All 16 share one script, `SC_S001213`, which `make.py`
+  rewrites into `visit.opal` from your disc's own: the visitor names nobody (lines in
+  `visit_lines.json`, messages 8000 + 20 × (k - 1) + n in `sub12.mpc`), and the choice gets a third
+  answer. "Go for it!" (+30 affection, as the original) ends that candidate's love events and dates
+  (flags 1184-1199) and clears their first-love flag so their rival scenes can play; "I don't think
+  so..." (-30, as the original) and "I hope it's me..." (+50) keep the romance open and stop their
+  rival marriage (flags 1200-1215, written "<= 0" like the first-love block, so in the native port it
+  gives way once you're married to someone else). The visit plays while you're courting them, but not
+  once you're engaged or married. In the original both answers only change affection and set a flag
+  (4420 + k) that nothing reads. Confirmed in-game (2026-12-20).
 - **Who-can-be-romanced checks**: three functions ask for the player's gender (world variable 35):
   romantic talk lines at 5+ hearts (0x801DA5BC; otherwise friendship lines 221-225), "jilted" lines
   (0x801DA2EC) and the calendar marker (0x8010F0B0). They get the candidate's side instead (1-8, the
@@ -1597,6 +1618,78 @@ says yes for all twenty candidates (no for the other side with the mod off). Pla
 both of you in wedding dresses, and the first morning together. Not yet seen: married life past that,
 and children.
 
+**The family wish** (both the port and Dolphin; text all new, in `wish_lines.json`). The married
+couple's "want kids?" talk (`LC_L000015`, a 6 o'clock event: it plays when you wake up) is shared by the
+sixteen, the Witch Princess and the Wizard. `make.py` rewrites it into `wish.opal` from your disc's own.
+It reads the player's gender (world variable 35, 0 male) with `cmd_123(slot, var)`, and the spouse's
+side by comparing -10 with each villager (`cmd_347`). An opposite-sex couple gets the game's scene,
+untouched. A same-sex couple's spouse asks about a family instead: "Not yet..." costs 50 affection, as
+the original does. On a yes, Finn (only you see him) suggests the Goddess Tree and the talk ends with flag `wish_go`
+set. A second event per spouse (`wish_go.opal`, slot 766 + 128 × (k - 1) + 126, "any" trigger at home)
+plays as soon as you're back in control: it only fades out and moves you to the tree (`cmd_302(5)`
+with `player_pos_after?`, as the story's own scenes do) with flag `wish_pending` set. Your spouse's
+morning box lunch can come in between. Played in game (2026-12-21, female + Luna, with the test mod `test-family-wish`): the talk on waking, the lunch, Finn, and the wish at the tree. The move can't come
+from the talk itself: a 6 o'clock event that moves you outdoors left the map white and unlit in game
+(2026-12-21), and the game's own 6 o'clock events only ever move you home. At the tree one new event per spouse plays `wish_tree.opal`:
+- The tree events sit in the last, unused slot of each spouse's block of 128 love events, 766 + 128 × (k - 1)
+  + 127, 3067 for the Witch and 3321 for the Wizard. Each has a `varSet` entry naming the spouse as -10,
+  and a map trigger for field 5 with the conditions `wish_pending` and spouse (world 76) = k.
+- You walk up together (`cmd_26e(actor, x, z, 21, ~1f)`), your spouse asks who you picture and says what
+  they'd give the child (`promise`), and you both wish with your eyes closed. The Goddess isn't there: she
+  appears once you've walked away and thinks it over (motion 157), Finn beside her. The five sprites
+  gather if the story has brought them back (flag 1574, from `M020801`), as `S000474` checks.
+- You choose a boy, a girl, or "What about you?" (your spouse picks one like you), with `cmd_382(62,
+  0, #g)` as the original. Then the game's own "wish made" flag of that spouse and the baby day
+  (`cmd_319`) are set, so the baby day comes as in the game.
+- Gill alone has one extra line: he almost hears Finn.
+- **Each spouse's own lines**: `wish_lines.json` "spouses" (villager number, then "scene.line") replaces
+  shared lines for that spouse; `make.py` writes the checks (`say(...)`). They are used when
+  `use_spouse_lines` is true, or for one build with `--spouse-lines`. On since 2026-12-24.
+- `wrap()` breaks a sentence too long for one box at the comma or "..." nearest its middle.
+- `cam_move_wait(0)` never returned after a `cam_move_dir` alone (2026-12-24): the scenes `wait` instead.
+- An extra `event_vars` entry past this mod's 54 left -10 unknown in every new event, which then waits forever
+  on a black screen (2026-12-24): there seems to be a limit. Try a scene by swapping in its script for one the game
+  already has an entry for.
+
+The Harvest Goddess keeps her own scenes, at the tree. For a female player her "you choose" lines
+(`loveGdss.mpc` 18388, 18396, 18397) no longer say the child takes after you. Seen in test runs
+(2026-12-21, set up by a test mod, female + Luna, male + Gill, and male + Luna for the original): both
+parts play, the wish flag and pregnancy are set, and male + Luna still gets the original scene.
+
+**The baby arrives** (both the port and Dolphin; text all new, in `wish_lines.json` "arrival"). On the
+baby day the birth (a 6 o'clock event) runs one of two shared scripts: `LG_L000016` for a wife (the
+bachelorettes and the Witch Princess) and `LB_L000016` for a husband (the bachelors and the Wizard).
+Each is replaced (`birth_g.opal`, `birth_b.opal`) by a script that asks your gender: an opposite-sex
+couple gets the game's own clinic scene; a same-sex couple stays home, and the Harvest Goddess brings
+the baby, staged as her own birth scene (`GDSS_L000016`).
+- The game's own steps are kept: the naming screen (`cmd_3c2(2, -16)`), the "how will you raise
+  them" choice (`cmd_30b(62, 0 or 3, 1)`), +100 affection, the child (`set_chara_var(62, 0, #1)`),
+  `cmd_3a2(7, #0)`, `cmd_31a(0)`, the script's own flag (2014 or 2013), then 8 in the evening and home.
+- The evening is a new event per spouse (`arrival_eve.opal`, slot 766 + 128 × (k - 1) + 125, "any"
+  at home, flag `arrival_eve`; your spouse holds the baby, motions 184 and 609 as in `LB_L000016`), whose `varSet` entry copies the birth's (so `sys_msg(-303)` is the
+  book message). It plays the evening lines and gives the Childcare Basics book (`cmd_30c(27)`).
+- Seen in test runs (2026-12-21, female + Luna, the birth started at load by a test mod): both parts
+  play, flag 2014 is set, and you have control at 20:00. In that converted test save the baby's name
+  (`%0D%`) shows as garbage, in the game's own clinic scene too, and after the naming screen `%A%`
+  shows the baby's name, so no line after naming uses `%A%`. Seen since (2026-12-24, offscreen,
+  the reworked scenes): the wish with Luna, Gill, the Witch and the Wizard, the birth with Luna, Candace and
+  Jin (`LB_L000016`), the evening with Luna, Gill and Owen. Not yet: Dolphin.
+
+**The second child** (`use_second_child` in `wish_lines.json`, on since 2026-12-24; `--second-child` for one build). The game's second talk (`LC_L000029`: affection 1600, `[9, 6] == 2`, the first child's walk
+event seen) and birth (`LG/LB_L000030`, flag 2031) are separate scripts, replaced the same way by `wish2.opal` and
+`birth2_*.opal`. Off, a same-sex couple gets the game's own: a short talk, then the clinic.
+- The first child (character 62) comes along if they're grown (`cmd_383(slot, 62, 5)` = 4, else the
+  game's own scene plays); the baby is 63. "What about you?" gives the opposite of the first child, as the game does.
+- The way to the tree, the tree and the evening reuse the first child's events, because of the `event_vars` limit:
+  their scripts branch on flag `second_child` (`either()` in `make.py`).
+- The first child's moves: 979 walk, 166 jump for joy, 400 wave, 156 wish, 161 surprised, 141 talk.
+- Each spouse's own lines are under `spouses2` in `wish_lines.json` (`use_second_spouse_lines`, on since 2026-12-24;
+  `--second-spouse-lines` for one build). They work like `spouses`: anything not listed uses the shared line.
+- After the naming screen `%A%` shows the baby's name here too. `cmd_28e(#slot)` stops an effect.
+- Seen in test runs (2026-12-24, offscreen): everything with Luna, the talk with the Witch, the tree with
+  Owen, Julius and the Wizard, baby day and the evening with Gill, Calvin and Candace, all the answers, the game's own
+  talk for male + Luna. Not yet: Dolphin.
+
 **The wedding photo** (native port, `romance.lua`): the regular weddings (`LG_L000007`, `LB_L000007`)
 put you and your spouse on one spot (x 88.8) for the group photo, and the photo pose moves a bride and
 a groom apart from there - two brides or two grooms the same way, so one stood inside the other and
@@ -1605,6 +1698,34 @@ the photo showed only one of you. For a same-gender couple the script command th
 couples are left as they are. The special four's weddings have no group photo. In Dolphin the photo
 still shows one of you.
 
+
+**Moves of your part** (native port, `romance.lua`): a motion number names a different file for each
+body type (`cg/3d/chr/mot/MOCnn/mocnn0NNN.motma`), and the player moves with the body of their own
+gender: a girl MOC02, as the girl candidates; a boy MOC03, as the boy candidates (seen in the file log,
+`NWII_FILELOG=1`, with world variable 35 set either way). Six moves the romance scenes give the player
+are made for one part only, and the other body has a standing pose under that number (or, for 571, a
+long walk no scene uses): 570 the bride's walk down the aisle, 608 the bride's move at the altar, 571 the
+groom's turn with a hand held out, 572 each one's half of taking arms (both bodies, different moves),
+313 a reaction in the scenes with a boy (proposals, weddings and married scenes of `LB`, `GOD`, `WIZD`)
+and 386 one in the scenes with a girl (`LG`, `GDSS`, `WICH`). Wedding scripts that use them: the
+regular two (`LG_L000007`, `LB_L000007`: 570-572, 608), the Witch Princess's (571, 572), the Wizard's
+(572, 608), the Harvest King's (`GOD_L000007`: 313, 608) and the Harvest Goddess's (`GDSS_L000007`: 386).
+So a girl in the groom's place walked off her mark and took arms as a bride, a boy as the bride slid
+down the aisle standing still, and in the special four's weddings a gesture was a standing pose.
+In romance events (event category 2: 0x8021543C starts event r3, the event table 0x80485160 gives the
+category) with a candidate of your own gender, `romance.lua` gives the player the body of their part
+for those six motions: 0x800F16F8 (a character's model handle -> body type, 2 or 3) is hooked at the
+24 calls that ask on a motion's behalf, each listed with the registers that hold the character
+(+1416: 0 is you) and the motion (or +1412, the one playing, and +1516, the one being timed). The
+scene's candidate is the script's actor -10 (0x805DEEC0, as the script commands look it up), or for
+the special four, who are named in their scripts, your fiance(e) or spouse. The game then loads and
+plays the other body's files. Seen in test runs (2026-12-20; a male player by setting world variable 35
+to 0 in a test script): a girl marrying Luna, the Harvest Goddess or the Witch Princess and a boy
+marrying Gill, the Harvest King or the Wizard each load the other body's files for these moves, and
+the regular weddings load the same files as the game's own (a girl marrying Gill). Answering every
+body question for you during the wedding instead left the church black for a girl. Proposals use 313
+and 386 the same way and are covered by the same rule, not watched. In Dolphin the moves stay as they
+were.
 
 What's known about those: the proposal scripts are per side of the candidate (`love/loveGirl/LG_L000005`,
 `love/loveBoy/LB_L000005`, and the special four's own) and treat the player only as "the player"; none
@@ -1693,8 +1814,36 @@ masks; an expression sheet whole). The results go beside the edited mask unless 
 and masks they replace are kept in `spread-backup/` there. The resting face's eyebrows are on the body
 texture; the expression sheet's brows only show while the player pulls a face.
 
-Children: `param/chara/ChDL_Chd.cd6` gives 4 child types x 5 growth stages; each spouse has four
-weights and the child gets the type with the highest one, so a child's look follows the spouse.
+**The children's skin** (Character tab, "Children's skin"): the game's own, the player's, their other
+parent's, or a mix of the two (`kids` and `kidsmix`, 0-100, in `s000N.sv.look`). Only the skin changes;
+hair and eye colours stay the game's, which gives a child its other parent's.
+
+`param/chara/ChDL_Chd.cd6` says how children look: 4 types x 5 growth stages (model ids; the baby is
+shared), the type picked by gender and by which child it is (first or second), so two boys never look the
+same; then 22 (parent, gender) pairs whose place in the list is the version (`tcNN`) of the child's textures:
+0 and 1 the player, 2-17 villagers 1-16, 18 the Harvest King, 19 the Goddess, 20 the Wizard, 21 the
+Witch. Both the head's (hair colour) and the expression sheet's (eye colour) are the spouse's
+(0x8010AC60 makes a child: `(62 or 63, gender)`; 0x8010AF68 sets its stage: `(62 or 63, 0-4)`). The four
+weights per spouse at the end pick something else about the child, probably its personality.
+
+- Textures: `cg/3d/chr/tex/<BABY|LITB|LITG|BOYA|BOYB|GIRLA|GIRLB>/`: `_head_tcNN` (face, hands, legs, hair),
+  `_facial_tcNN` (expressions) and the outfits' bodies, and the map markers `cg/2d/face_icon/child`.
+- Masks: 31 (`child_*.png` in `looks-masks/`, blue = skin, green = iris), made by `apmod/looks_children.py`; `apmod.py
+  looks-masks GAME_FILES looks-masks --children [--clean DIR]` makes only them again. All versions of a texture
+  have the same skin, so one mask does for all, and what differs between them is exactly the hair or iris.
+  Bare skin shows on five of each girl's outfits, on none of the boys'. Hand edits work as above.
+- **One gold eye** (`kidseye 1`; only married to the Wizard): his face sheet has a row of eyes for each side
+  (green left, gold right), his children's one set for both, though their map markers show his two
+  colours. The port paints a second copy of their sheet, its irises changed the way his right eye differs from
+  his left (`odd_eyes` in `index.json`, measured from his model: hue, and saturation and value as ratios),
+  and draws the right eye from it: `M_EyeR`'s triangles run the other way round in the texture than
+  `M_EyeL`'s, on all 11 children's models. The irises are the masks' green (`child_*_facial.png`).
+- The skins' colours (every spouse's, the four looks', the children's) are measured the same way, on the lit
+  part of the face, so a child given a parent's skin shows that parent's colour.
+- Only the versions of the player's own spouse are painted. The villagers' babies (`SET101`-`108` and some
+  house interiors) wear the same heads and sheets of other versions, but some borrow the sheet of someone who
+  isn't their parent: Selena's, Anissa's, and Candace's and Luna's (who share one). Married to one of
+  those four, the baby's sheet is left alone while such a baby is on screen.
 
 ## Unlimited barn animal kinds (`mods/unlimited-barn-types`)
 
@@ -1770,7 +1919,7 @@ Script command handlers get their arguments through r6 (Ghidra shows it as `in_r
 - [x] named events/flags/messages + allocations.json, 1373 event slots, 183 spare script files, clash checks; confirmed in-game 2026-10-19 (love-category slot 847, named sub event 280, flag 319, message ids 28000+)
 - [x] heart event chain template (`examples/template-heart-chain`): confirmed in-game 2026-10-19 (parts 1, 2 "yes" with seeds, 3 with Apple Pie; the "not now" version untested)
 - [x] player hair recolor (proof of concept, not included): confirmed in-game 2026-10-19 (girl A blonde on character select, girl B black in play); eyes, map marker, HUD bust and save screen confirmed in-game 2026-10-19 (small pale shine band can remain in 2D hair); skin not yet
-- [x] same-sex romance: love events, romantic talk, rival block confirmed (2026-10-18), rival events return after marrying someone else (port, 2026-11-25); proposal/wedding/children untested
+- [x] same-sex romance: love events, romantic talk, rival block confirmed (2026-10-18), rival events return after marrying someone else (port, 2026-11-25); proposal and wedding played (2026-12-18), wedding photo and the wedding moves fixed in the port (2026-12-20); reworded 5-heart visit played (2026-12-20); the family wish at the Goddess Tree played (2026-12-21); both babies' arrivals and the second wish seen in test runs only
 - [x] `.tak` DAT chunk decoded (line chances, via Ghidra); `talk_chances` confirmed in-game (2026-10-18: Hamilton gave no gift reaction with lines 0-4 at 0%, line 15 still played)
 - [x] custom talk rules (`talk_rules`, native port): greeting rule and main-line rule confirmed in-game (2026-11-23)
 - [x] models: meshes, materials, textures, node placement decoded; OBJ export for 1,657 of 1,697 files (2026-10-14)

@@ -122,6 +122,60 @@ def listing(doc, names=NAMES, labels=False):
     return "\n".join(out)
 
 
+JUMP_ARG = {0x000: 0, 0x00B: 0, 0x00C: 0, 0x00E: 1}         # which argument of a jump is a statement number
+
+
+def relabel(st, prefix="", end="", first=0, last=None):
+    """Statements first..last (last not included) of a script as assembler lines, with labels for their
+    jumps; a jump to last or past it goes to the label end."""
+    last = len(st) if last is None else last
+    lines = [x.split("   //")[0] for x in listing({"statements": st}, labels=True).split("\n")]
+    targets = {s["args"][JUMP_ARG[s["cmd"]]] for s in st[first:last] if s["cmd"] in JUMP_ARG}
+    if targets and (not prefix or min(targets) < first or max(targets) >= last and not end):
+        raise ValueError(f"statements {first} to {last} jump: they need a label prefix and an end label, "
+                         "and no jump to before them")
+    out = []
+    for i in range(first, last):
+        s, line = st[i], lines[i]
+        if i in targets:
+            out.append(f"{prefix}{i}:")
+        if s["cmd"] in JUMP_ARG:
+            n = s["args"][JUMP_ARG[s["cmd"]]]
+            head, args = line.split("(", 1)
+            a = args[:-1].split(", ")
+            a[JUMP_ARG[s["cmd"]]] = end if n >= last else f"{prefix}{n}"
+            line = f"{head}({', '.join(a)})"
+        out.append(line)
+    return out
+
+
+def expand(text, script_root):
+    """A mod's script with its game_script lines replaced by the game's own statements, read from the
+    player's disc, so a mod can keep parts of a scene without containing them:
+      game_script(LC_L000015, 0, 60)            statements 0 to 59 of that script (no jumps in them)
+      game_script(LC_L000015, 0, 440, v, done)  with jumps: labels v0, v1, ..., and jumps out go to done"""
+    if "game_script" not in text:
+        return text
+    from pathlib import Path
+    out = []
+    for line in text.split("\n"):
+        m = re.fullmatch(r"\s*game_script\((.*)\)\s*", line.split("//", 1)[0])
+        if not m:
+            out.append(line)
+            continue
+        a = re.fullmatch(r"\s*(\w+)\s*,\s*(\d+)\s*,\s*(\d+)\s*(?:,\s*([A-Za-z_]\w*)\s*,\s*([A-Za-z_]\w*)\s*)?", m[1])
+        if not a:
+            raise ValueError(f"can't read {line.strip()!r}: game_script(NAME, from, to) or (NAME, from, to, prefix, end)")
+        found = sorted(Path(script_root).glob(f"**/{a[1]}.opb"))
+        if not found:
+            raise ValueError(f"{line.strip()}: the game has no event script {a[1]}")
+        st = parse(found[0].read_bytes())["statements"]
+        if not int(a[2]) < int(a[3]) <= len(st):
+            raise ValueError(f"{line.strip()}: {a[1]} has {len(st)} statements")
+        out += relabel(st, a[4] or "", a[5] or "", int(a[2]), int(a[3]))
+    return "\n".join(out)
+
+
 def _f32(x):
     return struct.unpack(">I", struct.pack(">f", float(x)))[0]
 

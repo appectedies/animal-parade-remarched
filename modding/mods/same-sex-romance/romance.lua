@@ -54,6 +54,13 @@ local FIRST_LOVE = {           -- each candidate's first love event flag -> the 
   [2062] = 1, [2334] = 2, [2388] = 3, [2442] = 4, [2496] = 5, [2550] = 6, [2604] = 7, [2658] = 8,
   [2712] = 9, [2766] = 10, [2820] = 11, [2874] = 12, [2928] = 13, [2982] = 14, [3036] = 15, [3090] = 16,
 }
+-- each candidate's "no rival marriage" flag -> the candidate: set when you answer "I don't think so..."
+-- or "I hope it's me..." at their 5-heart visit (make.py checks these; the rival events carry it the
+-- same way, as "<= 0", so it also gives way once you're married to someone else)
+local RIVAL_STOP = {
+  [1200] = 1, [1201] = 2, [1202] = 3, [1203] = 4, [1204] = 5, [1205] = 6, [1206] = 7, [1207] = 8,
+  [1208] = 9, [1209] = 10, [1210] = 11, [1211] = 12, [1212] = 13, [1213] = 14, [1214] = 15, [1215] = 16,
+}
 -- the condition checker's three calls (0x80130DA8, the loop over an event's conditions)
 local from_event_check = {0x80130E98, 0x80130EC8, 0x80130EF4}
 for _, ret in ipairs(from_event_check) do assert(calls(ret - 4, CONDITION), "not the USA disc?") end
@@ -62,9 +69,9 @@ game.hook(CONDITION, function(ctx)
   local r = ctx.r
   -- story flag (kind 0), compared "<=" (5) with 0: only the rival block uses that form
   if r[4] ~= 0 or r[7] ~= 5 or r[8] ~= 0 then return nil end
-  local candidate = FIRST_LOVE[r[5]]
+  local candidate = FIRST_LOVE[r[5]] or RIVAL_STOP[r[5]]
   if candidate == nil then return nil end
-  if game.flag(r[5]) == 0 then return 1 end           -- never romanced them: as before
+  if game.flag(r[5]) == 0 then return 1 end           -- never romanced them (or no answer yet): as before
   local spouse = game.s32(game.world(SPOUSE))
   if spouse ~= -1 and spouse ~= candidate then return 1 end  -- married to someone else
   return 0                                             -- romancing them, or married to them
@@ -166,5 +173,65 @@ game.hook(PLACE_ACTOR, function(ctx)
   game.writef32(a + 8, who == 0 and x + 0.45 or x - 0.45)
   return nil
 end)
+
+-- Moves of your part. A motion number means a different file for each body type (cg/3d/chr/mot/
+-- MOCnn), and the player moves with the body of their own gender (girls MOC02, boys MOC03, as every
+-- candidate of that gender). Some of the romance scenes' moves are made for one part only: the bride's
+-- walk down the aisle (570), the bride's (608) and the groom's (571) moves at the altar and their
+-- halves of taking arms (572), and a reaction in the proposals and married scenes with a boy (313) or
+-- a girl (386). The other body has a standing pose under that number, or (571) a walk no scene uses.
+-- So with a candidate of your own gender, a girl in the groom's place walked off her mark at the
+-- altar and a boy as the bride slid down the aisle standing still. Here, in romance events (event
+-- category 2) with a candidate of your own gender, those six motions come from the body of your part
+-- instead: the groom's when you're with a girl, the bride's when you're with a boy. The rest of your
+-- moves stay your own body's.
+-- Hooked: 0x8021543C (start event r3; its category: the event table 0x80485160, 12 bytes each) and
+-- 0x800F16F8 (a character's model handle r3 -> its body type), at each call that asks for a motion's
+-- body; at each, the registers holding the character (+1416 its number, 0 you) and the motion number
+-- (or the character field that holds it: +1412 the motion playing, +1516 the one to time) are listed.
+-- The scene's candidate is the script's actor -10 (0x805DEEC0, as the script commands look it up);
+-- the special four's scripts name them instead, so then it's your spouse or fiance(e).
+local START_EVENT, EVENT_TABLE = 0x8021543C, 0x80485160
+local BODY_OF = 0x800F16F8
+local ACTOR_MINUS_10 = 0x805DEEC0
+local CHARA = 1416
+local PART_MOTIONS = {[313] = true, [386] = true, [570] = true, [571] = true, [572] = true, [608] = true}
+local BODY_CALLS = {   -- return address = {character register, motion register or field}
+  [0x800B7E64] = {24, f = 1412}, [0x800B7EB0] = {24, 25}, [0x800B7F18] = {24, 25},
+  [0x800B81D4] = {29, 30}, [0x800B81DC] = {29, 30}, [0x800B8208] = {29, 30},
+  [0x800B833C] = {28, 29}, [0x800B835C] = {28, 29}, [0x800B838C] = {28, 29},
+  [0x800B84FC] = {29, 30}, [0x800B8504] = {29, 30},
+  [0x800BB1DC] = {31, f = 1516},
+  [0x800BCEF4] = {30, 31}, [0x800BCF60] = {30, 31}, [0x800C1A38] = {30, 31}, [0x800C6060] = {30, 31},
+  [0x800C4D74] = {31, 30}, [0x800C4DE0] = {31, 30}, [0x800C519C] = {31, 30}, [0x800C5208] = {31, 30},
+  [0x800C5A38] = {31, 30}, [0x800C5C64] = {31, 30}, [0x800C5F4C] = {31, 30}, [0x800C5FC4] = {31, 30},
+}
+for ret in pairs(BODY_CALLS) do assert(calls(ret - 4, BODY_OF), "not the USA disc?") end
+local in_romance = false   -- a romance event is playing
+local part_body = nil      -- the body of your part in it (nil: not worked out yet, false: your own)
+game.hook(START_EVENT, function(ctx)
+  local e = ctx.r[3]
+  in_romance = e >= 0 and e < 3322 and game.read32(EVENT_TABLE + 12 * e) == 2
+  part_body = nil
+  return nil
+end)
+local function body_of_part()
+  local s = side(game.s32(game.read32(ACTOR_MINUS_10)))
+  if s == nil then s = side(spouse_or_fiance()) end
+  if s == nil or s == game.s32(game.world(GENDER_VAR)) then return false end   -- (the game's own match)
+  return 3 - s   -- the groom's body (3) when you're with a girl (side 0), the bride's (2) with a boy
+end
+game.hook(BODY_OF, function(ctx)
+  if not in_romance then return nil end
+  local c = BODY_CALLS[ctx.lr]
+  local o = ctx.r[c[1]]
+  local n = c.f and game.read32(o + c.f) or ctx.r[c[2]]
+  if not PART_MOTIONS[n] or game.read32(o + CHARA) ~= 0 then return nil end
+  if part_body == nil then part_body = body_of_part() end
+  if part_body then return part_body end
+  return nil
+end, (function() local t = {} for ret in pairs(BODY_CALLS) do t[#t + 1] = ret end return t end)())
+game.on("map", function() part_body = nil end)
+game.on("load", function() in_romance = false; part_body = nil end)
 
 game.log("loaded: romance by candidate, not by player gender")

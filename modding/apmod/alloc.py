@@ -21,6 +21,8 @@ import json
 import re
 import struct
 
+from . import opal
+
 FLAG_POOL = range(319, 1216)
 MESSAGE_BASE = 28000
 SYMBOL = re.compile(r"@([A-Za-z_]\w*)")
@@ -56,7 +58,7 @@ def free_events(files, table):
     return sorted(free, key=rank)
 
 
-def _flags_in(m):
+def _flags_in(m, files):
     """Flag numbers a mod uses directly (conditions and scripts)."""
     out = set()
 
@@ -73,7 +75,8 @@ def _flags_in(m):
                 walk(v)
     walk({k: v for k, v in m.items() if k != "dir"})
     for path in m["dir"].glob("*.opal"):
-        out |= {int(n) for n in re.findall(r"\bset_flag\(\s*(\d+)", path.read_text())}
+        out |= {int(n) for n in re.findall(r"\bset_flag\(\s*(\d+)",
+                                                opal.expand(path.read_text(), files / "script"))}
     return out
 
 
@@ -92,7 +95,7 @@ def resolve(files, mods, mods_dir, table):
             other["dir"] = f.parent
             everyone.append(other)
     taken["events"] |= {int(k) for m in everyone for k in m.get("events", {}) if _numeric(k)}
-    taken["flags"] |= {f for m in everyone for f in _flags_in(m)}
+    taken["flags"] |= {f for m in everyone for f in _flags_in(m, files)}
     taken["messages"] |= {int(k) for m in everyone for msgs in m.get("messages", {}).values() for k in msgs
                           if _numeric(k)}
     pools = {"events": None, "flags": iter(FLAG_POOL), "messages": None}

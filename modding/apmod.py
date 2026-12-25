@@ -17,6 +17,7 @@
   apmod.py pack-wrap GAME_FILES OUT.txt [--seen FILE]  which textures the game tiles, mirrors or stretches
                                                        (the padding to upscale each with)
   apmod.py looks-masks GAME_FILES OUT_DIR [--clean DIR]  where the player's hair and eyes are (the port's Character tab)
+  apmod.py looks-masks GAME_FILES OUT_DIR --children  only the masks for the children's skin
   apmod.py looks-spread MASK... [--out DIR]   copy hand fixes in one outfit's mask to the look's other outfits
 
 GAME_FILES is the extracted disc's "files" folder (the one containing param_la/).
@@ -577,8 +578,9 @@ def cmd_pack_wrap(args):
 
 
 def cmd_looks_masks(args):
-    from apmod import looks
-    n = looks.make(args.game_files, args.out_dir, clean=args.clean)
+    from apmod import looks, looks_children
+    make = looks_children.make if args.children else looks.make
+    n = make(args.game_files, args.out_dir, clean=args.clean)
     print(f"wrote {n} masks to {args.out_dir}")
 
 
@@ -731,6 +733,9 @@ def cmd_build(args):
         if any("event_triggers" in m for m in mods):
             rel_root = Path("event")
             build_event_triggers(files, mods, emit)
+        if any("event_vars" in m for m in mods):
+            rel_root = Path("event")
+            build_event_vars(files, mods, emit)
         if any("event_conditions" in m for m in mods):
             from apmod import evtp
             for group in sorted({g for m in mods for g in m.get("event_conditions", {})}):
@@ -753,10 +758,14 @@ def cmd_build(args):
         if any("scripts" in m for m in mods) or new_events:
             from apmod import opal
             known = opal.usage(files / "script")
+            shared_done = set()
             for (group, no), (m, src, rel) in sorted(new_events.items()):
                 rel_root = rel
                 print(f"{m['name']}: new {group} event {no} from {src} -> {rel}")
-                text = alloc.substitute((m["dir"] / src).read_text(), m)
+                if rel in shared_done:
+                    continue
+                shared_done.add(rel)
+                text = alloc.substitute(opal.expand((m["dir"] / src).read_text(), files / "script"), m)
                 problems = opal.check(opal.assemble(text), known)
                 if problems:
                     raise ValueError(f"{m['name']}: {src}:\n  " + "\n  ".join(problems))
@@ -768,7 +777,7 @@ def cmd_build(args):
                         raise ValueError(f"{m['name']}: no event script {name} (scriptViewer.db lists them)")
                     rel_root = found[0].relative_to(files)
                     print(f"{m['name']}: event script {name} from {src}")
-                    text = alloc.substitute((m["dir"] / src).read_text(), m)
+                    text = alloc.substitute(opal.expand((m["dir"] / src).read_text(), files / "script"), m)
                     problems = opal.check(opal.assemble(text), known)
                     if problems:
                         raise ValueError(f"{m['name']}: {src}:\n  " + "\n  ".join(problems))
@@ -920,7 +929,8 @@ def build_crop_models(crp_root, mods, emit):
 def build_messages(files, mods, emit):
     """"messages": {"NPC_01Rina.tak": {"0": "text"}, "main1.mpc": {"5": "text"}} replaces (or adds)
     dialogue by message id in every language's copy (talk_la/ for .tak, msglang/ for .mpc). A text can
-    also be {"eng": "...", "fre": "...", "*": "fallback"} to differ by language.
+    also be {"eng": "...", "fre": "...", "*": "fallback"} to differ by language, or {"female": "..."}
+    / {"male": "..."} to differ by the player's gender (a copy with no text left is not changed).
     "talk_chances": {"NPC_17Hrbl.tak": {"0": 100, "34": 0}} sets the chance (0-100) that a talk line
     can be picked when its turn comes (see README "How villagers pick a line")."""
     from apmod import mpc, pbin
@@ -944,8 +954,8 @@ def build_messages(files, mods, emit):
             by_id = {msg["id"]: msg for msg in doc["messages"]}
             for m in mods:
                 for key, text in m.get("messages", {}).get(name, {}).items():
-                    if isinstance(text, dict):
-                        text = text.get(lang, text.get("*"))
+                    if isinstance(text, dict):     # by language, or by the player's gender
+                        text = text.get(lang, text.get(path.parent.name, text.get("*")))
                         if text is None:
                             continue
                     if int(key) in by_id:
@@ -973,6 +983,31 @@ def build_messages(files, mods, emit):
                                        for t, c in container["chunks"]]
                 raw = pbin.build(container)
             emit(path.relative_to(files), raw)
+
+
+def build_event_vars(files, mods, emit):
+    """"event_vars": {"loveW": {"893": {"chara0": 1, "msgPack": 40, "msg0_0": "RENA_L000015"}}} adds (or
+    replaces) an event's block in event/varSet_<file>.db (main, sub, loveM, loveW): chara0 is who the
+    event's character -10 is, msgPack the message file msg_bank_load(-1, 0) loads (bank numbers as in
+    msg_bank_load), msg0_0 the message set its lines -320 + n come from. A new event needs one to use
+    -10 or bank -1; the love files hold the bachelorettes' (W) and the bachelors' (M) events."""
+    from apmod import evt_db
+    for name in sorted({f for m in mods for f in m.get("event_vars", {})}):
+        if name not in ("main", "sub", "loveM", "loveW"):
+            raise ValueError(f"event_vars: {name!r} must be main, sub, loveM or loveW")
+        rel = Path("event") / f"varSet_{name}.db"
+        doc = evt_db.parse((files / rel).read_bytes())
+        by_no = {str(evt_db.get(b, "evtNo")): b for b in doc["blocks"]}
+        for m in mods:
+            for key, spec in m.get("event_vars", {}).get(name, {}).items():
+                fields = [["evtNo", str(int(key))]] + [[k, v] for k, v in spec.items()]
+                if str(int(key)) in by_no:
+                    by_no[str(int(key))]["fields"] = fields
+                else:
+                    block = {"fields": fields, "_gap": ""}
+                    doc["blocks"].append(block)
+                    by_no[str(int(key))] = block
+        emit(rel, evt_db.build(doc))
 
 
 TRIGGER_DEFAULTS = [("fdOut", 0), ("fdIn", 0), ("bgm", 0), ("oneShot", 0)]
@@ -1126,7 +1161,7 @@ def plan_new_events(files, mods):
     models = set(SPARE_FILES[:sum(len(m.get("item_models", {})) + len(m.get("furniture_models", {}))
                                   + len(m.get("accessory_models", {})) for m in mods)])
     spare = [f for f in EVENT_SPARE_FILES if f not in models]
-    out = {}
+    out, shared = {}, {}
     for m in mods:
         for key, spec in m.get("events", {}).items():
             no = int(key)
@@ -1140,9 +1175,11 @@ def plan_new_events(files, mods):
                 raise ValueError(f"{m['name']}: event {no} is added twice")
             if "script" not in spec or "trigger" not in spec:
                 raise ValueError(f"{m['name']}: event {no} needs a script and a trigger")
-            if not spare:
-                raise ValueError("out of spare files for new events")
-            number, rel = spare.pop(0)
+            if (id(m), spec["script"]) not in shared:    # events of a mod with the same script share a file
+                if not spare:
+                    raise ValueError("out of spare files for new events")
+                shared[(id(m), spec["script"])] = spare.pop(0)
+            number, rel = shared[(id(m), spec["script"])]
             out[(group, no)] = (m, spec["script"], Path(rel))
             m.setdefault("event_triggers", {}).setdefault(group, {}).setdefault("add", []).append(
                 {"evtNo": no, **spec["trigger"]})
@@ -1479,6 +1516,8 @@ def main():
     p.add_argument("game_files")
     p.add_argument("out_dir")
     p.add_argument("--clean", help="a folder of cleaned player textures (PCCnnn_cmp/tex1_*.png) to look at instead")
+    p.add_argument("--children", action="store_true",
+                   help="only the player's children's (their skin), into a folder that already has the player's")
     p.set_defaults(func=cmd_looks_masks)
     p = sub.add_parser("looks-spread", help="copy hand fixes in an outfit's mask (the head on a body texture, or a "
                        "whole expression sheet) to the same look's other outfits")
