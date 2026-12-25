@@ -42,6 +42,7 @@ struct User {
   int msaa = 0;             // anti-aliasing samples (0 off; 2, 4, 8): read at the start (restart to change)
   std::string mods_dir;     // the mods folder chosen ("" = config.toml's, ModsDefault())
   bool grass_fix = true;    // faint fuzzy grass doesn't hide what's drawn behind it after it (GrassFix)
+  bool show_fps = false;      // the frame rate counter at the top of the screen (ShowFps; NWII_SHOWFPS=0/1)
   bool hide_prompts = false;  // the field's button prompts in the top-right corner not drawn (HidePrompts)
   int hud_size = 100;         // the field HUD's size in percent, 50-100 (HudScale)
   int camera_boost = -1;    // the camera's view at twice the resolution: 1 on, 0 off, -1 the default (CameraBoost)
@@ -73,6 +74,7 @@ bool CameraBoost();
 // The grass fix on (the renderer's thread asks; NWII_NOGRASSFIX=1 turns it off)
 bool GrassFix();
 bool HidePrompts();
+bool ShowFps();
 bool QuickFade();  // (bools/ints the menu sets; read by the game thread's hooks)
 int AreaCard();
 float HudScale();

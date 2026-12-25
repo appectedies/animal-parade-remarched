@@ -42,6 +42,8 @@ namespace fs = std::filesystem;
 void nwii_set_smooth_mode(int mode);  // hle/ap_gameinterp.cpp: 0 off, 1 auto, 2 always (live)
 
 int nwii_smooth_fps(int hz, bool full);  // hle/ap_gameinterp.cpp: timed smoothing's rate on this display
+bool nwii_perf_rates(double *shown, double *game, double *worst_ms);  // (core/prof.cpp: the frame rate counter)
+
 namespace nwii::runtime::ui {
 
 namespace {
@@ -1044,6 +1046,10 @@ struct Screen {
     if (ImGui::Checkbox("Hide button prompts", &u.hide_prompts)) changed = true;
     Hint("The button prompts in the top-right corner while you walk around (Help, Check, Use...) aren't shown. "
          "Prompts over people and things, and menus' own buttons, stay.");
+    if (ImGui::Checkbox("Frame rate counter", &u.show_fps)) changed = true;
+    Hint("At the top of the screen: the pictures shown a second, the game's own speed (30 at full speed; the other "
+         "pictures are smoothing's in-between ones), and the longest a picture stayed on screen in the last half "
+         "second, in milliseconds (yellow from 50: a stutter you can see).");
     if (changed) settings::Save();
     TransitionsSection();
     PhotosSection();
@@ -1882,13 +1888,53 @@ bool OverlayEvent(const SDL_Event &e) {
 bool OverlayOpen() { return g_open; }
 bool OverlayPaused() { return g_paused; }
 
+namespace {
+// the frame rate counter (Interface tab), drawn over the game at the top of the screen (core/prof.cpp counts)
+void DrawFps(SDL_Window *window) {
+  double shown = 0, game = 0, worst = 0;
+  const bool any = nwii_perf_rates(&shown, &game, &worst);
+  int dw = 0, dh = 0;
+  SDL_GL_GetDrawableSize(window, &dw, &dh);
+  ImGuiIO &io = ImGui::GetIO();
+  io.ConfigFlags |= ImGuiConfigFlags_NoMouseCursorChange;  // (the game's own cursor stays as it is)
+  ImGui_ImplOpenGL3_NewFrame();
+  ImGui_ImplSDL2_NewFrame();
+  ImGui::NewFrame();
+  char buf[96];
+  if (any) std::snprintf(buf, sizeof buf, "%.0f fps   game %.0f   longest %.0f ms", shown, game, worst);
+  else std::snprintf(buf, sizeof buf, "-- fps");
+  ImDrawList *d = ImGui::GetForegroundDrawList();
+  const float pad = ImGui::GetFontSize() * 0.3f;
+  const ImVec2 size = ImGui::CalcTextSize(buf);
+  const ImVec2 p((io.DisplaySize.x - size.x) * 0.5f - pad, pad);
+  d->AddRectFilled(p, ImVec2(p.x + size.x + 2 * pad, p.y + size.y + 2 * pad), IM_COL32(0, 0, 0, 160), pad);
+  // (yellow: a picture held for 50 ms or more - a stutter you can see)
+  d->AddText(ImVec2(p.x + pad, p.y + pad), worst >= 50 ? IM_COL32(255, 210, 80, 255) : IM_COL32(255, 255, 255, 255), buf);
+  ImGui::Render();
+  io.ConfigFlags &= ~ImGuiConfigFlags_NoMouseCursorChange;
+  glBindFramebuffer(GL_FRAMEBUFFER, 0);
+  glViewport(0, 0, dw, dh);
+  ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
+  // NWII_FPSSHOT=<file.ppm>[:<n>]: a picture of the window with the counter at its nth drawing (tests; 1200)
+  static const char *shot = std::getenv("NWII_FPSSHOT");
+  static int drawn = 0;
+  if (shot) {
+    static const std::string s = shot;
+    static const size_t colon = s.rfind(':');
+    static const int at = colon != std::string::npos && colon > 1 ? std::atoi(s.c_str() + colon + 1) : 1200;
+    if (++drawn == at) SavePicture(window, colon != std::string::npos && colon > 1 ? s.substr(0, colon).c_str() : shot);
+  }
+}
+}  // namespace
+
 void OverlayDraw(SDL_Window *window) {
   // NWII_MENUOPENAT=<seconds>: the menu opens that long after the game started (tests, with NWII_MENUSHOT)
   if (static const char *at = std::getenv("NWII_MENUOPENAT"); at && !g_menu) {
     static const auto t0 = std::chrono::steady_clock::now();
     if (std::chrono::steady_clock::now() - t0 > std::chrono::duration<double>(std::atof(at))) g_open = true;
   }
-  if (!g_open && !g_menu) return;
+  const bool fps = settings::ShowFps();
+  if (!g_open && !g_menu && !fps) return;
   if (!g_menu) {
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();
@@ -1912,6 +1958,7 @@ void OverlayDraw(SDL_Window *window) {
   static bool was_open = false;
   if (!g_open) {
     was_open = false;
+    if (fps) DrawFps(window);
     return;
   }
   if (!was_open) g_menu->mods = ListMods(), was_open = true;

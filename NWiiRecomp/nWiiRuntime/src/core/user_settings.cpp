@@ -73,6 +73,7 @@ void Load() {
     if (auto m = t["graphics"]["msaa"].value<int64_t>()) g_user.msaa = (int)*m;
     if (auto g = t["graphics"]["grass_fix"].value<bool>()) g_user.grass_fix = *g;
     if (auto h = t["graphics"]["hide_button_prompts"].value<bool>()) g_user.hide_prompts = *h;
+    if (auto f = t["graphics"]["show_fps"].value<bool>()) g_user.show_fps = *f;
     if (auto h = t["graphics"]["hud_size"].value<int64_t>()) g_user.hud_size = std::clamp((int)*h, 50, 100);
     if (auto d = t["mods"]["folder"].value<std::string>()) g_user.mods_dir = *d;
     if (const toml::table *c = t["controls"].as_table()) controls::Load(*c);
@@ -122,6 +123,10 @@ bool GrassFix() {
   return !off && g_user.grass_fix;  // (a bool the menu flips; read once per draw batch)
 }
 bool HidePrompts() { return g_user.hide_prompts; }  // (a bool the menu flips; read per draw)
+bool ShowFps() {
+  static const char *e = std::getenv("NWII_SHOWFPS");
+  return e ? std::atoi(e) != 0 : g_user.show_fps;  // (a bool the menu flips; read per present)
+}
 bool QuickFade() { return g_user.quick_fade; }
 int AreaCard() { return g_user.area_card; }
 float HudScale() { return std::clamp(g_user.hud_size, 50, 100) / 100.f; }  // (an int the menu's slider sets)
@@ -162,6 +167,7 @@ bool Save() {
   if (all || g_user.msaa) gfx.insert("msaa", g_user.msaa);
   if (!g_user.grass_fix) gfx.insert("grass_fix", false);
   if (g_user.hide_prompts) gfx.insert("hide_button_prompts", true);
+  if (g_user.show_fps) gfx.insert("show_fps", true);
   if (g_user.hud_size != 100) gfx.insert("hud_size", g_user.hud_size);
   if (!g_user.textures_on) tex.insert("enabled", false);
   if (g_user.skip_start_screen) launcher.insert("skip_start_screen", true);

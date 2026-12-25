@@ -1269,6 +1269,9 @@ struct AutoSmooth {
   double between_avg = -1, work_avg = -1;   // smoothed: in-between draw, the rest of a tick
   uint32_t late = 0;                        // one bit per recent tick: it ran late
   double changed = 0, hold = 3000;          // when smoothing last stopped/started; how long to stay off
+  double quiet_until = 0;                   // late ticks before this (just after a stall) don't count
+  double last_interval = 33.4;              // the tick before this one (ms)
+  bool long_pending = false;                // it ran long: late unless this one makes up for it
   double log_at = 0;
   int ticks = 0, smoothed = 0;
 
@@ -1286,6 +1289,7 @@ struct AutoSmooth {
     last_cpu = cpu_now;
     if (interval <= 0 || interval > 250) {  // (the first tick, or one after loading)
       between = 0;
+      quiet_until = wall + 1000;
       return on;
     }
     // (only smoothed ticks measure what smoothing costs: on plain ticks the main thread sleeps
@@ -1300,8 +1304,23 @@ struct AutoSmooth {
       restore_avg = restore_avg < 0 ? restore : restore_avg + 0.1 * (restore - restore_avg);
     }
     between = 0;
-    // a tick is due every two refreshes (33.4 ms); one that took a third (50 ms) ran late
-    late = late << 1 | (interval > 42.0 ? 1u : 0u);
+    // a tick is due every two refreshes (33.4 ms); one that took a third (50 ms) ran late. A stall
+    // (100 ms or more: loading, e.g. going through a door) and the second after it don't count:
+    // they said nothing about the drawing, yet stepped the rate down, and each step within 15 s of
+    // the last doubled the wait before the next try (to 2 minutes at 60 in Garmon Mine at 165 Hz)
+    // Nor does a long tick that the next one makes up for: timed smoothing's ticks are uneven (51 ms
+    // then 16, the game still at 30 a second, busy ~17 ms of each), so a long tick is judged a tick
+    // later, with the one after it: only together over 78 ms (67 on time) is the game behind.
+    if (interval >= 100.0) quiet_until = wall + 1000;
+    const bool stall = interval >= 100.0 || wall < quiet_until;
+    const bool was_late = long_pending && last_interval + interval > 78.0;
+    late = late << 1 | (was_late ? 1u : 0u);
+    if (log && long_pending)
+      std::printf("[SMOOTH] long tick %.1f ms, the next %.1f: %s\n", last_interval, interval,
+                  was_late ? "late" : "made up for, not counted");
+    if (log && interval > 42.0 && stall) std::printf("[SMOOTH] long tick %.1f ms: a stall, not counted\n", interval);
+    long_pending = interval > 42.0 && !stall;
+    last_interval = interval;
     {
       if (interval > 42.0 && nwii_hitch_on())  // (hitch capture: the game's own tick ran late)
         nwii_hitch_event("late game tick: " + std::to_string(interval) + " ms (work " + std::to_string(used) + " ms, " +
@@ -1347,10 +1366,22 @@ struct AutoSmooth {
       if (log) std::printf("[SMOOTH] renderer finished %.0f%% of the pictures\n", ratio * 100);
       win_ticks = 0, win_shows = shows, win_pub = pub;
     }
+    // Late ticks step the rate down only when the drawing could be why: the tick's work and its
+    // in-between pictures (wall time, waits for the renderer included) over 20 of its 33 ms. With
+    // less, they are hiccups elsewhere (Garmon Mine at 165 Hz, 4x: 165 -> 120 at 12 ms, 90 -> 83 at
+    // 17, each step doubling the wait before trying higher, until 60 for 2 minutes). Far behind
+    // (8 of 15) still counts.
+    const bool cost_known = was_on && work_avg >= 0 && between_avg >= 0;
+    const bool late_drawing = late15 >= 8 || (late15 >= 3 && (!cost_known || cost > 20.0));
+    if (late15 >= 3 && !late_drawing && level < levels - 1) {
+      if (log) std::printf("[SMOOTH] %d late ticks in 15 at %d a second, but work %.1f + in-between %.1f ms: not the drawing, not counted\n",
+                           late15, level_rate[level] > 0 ? (int)std::lround(level_rate[level]) : 60, work_avg, between_avg);
+      late = 0;
+    }
     if (levels == 1) {
       // (one rate: nothing to choose)
     } else if (level < levels - 1 && !forced4 &&
-               (late15 >= 3 || renderer_behind || (was_on && work_avg >= 0 && cpu_avg >= 0 && work_avg + cpu_avg > 31.5))) {  // (by late ticks: the in-between time
+               (late_drawing || renderer_behind || (was_on && work_avg >= 0 && cpu_avg >= 0 && work_avg + cpu_avg > 31.5))) {  // (by late ticks: the in-between time
                                                               // now includes a show's retrace wait)
       level = late15 >= 8 ? levels - 1 : level + 1;  // (far behind: straight to the least)
       pics_hold = wall - pics_changed < 15000 ? std::min(pics_hold * 2, 120000.0) : 10000;

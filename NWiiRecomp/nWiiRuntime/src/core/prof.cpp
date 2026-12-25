@@ -8,6 +8,7 @@
 // working directory. NWII_PROF_STACKS=1 also records each sample's callers (up to 8 return
 // addresses, via the unwinder) as extra columns, to see who calls memcpy or malloc.
 #include "runtime/cpu_context.h"
+#include "runtime/ui.h"
 #ifdef __linux__
 #include <execinfo.h>
 #include <sys/syscall.h>
@@ -15,6 +16,7 @@
 #include <ucontext.h>
 #include <unistd.h>
 #endif
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <csignal>
@@ -269,11 +271,16 @@ void HitchPresent(uint64_t frame, bool mid) {
     g_h_presents.push_back({now, frame, mid});
     Trim(g_h_presents, now);
   }
+  // (the in-game menu pauses the game: a picture held while it was open isn't a hitch)
+  static bool menu = false;
+  menu |= nwii::runtime::ui::OverlayOpen();
   if (frame == last_frame) return;
   last_frame = frame;
+  const bool paused = menu;
+  menu = false;
   if (last_change > 0) {
     const double gap = now - last_change;
-    if (gap * 1000 > g_h_ms && gap > 2.5 * usual && now - start > 20 && now >= armed_at && saved < 30) {
+    if (!paused && gap * 1000 > g_h_ms && gap > 2.5 * usual && now - start > 20 && now >= armed_at && saved < 30) {
       ++saved;
       armed_at = now + 15;
       HitchSave(last_change, gap * 1000);
@@ -367,8 +374,55 @@ void nwii_perf_frame(double t, unsigned draws, uint64_t parse_us, uint64_t rende
                  (unsigned long long)render_us);
 }
 
+// The frame rate counter (ui/menus.cpp, Interface tab): pictures shown a second (a picture shown again
+// at the next refresh isn't counted), the game's ticks a second (30 at full speed; the other pictures are
+// smoothing's in-between ones) and the longest a picture stayed on screen, over the last half second.
+uint64_t nwii_game_frames();  // hle/ap_gameinterp.cpp: the game's ticks so far
+namespace {
+std::mutex g_rate_mu;
+struct Rates {
+  std::chrono::steady_clock::time_point t0, last;
+  bool started = false;
+  int shown = 0;
+  uint64_t ticks0 = 0;
+  double worst = 0;
+  uint64_t frame = ~0ull;
+  bool mid = false;
+  double r_shown = 0, r_game = 0, r_worst = 0;
+} g_rates;
+void CountPresent(uint64_t frame, bool mid) {
+  const auto now = std::chrono::steady_clock::now();
+  std::lock_guard<std::mutex> lk(g_rate_mu);
+  Rates &r = g_rates;
+  if (r.started && frame == r.frame && mid == r.mid) return;  // (the same picture again)
+  if (!r.started) r.started = true, r.t0 = now, r.last = now, r.ticks0 = nwii_game_frames();
+  r.worst = std::max(r.worst, std::chrono::duration<double>(now - r.last).count());
+  ++r.shown;
+  r.frame = frame, r.mid = mid, r.last = now;
+  const double span = std::chrono::duration<double>(now - r.t0).count();
+  if (span >= 0.5) {
+    const uint64_t ticks = nwii_game_frames();
+    r.r_shown = r.shown / span, r.r_game = (double)(ticks - r.ticks0) / span, r.r_worst = r.worst * 1000;
+    r.shown = 0, r.ticks0 = ticks, r.worst = 0, r.t0 = now;
+  }
+}
+}  // namespace
+
+// (the counter's numbers; false before the first half second)
+bool nwii_perf_rates(double *shown, double *game, double *worst_ms) {
+  std::lock_guard<std::mutex> lk(g_rate_mu);
+  *shown = g_rates.r_shown, *game = g_rates.r_game, *worst_ms = g_rates.r_worst;
+  // (nothing shown for a while - a loading screen: what has passed counts)
+  if (g_rates.started) {
+    const double held = std::chrono::duration<double>(std::chrono::steady_clock::now() - g_rates.last).count();
+    if (held > 0.5) *shown = *game = 0, *worst_ms = std::max(*worst_ms, held * 1000);
+  }
+  return g_rates.r_shown > 0 || *worst_ms > 0;
+}
+
 // window loop: one line per present during a capture (which game frame, in-between or real)
 void nwii_perf_present(double t, uint64_t frame, bool mid) {
+  CountPresent(frame, mid);
   if (g_hitch_on.load(std::memory_order_relaxed)) HitchPresent(frame, mid);
   std::lock_guard<std::mutex> lk(g_frames_mtx);
   if (g_presents) std::fprintf(g_presents, "%.4f %llu %c\n", t, (unsigned long long)frame, mid ? 'm' : 'r');

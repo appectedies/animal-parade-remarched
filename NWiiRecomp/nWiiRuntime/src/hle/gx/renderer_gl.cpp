@@ -481,10 +481,30 @@ using BatchVertex = GPUVertex;  // layout: runtime/gx_command.h
 // coordinates the draw's shader reads). The full 136-byte vertex was mostly unused texcoord
 // slots, copied into this buffer and again into the upload. NWII_FULLVERTEX=1 keeps all 8.
 // (grow() leaves new room uninitialised: a std::vector zeroed it or checked capacity per vertex)
+// NWII_RINGDIRECT=1: a batch is built straight in the persistent vertex ring (RingBegin: the rest
+// of the ring's current quarter) instead of here and copied over at the flush (~9% of the
+// renderer's thread at 165 Hz offscreen, where building in place was ~12% faster a picture). Off
+// by default: on a real screen (NVIDIA, 2026-12-21) writing into the ring made the vertex
+// conversion slower than the copy it saved - that memory is likely uncached there. Only a batch
+// outgrowing the room moves to the heap.
+static float *RingBegin(size_t &room);
 struct BatchBuf {
   std::unique_ptr<float[]> mem;
   size_t n = 0, cap = 0;
+  float *ring = nullptr;  // the batch's place in the vertex ring, or null: in mem
+  size_t ring_room = 0;   // floats there
   float *grow(size_t k) {
+    if (n == 0 && !ring) ring = RingBegin(ring_room);
+    if (ring) {
+      if (n + k <= ring_room) {
+        float *d = ring + n;
+        n += k;
+        return d;
+      }
+      if (cap < n) cap = n, mem.reset(new float[cap]);
+      std::memcpy(mem.get(), ring, n * sizeof(float));  // (a read from the GPU's memory: rare)
+      ring = nullptr;
+    }
     if (n + k > cap) {
       cap = std::max(cap * 2, n + k + 65536);
       std::unique_ptr<float[]> m(new float[cap]);
@@ -497,8 +517,8 @@ struct BatchBuf {
   }
   size_t size() const { return n; }
   bool empty() const { return n == 0; }
-  const float *data() const { return mem.get(); }
-  void clear() { n = 0; }
+  const float *data() const { return ring ? ring : mem.get(); }
+  void clear() { n = 0, ring = nullptr; }
 };
 static BatchBuf s_batch;
 static int s_batch_nt = 8;
@@ -670,21 +690,39 @@ static void BatchPut(const GPUVertex &v, const float *mid) {
 }
 // n finished vertices as they are (a triangle list with nothing to adjust: most draws), in one go
 // ...or with position and normal moved by c (3x4, the game-side interpolation's camera correction)
+// (the vertices were decoded on other threads and come from memory - ~19 MB a picture in Garmon
+// Mine: about half the time here. Fetched 16 ahead, every line of the 140-byte vertex: ~13% less
+// than 4 ahead, its first line only.) With the camera correction (most draws while the game draws
+// its own in-between pictures) the matrix is held in registers - c could have pointed into d for all
+// the compiler knew, so it was read again for every vertex - and each float is written once.
 template <size_t K>
-static void BatchCopyN(float *d, const GPUVertex *e, size_t n, const float *c) {
-  for (size_t i = 0; i < n; ++i) {
-    __builtin_prefetch(&e[i + 4]);
-    float *o = d + i * K;
-    std::memcpy(o, &e[i].x, K * sizeof(float));
-    if (c) {
-      const GPUVertex &v = e[i];
-      o[0] = c[0] * v.x + c[1] * v.y + c[2] * v.z + c[3];
-      o[1] = c[4] * v.x + c[5] * v.y + c[6] * v.z + c[7];
-      o[2] = c[8] * v.x + c[9] * v.y + c[10] * v.z + c[11];
-      o[7] = c[0] * v.nx + c[1] * v.ny + c[2] * v.nz;
-      o[8] = c[4] * v.nx + c[5] * v.ny + c[6] * v.nz;
-      o[9] = c[8] * v.nx + c[9] * v.ny + c[10] * v.nz;
+static void BatchCopyN(float *__restrict d, const GPUVertex *__restrict e, size_t n, const float *__restrict c) {
+  constexpr size_t kAhead = 16;
+  auto ahead = [&](size_t i) {
+    if (i + kAhead < n) {
+      const char *p = reinterpret_cast<const char *>(&e[i + kAhead]);
+      __builtin_prefetch(p), __builtin_prefetch(p + 64), __builtin_prefetch(p + sizeof(GPUVertex) - 1);
     }
+  };
+  if (!c) {
+    for (size_t i = 0; i < n; ++i) ahead(i), std::memcpy(d + i * K, &e[i].x, K * sizeof(float));
+    return;
+  }
+  const float c0 = c[0], c1 = c[1], c2 = c[2], c3 = c[3], c4 = c[4], c5 = c[5], c6 = c[6], c7 = c[7],
+              c8 = c[8], c9 = c[9], c10 = c[10], c11 = c[11];
+  for (size_t i = 0; i < n; ++i) {
+    ahead(i);
+    const GPUVertex &v = e[i];
+    float *o = d + i * K;
+    const float x = v.x, y = v.y, z = v.z, nx = v.nx, ny = v.ny, nz = v.nz;
+    o[0] = c0 * x + c1 * y + c2 * z + c3;
+    o[1] = c4 * x + c5 * y + c6 * z + c7;
+    o[2] = c8 * x + c9 * y + c10 * z + c11;
+    std::memcpy(o + 3, &v.r, 4 * sizeof(float));
+    o[7] = c0 * nx + c1 * ny + c2 * nz;
+    o[8] = c4 * nx + c5 * ny + c6 * nz;
+    o[9] = c8 * nx + c9 * ny + c10 * nz;
+    if constexpr (K > 10) std::memcpy(o + 10, &v.tc[0][0], (K - 10) * sizeof(float));
   }
 }
 static void BatchCopy(const GPUVertex *e, size_t n, const float *c = nullptr) {
@@ -2264,15 +2302,20 @@ static void GlsUseProgram(GLuint p) {
 // NWII_NOPERSISTENT=1 uses the mapped-per-draw ring below.
 static int s_layout_stride = -1, s_layout_nt = -1;
 static GLuint s_persist_vbo = 0;
-static bool PersistentPut(size_t bytes, GLint &first) {
-  constexpr size_t kRing = 64u << 20, kPart = kRing / 4;
-  static GLuint vbo = 0;
-  static char *mem = nullptr;
-  static bool tried = false;
-  static size_t off = 0;
-  static GLsync fence[4] = {};
-  if (!tried) {
-    tried = true;
+struct VertexRing {
+  static constexpr size_t kRing = 64u << 20, kPart = kRing / 4;
+  GLuint vbo = 0;
+  char *mem = nullptr;
+  bool tried = false;
+  size_t off = 0, cur = 0;  // where the next batch may go; the quarter being written
+  GLsync fence[4] = {};
+  size_t at = 0;            // the batch being built in place (RingBegin)
+};
+static VertexRing s_ring;
+static bool RingOn() {
+  VertexRing &r = s_ring;
+  if (!r.tried) {
+    r.tried = true;
     using BufferStorage = void (*)(GLenum, GLsizeiptr, const void *, GLbitfield);
     bool ext = false;
     GLint n = 0;
@@ -2282,37 +2325,60 @@ static bool PersistentPut(size_t bytes, GLint &first) {
     auto storage = ext ? (BufferStorage)SDL_GL_GetProcAddress("glBufferStorage") : nullptr;
     if (storage && !std::getenv("NWII_NOPERSISTENT")) {
       constexpr GLbitfield kPersistent = 0x0040, kCoherent = 0x0080;  // GL_MAP_PERSISTENT/COHERENT_BIT
-      glGenBuffers(1, &vbo);
-      glBindBuffer(GL_ARRAY_BUFFER, vbo);
-      storage(GL_ARRAY_BUFFER, kRing, nullptr, GL_MAP_WRITE_BIT | kPersistent | kCoherent);
-      mem = (char *)glMapBufferRange(GL_ARRAY_BUFFER, 0, kRing, GL_MAP_WRITE_BIT | kPersistent | kCoherent);
-      if (!mem) { glDeleteBuffers(1, &vbo); vbo = 0; }
+      glGenBuffers(1, &r.vbo);
+      glBindBuffer(GL_ARRAY_BUFFER, r.vbo);
+      storage(GL_ARRAY_BUFFER, VertexRing::kRing, nullptr, GL_MAP_WRITE_BIT | kPersistent | kCoherent);
+      r.mem = (char *)glMapBufferRange(GL_ARRAY_BUFFER, 0, VertexRing::kRing, GL_MAP_WRITE_BIT | kPersistent | kCoherent);
+      if (!r.mem) { glDeleteBuffers(1, &r.vbo); r.vbo = 0; }
     }
-    printf("[GL] vertex ring: %s\n", mem ? "persistent mapping" : "mapped per draw");
+    printf("[GL] vertex ring: %s\n", r.mem ? "persistent mapping" : "mapped per draw");
   }
-  if (!mem) return false;
-  const size_t stride = BatchStride() * sizeof(float);
-  if (bytes + stride > kPart) return false;
-  static size_t cur = 0;  // the quarter being written
+  return r.mem != nullptr;
+}
+// The offset (a multiple of stride) where `bytes` fit in the current quarter, or in the next one:
+// batches never straddle quarters, each fenced (after its last draw) when left and waited for
+// (until the GPU is done reading it) before it is written again
+static size_t RingPlace(size_t bytes, size_t stride) {
+  VertexRing &r = s_ring;
   auto align = [&](size_t o) { return (o + stride - 1) / stride * stride; };
-  size_t at = align(off);
-  if (at + bytes > (cur + 1) * kPart) {
-    // batches never straddle quarters: fence this one (after its last draw) and move on to the
-    // next once the GPU is done reading it
-    if (fence[cur]) glDeleteSync(fence[cur]);
-    fence[cur] = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
-    cur = (cur + 1) % 4;
-    if (fence[cur]) {
-      glClientWaitSync(fence[cur], GL_SYNC_FLUSH_COMMANDS_BIT, 1000000000ull);
-      glDeleteSync(fence[cur]);
-      fence[cur] = nullptr;
+  size_t at = align(r.off);
+  if (at + bytes > (r.cur + 1) * VertexRing::kPart) {
+    if (r.fence[r.cur]) glDeleteSync(r.fence[r.cur]);
+    r.fence[r.cur] = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+    r.cur = (r.cur + 1) % 4;
+    if (r.fence[r.cur]) {
+      glClientWaitSync(r.fence[r.cur], GL_SYNC_FLUSH_COMMANDS_BIT, 1000000000ull);
+      glDeleteSync(r.fence[r.cur]);
+      r.fence[r.cur] = nullptr;
     }
-    at = align(cur * kPart);
+    at = align(r.cur * VertexRing::kPart);
   }
-  std::memcpy(mem + at, s_batch.data(), bytes);
-  off = at + bytes;
-  s_persist_vbo = vbo;
-  first = (GLint)(at / stride);
+  return at;
+}
+// A new batch's place in the ring: the rest of the quarter (a new quarter if under 256 KB are left)
+static float *RingBegin(size_t &room) {
+  static const bool direct = std::getenv("NWII_RINGDIRECT") != nullptr;
+  if (!direct || !RingOn()) return nullptr;
+  const size_t stride = BatchStride() * sizeof(float);
+  VertexRing &r = s_ring;
+  r.at = RingPlace(256u << 10, stride);
+  room = ((r.cur + 1) * VertexRing::kPart - r.at) / sizeof(float);
+  return reinterpret_cast<float *>(r.mem + r.at);
+}
+// The batch to draw from the ring (first: its first vertex there): built in place, or copied in
+static bool PersistentPut(size_t bytes, GLint &first) {
+  VertexRing &r = s_ring;
+  const size_t stride = BatchStride() * sizeof(float);
+  if (s_batch.ring) {
+    r.off = r.at + bytes;
+  } else {
+    if (!RingOn() || bytes + stride > VertexRing::kPart) return false;
+    r.at = RingPlace(bytes, stride);
+    std::memcpy(r.mem + r.at, s_batch.data(), bytes);
+    r.off = r.at + bytes;
+  }
+  s_persist_vbo = r.vbo;
+  first = (GLint)(r.at / stride);
   return true;
 }
 
