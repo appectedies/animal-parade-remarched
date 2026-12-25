@@ -22,7 +22,7 @@ from pathlib import Path
 
 REPO = Path.cwd()
 FROM_REPO = ["README.md", "LICENSE.md", "SWITCHES.md", "animal-parade-config.toml", "tools/setup.py"]
-SKIP_MODDING = {"__pycache__", ".git"}
+SKIP_MODDING = {"__pycache__", ".git", "tests"}
 # Zig: only what building C/C++ for x86-64 Linux with glibc needs
 ZIG_DROP = ["doc", "lib/docs", "lib/libtsan", "lib/libc/mingw", "lib/libc/musl", "lib/libc/wasi",
             "lib/libc/darwin", "lib/libc/netbsd", "lib/libc/freebsd", "lib/libc/openbsd"]
@@ -89,7 +89,10 @@ def gather_licenses(dest, zig, deps):
                       ("libunwind.txt", "lib/libunwind/LICENSE.TXT")):
         if (zig / rel).is_file():
             shutil.copy2(zig / rel, dest / name)
-    for d in sorted(Path(deps).glob("*-src")):
+    libraries = sorted(Path(deps).glob("*-src"))
+    if not libraries:
+        sys.exit(f"no libraries in {deps}, so their licences would be missing: pass DEPS=<the _deps folder the kit was built from>")
+    for d in libraries:
         for n in LICENSE_NAMES:
             if (d / n).is_file():
                 shutil.copy2(d / n, dest / (d.name[:-4] + ".txt"))
