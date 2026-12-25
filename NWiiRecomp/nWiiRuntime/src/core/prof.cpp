@@ -432,3 +432,6 @@ void nwii_perf_present(double t, uint64_t frame, bool mid) {
 std::string nwii_perf_take_shot() {
   return g_shot_pending.exchange(false) ? g_shot_path : std::string();
 }
+
+// no more samples (core/main.cpp, before the game's state is freed)
+void nwii_prof_stop() { g_hitch_on.store(false), g_on.store(false); }

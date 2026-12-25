@@ -1,4 +1,6 @@
 #pragma once
+#include <memory>
+#include <vector>
 
 #include <glad/glad.h>
 #include "runtime/cpu_context.h"
@@ -103,7 +105,11 @@ private:
     TextureCache() = default;
 
     uint64_t batch_gen = 1;
-    struct TexelHash { uint64_t gen; uint32_t hash; };
+    struct TexelHash {
+        uint64_t gen = 0;
+        uint32_t hash = 0;
+        std::weak_ptr<const std::vector<uint8_t>> of;  // the copy it was made from: the same one again, the same hash
+    };
     std::unordered_map<uint64_t, TexelHash> texel_hash_memo;
 
     // tex: the decoded game texture; hd: its replacement (hires_textures.h), or -1

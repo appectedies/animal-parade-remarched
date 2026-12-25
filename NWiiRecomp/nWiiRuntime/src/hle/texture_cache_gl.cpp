@@ -112,6 +112,15 @@ uint32_t TextureCache::ram_signature(uint32_t addr, uint32_t bytes) {
     uint32_t hash = 2166136261u;
     if (!g_mmu) return hash;
     const uint32_t step = bytes > 32 * 1024 ? (bytes / 1024) & ~3u : 32;
+    const uint8_t* p = bytes ? g_mmu->get_ptr(addr) : nullptr;
+    if (p && g_mmu->get_ptr(addr + bytes - 1) == p + bytes - 1) {
+        for (uint32_t off = 0; off + 4 <= bytes; off += step) {
+            uint32_t w;
+            std::memcpy(&w, p + off, 4);
+            hash = (hash ^ w) * 16777619u;
+        }
+        return hash;
+    }
     for (uint32_t off = 0; off + 4 <= bytes; off += step)
         hash = (hash ^ g_mmu->read32(addr + off)) * 16777619u;
     return hash;
@@ -199,15 +208,20 @@ GLuint TextureCache::get_texture(CPUContext& ctx, const gx::TexStage& stage) {
     if (memo.gen == batch_gen) {
         hash = memo.hash;
     } else {
-        const uint8_t* snap = gx::FindTextureSnap(stage.base_addr, size);
-        if (const uint8_t* p = snap ? snap : ctx.mmu.get_ptr(stage.base_addr)) {
-            for (uint32_t off = 0; off + 4 <= size; off += stride) {
-                uint32_t w;
-                std::memcpy(&w, p + off, 4);
-                hash = (hash ^ w) * 16777619u;
+        const auto* copy = gx::FindTextureCopy(stage.base_addr, size);
+        if (copy && memo.gen && !memo.of.owner_before(*copy) && !copy->owner_before(memo.of)) {
+            hash = memo.hash, memo.gen = batch_gen;
+        } else {
+            if (const uint8_t* p = copy ? (*copy)->data() : ctx.mmu.get_ptr(stage.base_addr)) {
+                for (uint32_t off = 0; off + 4 <= size; off += stride) {
+                    uint32_t w;
+                    std::memcpy(&w, p + off, 4);
+                    hash = (hash ^ w) * 16777619u;
+                }
             }
+            memo.gen = batch_gen, memo.hash = hash;
+            if (copy) memo.of = *copy; else memo.of.reset();
         }
-        memo = {batch_gen, hash};
         if (texel_hash_memo.size() > 8192) texel_hash_memo.clear();
     }
 

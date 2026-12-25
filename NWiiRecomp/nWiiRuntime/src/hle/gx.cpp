@@ -18,6 +18,7 @@
 namespace nwii::runtime { extern CPUContext *g_ctx_ptr; }
 
 #include "runtime/gx/fifo_parser.h"
+#include "runtime/gx/mesh_cache.h"
 #include "runtime/gx/stream_blend.h"
 #include "runtime/gx/renderer.h"
 #include "runtime/hw/hw.h"
@@ -590,18 +591,22 @@ static void DecodeBatch(Batch &b, DoneGuard &done_guard, std::unique_ptr<DeferGu
         b.blk = blk;
         auto &emit_block = blk->v;
         size_t total = 0;
-        for (auto *c : draws) total += c->raw ? c->raw->count : 0;
+        // (and room for a model's record before them: gx/mesh_cache.h)
+        constexpr size_t kRec = (sizeof(nwii::runtime::gx::MeshRec) + sizeof(nwii::runtime::gx::GPUVertex) - 1) / sizeof(nwii::runtime::gx::GPUVertex);
+        static_assert(nwii::runtime::gx::MeshStride(nwii::runtime::gx::kMeshMaxTc) * sizeof(float) <= sizeof(nwii::runtime::gx::GPUVertex));
+        for (auto *c : draws) total += c->raw ? c->raw->count + kRec : 0;
         if (emit_block.size() < total) emit_block.resize(total + total / 4);
         size_t at = 0;
         for (auto *c : draws) {
             if (!c->raw) continue;
             c->emit_dst = emit_block.data() + at;
-            at += c->raw->count;
+            at += c->raw->count + kRec;
         }
         DecodePool::get().run(draws.size(), [](size_t i) {
             nwii::runtime::gx::FifoParser::DecodeDraw(*draws[i]);
         });
         b.retired.clear();
+        nwii::runtime::gx::MeshCacheTick(b.xfb);
     }
     auto d1 = std::chrono::steady_clock::now();
     uint64_t decode_us =

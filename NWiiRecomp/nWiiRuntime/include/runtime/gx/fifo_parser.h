@@ -1,4 +1,7 @@
 #pragma once
+#include <cstring>
+#include <memory>
+#include <vector>
 #include <vector>
 #include <memory>
 #include <cstdint>
@@ -36,7 +39,33 @@ struct FlushRecord {
 
 // Parse-time snapshot of everything needed to decode a draw's raw vertex
 // bytes later (after frame-skip decides the draw survives).
+// A draw's vertex bytes: small ones within the DrawRaw (nearly all draws: no second allocation),
+// larger ones where they already lie when that stays (a flushed display list's copy, kept until the
+// batch is decoded like the arrays' chunks), else a copy
+class DrawBytes {
+public:
+    DrawBytes() {}
+    DrawBytes(const DrawBytes& o) { copy(o.p_, o.n_); }
+    DrawBytes& operator=(const DrawBytes&) = delete;
+    void copy(const uint8_t* p, size_t n) {
+        uint8_t* d = inl_;
+        if (n > sizeof inl_) own_.assign(p, p + n), d = own_.data();
+        else if (n) std::memcpy(d, p, n);
+        p_ = d, n_ = n;
+    }
+    void share(const uint8_t* p, size_t n) { p_ = p, n_ = n; }
+    const uint8_t* data() const { return p_; }
+    size_t size() const { return n_; }
+    uint8_t operator[](size_t i) const { return p_[i]; }
+private:
+    const uint8_t* p_ = nullptr;
+    size_t n_ = 0;
+    std::vector<uint8_t> own_;
+    uint8_t inl_[192];
+};
+
 struct DrawRaw {
+    DrawRaw() {}  // (not zeroed first: the parser sets what is read)
     VATSlot vat;
     uint32_t arrayBase[16];
     uint32_t arrayStride[16];
@@ -56,16 +85,27 @@ struct DrawRaw {
     std::vector<float> snap_pos_bank;   // 256 floats = 64 slots of 3x4
     std::vector<float> snap_nrm_bank;   // 96 floats  = 32 slots of 3x3
     uint16_t count;
-    std::vector<uint8_t> bytes;
+    DrawBytes bytes;
     // XF state as of this draw's stream position, for finishing its vertices in the decode
     // workers (vertex_emit.h): texgen registers, and the matrix banks (shared between draws
     // until the game changes a matrix)
     // posmid: guided in-between pictures - each position matrix's halfway value (the matrix
     // itself when the game sent none)
-    struct XFMatrices { float pos[256], nrm[96], post[256], posmid[256]; };
+    // (post and posmid seldom change: shared between snapshots; posmid is pos without halfway values)
+    struct PostBank { float post[256]; };
+    struct XFMatrices {
+        float pos[256], nrm[96];
+        const float *post, *posmid;
+        std::shared_ptr<const PostBank> post_bank;
+        std::unique_ptr<float[]> mid_bank;
+        XFMatrices() {}
+        XFMatrices(const XFMatrices&) = delete;
+        XFMatrices& operator=(const XFMatrices&) = delete;
+    };
     std::shared_ptr<const XFMatrices> mtx;
     uint32_t num_texgens = 0, texgen[8] = {}, post[8] = {};
     bool dual = false;
+    bool persp = false;  // the projection is a 3D one
     // flushed chunks covering this draw's vertex arrays at its stream position (kept alive until
     // the batch is decoded: OverlayRetiredClear)
     const FlushChunk* chunks[12] = {};
@@ -100,6 +140,8 @@ public:
 bool EarlyReleaseOn();
 bool EmitInWorkers();
 const uint8_t* FindTextureSnap(uint32_t addr, uint32_t bytes);
+// ...the copy itself: the same object while the game has not flushed its memory (its bytes never change)
+const std::shared_ptr<const std::vector<uint8_t>>* FindTextureCopy(uint32_t addr, uint32_t bytes);
 // The snapshot set the last Parse filled, and the one the draw phase reads (the batch being
 // drawn may be older than the one being parsed)
 std::shared_ptr<void> TakeParseSnaps();

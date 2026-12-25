@@ -4,6 +4,7 @@
 #include "runtime/cpu_context.h"
 #include "runtime/gx/fifo_parser.h"
 #include "runtime/gx/vertex_emit.h"
+#include "runtime/gx/mesh_cache.h"
 #include "runtime/gx/renderer.h"
 #include "runtime/gx/tev_shader_gen.h"
 #include "runtime/gx_state.h"
@@ -24,6 +25,7 @@
 #include <cstring>
 #include <glad/glad.h>
 #include <memory>
+#include <map>
 #include <optional>
 #include <string>
 #include <unordered_map>
@@ -815,8 +817,15 @@ static bool UniformSame(GLint loc, const void *data, size_t n) {
   static const bool off = std::getenv("NWII_NOUNIFORMCACHE") != nullptr;
   if (loc < 0) return true;
   if (off) return false;
-  static std::unordered_map<uint64_t, std::string> last;
-  std::string &v = last[(uint64_t)s_active_shader.id << 32 | (uint32_t)loc];
+  // (each program's values by location, and the current program's at hand: a table looked up by both,
+  // for each of ~20 settings a run, was ~5% of the renderer)
+  using Values = std::vector<std::string>;
+  static std::unordered_map<GLuint, Values> all;
+  static GLuint of = 0;
+  static Values *last = nullptr;
+  if (!last || of != s_active_shader.id) last = &all[of = s_active_shader.id];
+  if ((size_t)loc >= last->size()) last->resize((size_t)loc + 1);
+  std::string &v = (*last)[(size_t)loc];
   if (v.size() == n && std::memcmp(v.data(), data, n) == 0) return true;
   v.assign(static_cast<const char *>(data), n);
   ++s_rt.uniforms;
@@ -1750,7 +1759,9 @@ static void UpdateCameraBoost() {
 
 static void SaveFramePPM(const char *path, GLuint src);
 namespace { void ShaderWarmStep(); }  // (shader pre-warming, below: SetupDrawState)
+static uint64_t s_xfb_copies = 0;  // (pictures finished)
 static void CaptureXfbCopy() {
+  ++s_xfb_copies;
   s_persp_min_prev = s_persp_min_now, s_persp_min_now = 1e30f;
   if (const char *fl = std::getenv("NWII_FRAMELOG")) {
     // NWII_FRAMELOG=<from>,<to>: each frame's copies and draw count in that window
@@ -2422,9 +2433,161 @@ static bool PersistentPut(size_t bytes, GLint &first) {
   return true;
 }
 
+// ---- Models drawn from raw vertices (gx/mesh_cache.h) ----
+// A run of them within the open batch: like the batch's own vertices, drawn by FlushBatch with the
+// state the batch was set up with. Only one of the two is ever waiting, so the order stays the game's.
+struct MeshDraw { GLuint vao; GLint first; GLsizei count; GLuint rec; };
+static std::vector<MeshDraw> s_mesh_run;
+using DrawBaseInstance = void (*)(GLenum, GLint, GLsizei, GLsizei, GLuint);
+static DrawBaseInstance s_draw_base = nullptr;
+static void (*s_attrib_divisor)(GLuint, GLuint) = nullptr;
+constexpr int kRecUnit = 20;  // the texture unit of the records' buffer (0-15: the game's textures)
+// The records: a ring of them, in quarters fenced like the vertex ring's. Record 0 is never used (the
+// shader's "already transformed"); each draw's number reaches the shader as an instanced input read
+// from s_rec_ids at the draw's base instance.
+struct RecRing {
+  static constexpr GLuint kPart = 4096, kAll = kPart * 4;
+  GLuint buf = 0, tex = 0;
+  MeshRec *mem = nullptr;
+  GLuint next = 1, cur = 0;
+  GLsync fence[4] = {};
+};
+static RecRing s_rec;
+static GLuint s_rec_ids = 0;
+// The kept models' vertices: buffers of 8 MB, each for one number of texture coordinates
+struct MeshArena {
+  GLuint vbo = 0, vao = 0;
+  int nt = 0;
+  std::map<uint32_t, uint32_t> free;  // first vertex -> vertices
+};
+static std::vector<MeshArena> &s_arenas = *new std::vector<MeshArena>;
+static GLuint s_ring_vao[kMeshMaxTc + 1] = {};  // streamed models: the vertex ring, by coordinates
+
+static GLuint MeshVao(GLuint vbo, int nt) {
+  GLuint vao = 0;
+  glGenVertexArrays(1, &vao);
+  GlsBindVertexArray(vao);
+  glBindBuffer(GL_ARRAY_BUFFER, vbo);
+  const GLsizei stride = (GLsizei)(MeshStride(nt) * sizeof(float));
+  auto put = [&](GLuint loc, int n, size_t at) {
+    glEnableVertexAttribArray(loc);
+    glVertexAttribPointer(loc, n, GL_FLOAT, GL_FALSE, stride, (void *)(at * sizeof(float)));
+  };
+  put(0, 3, 0), put(1, 4, 3), put(3, 3, 7);
+  for (int t = 0; t < nt; ++t) put(4 + t, 3, 10 + 3 * (size_t)t);
+  glBindBuffer(GL_ARRAY_BUFFER, s_rec_ids);
+  glEnableVertexAttribArray(2);
+  glVertexAttribIPointer(2, 1, GL_INT, 0, nullptr);
+  s_attrib_divisor(2, 1);
+  return vao;
+}
+// Once, before the first shader is made: everything the models need, or the old way for good
+// (NWII_NOMESH=1, the renderer's own in-between pictures, a driver without base instances or
+// persistent mapping)
+static void MeshInit() {
+  static bool tried = false;
+  if (tried) return;
+  tried = true;
+  if (std::getenv("NWII_NOMESH") || Interp() || !RingOn()) return;
+  bool ext = false;
+  GLint n = 0, units = 0, texels = 0;
+  glGetIntegerv(GL_NUM_EXTENSIONS, &n);
+  for (GLint i = 0; i < n && !ext; ++i)
+    ext = std::strcmp((const char *)glGetStringi(GL_EXTENSIONS, i), "GL_ARB_base_instance") == 0;
+  glGetIntegerv(GL_MAX_COMBINED_TEXTURE_IMAGE_UNITS, &units);
+  glGetIntegerv(GL_MAX_TEXTURE_BUFFER_SIZE, &texels);
+  auto storage = (void (*)(GLenum, GLsizeiptr, const void *, GLbitfield))SDL_GL_GetProcAddress("glBufferStorage");
+  if (ext) s_draw_base = (DrawBaseInstance)SDL_GL_GetProcAddress("glDrawArraysInstancedBaseInstance");
+  s_attrib_divisor = (void (*)(GLuint, GLuint))SDL_GL_GetProcAddress("glVertexAttribDivisor");
+  if (!s_draw_base || !s_attrib_divisor || !storage || units <= kRecUnit || texels < (GLint)RecRing::kAll * kMeshRecRows || !glad_glTexBuffer) {
+    printf("[GL] models on the card: not with this driver\n");
+    return;
+  }
+  constexpr GLbitfield kMap = GL_MAP_WRITE_BIT | 0x0040 | 0x0080;  // persistent, coherent
+  glGenBuffers(1, &s_rec.buf);
+  glBindBuffer(GL_TEXTURE_BUFFER, s_rec.buf);
+  storage(GL_TEXTURE_BUFFER, RecRing::kAll * sizeof(MeshRec), nullptr, kMap);
+  s_rec.mem = (MeshRec *)glMapBufferRange(GL_TEXTURE_BUFFER, 0, RecRing::kAll * sizeof(MeshRec), kMap);
+  if (!s_rec.mem) return;
+  glGenTextures(1, &s_rec.tex);
+  glActiveTexture(GL_TEXTURE0 + kRecUnit);
+  glBindTexture(GL_TEXTURE_BUFFER, s_rec.tex);
+  glTexBuffer(GL_TEXTURE_BUFFER, GL_RGBA32F, s_rec.buf);
+  glActiveTexture(GL_TEXTURE0);
+  s_gls_unit = -1;
+  std::vector<GLint> ids(RecRing::kAll);
+  for (size_t i = 0; i < ids.size(); ++i) ids[i] = (GLint)i;
+  glGenBuffers(1, &s_rec_ids);
+  glBindBuffer(GL_ARRAY_BUFFER, s_rec_ids);
+  glBufferData(GL_ARRAY_BUFFER, ids.size() * sizeof(GLint), ids.data(), GL_STATIC_DRAW);
+  for (int t = 0; t <= kMeshMaxTc; ++t) s_ring_vao[t] = MeshVao(s_ring.vbo, t);
+  // inputs a vertex array leaves out: record 0, and coordinates the vertices lack are (0, 0, 1)
+  glVertexAttribI1i(2, 0);
+  for (GLuint t = 0; t < 8; ++t) glVertexAttrib3f(4 + t, 0.f, 0.f, 1.f);
+  g_mesh_on.store(true);
+  printf("[GL] models on the card: on\n");
+}
+
+static GLuint RecPlace() {
+  RecRing &r = s_rec;
+  if (r.next >= (r.cur + 1) * RecRing::kPart) {
+    FlushBatch();  // (the run may read the quarter being left: before its fence)
+    if (r.fence[r.cur]) glDeleteSync(r.fence[r.cur]);
+    r.fence[r.cur] = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+    r.cur = (r.cur + 1) % 4;
+    if (r.fence[r.cur]) {
+      glClientWaitSync(r.fence[r.cur], GL_SYNC_FLUSH_COMMANDS_BIT, 1000000000ull);
+      glDeleteSync(r.fence[r.cur]);
+      r.fence[r.cur] = nullptr;
+    }
+    r.next = std::max<GLuint>(1, r.cur * RecRing::kPart);
+  }
+  return r.next++;
+}
+
+// A model's place on the card, and its vertices there
+static void MeshUpload(GpuMesh &m) {
+  for (const MeshPlace &p : MeshTakeFreed()) {
+    auto &f = s_arenas[p.arena].free;
+    auto it = f.emplace(p.first, p.count).first;
+    if (auto nx = std::next(it); nx != f.end() && it->first + it->second == nx->first) it->second += nx->second, f.erase(nx);
+    if (it != f.begin())
+      if (auto pv = std::prev(it); pv->first + pv->second == it->first) pv->second += it->second, f.erase(it);
+  }
+  const size_t stride = MeshStride(m.nt) * sizeof(float);
+  int a = -1;
+  std::map<uint32_t, uint32_t>::iterator at;
+  for (size_t i = 0; i < s_arenas.size() && a < 0; ++i) {
+    if (s_arenas[i].nt != m.nt) continue;
+    for (at = s_arenas[i].free.begin(); at != s_arenas[i].free.end(); ++at)
+      if (at->second >= m.count) { a = (int)i; break; }
+  }
+  if (a < 0) {
+    MeshArena n;
+    n.nt = m.nt;
+    const uint32_t all = std::max<uint32_t>(m.count, (uint32_t)((8u << 20) / stride));
+    glGenBuffers(1, &n.vbo);
+    glBindBuffer(GL_ARRAY_BUFFER, n.vbo);
+    glBufferData(GL_ARRAY_BUFFER, all * stride, nullptr, GL_STATIC_DRAW);
+    n.vao = MeshVao(n.vbo, m.nt);
+    n.free[0] = all;
+    a = (int)s_arenas.size();
+    s_arenas.push_back(std::move(n));
+    at = s_arenas[a].free.begin();
+  }
+  m.first = at->first, m.arena = a;
+  const uint32_t left = at->second - m.count, next = at->first + m.count;
+  s_arenas[a].free.erase(at);
+  if (left) s_arenas[a].free[next] = left;
+  glBindBuffer(GL_ARRAY_BUFFER, s_arenas[a].vbo);
+  glBufferSubData(GL_ARRAY_BUFFER, m.first * stride, m.count * stride, m.data.data());
+  static const bool keep = std::getenv("NWII_MESHCHECK") != nullptr;
+  if (!keep) std::vector<float>().swap(m.data);
+}
+
 static void FlushBatch() {
   EfbDirty();
-  if (s_batch.empty())
+  if (s_batch.empty() && s_mesh_run.empty())
     return;
   RTimer rt_flush(s_rt.flush);
   ++s_rt.flushes;
@@ -2440,12 +2603,15 @@ static void FlushBatch() {
     glBindVertexArray(s_vao);
   }
 
-  GlsBindVertexArray(s_vao);
+  const bool models = !s_mesh_run.empty();
+  if (!models) GlsBindVertexArray(s_vao);
   const size_t bytes = s_batch.size() * sizeof(float);
   size_t base = 0;
   GLint first = 0;
   std::optional<RTimer> rt_up(std::in_place, s_rt.up);
-  if (!PersistentPut(bytes, first)) {
+  if (models) {
+    // (their vertices are on the card or in the ring already)
+  } else if (!PersistentPut(bytes, first)) {
     glBindBuffer(GL_ARRAY_BUFFER, s_vbo);
     // Vertices go into a ring buffer with unsynchronized mapping: a
     // glBufferData per draw (~1250 a frame on the farm) was most of the
@@ -2500,7 +2666,9 @@ static void FlushBatch() {
     glUniform3fv(s_active_shader.uTcMidOff, 8, &s_batch_tcoff[0][0]);
   static const bool noinst = IpTest("noinst");
   auto draw = [&] {
-    if (Interp() && !noinst && !GuidedOff()) glDrawArraysInstanced(GL_TRIANGLES, first, (GLsizei)BatchVerts(), 2);  // both layers
+    if (models)
+      for (const MeshDraw &d : s_mesh_run) GlsBindVertexArray(d.vao), s_draw_base(GL_TRIANGLES, d.first, d.count, 1, d.rec);
+    else if (Interp() && !noinst && !GuidedOff()) glDrawArraysInstanced(GL_TRIANGLES, first, (GLsizei)BatchVerts(), 2);  // both layers
     else glDrawArrays(GL_TRIANGLES, first, (GLsizei)BatchVerts());
   };
   // The grass fix (settings: grass_fix): fuzzy grass's shells are blended, kept wherever their
@@ -2577,6 +2745,7 @@ static void FlushBatch() {
     }
   }
   s_batch.clear();
+  s_mesh_run.clear();
 }
 
 static void ApplyProjection(GLint uProj) {
@@ -2969,10 +3138,14 @@ static void BatchKeyFill(BatchKey &k) {
 static void BatchKeySave() { BatchKeyFill(s_batch_key); }
 
 static bool BatchKeySame() {
-  BatchKey now;
-  std::memset(&now, 0, sizeof now);  // (padding)
-  BatchKeyFill(now);
-  return std::memcmp(&now, &s_batch_key, sizeof now) == 0;
+  // (compared where they are, the registers BatchKeyFill leaves out skipped)
+  const BatchKey &k = s_batch_key;
+  auto same = [](const uint32_t *a, const uint32_t *b, int from, int to) { return std::memcmp(a + from, b + from, 4 * (size_t)(to - from)) == 0; };
+  static_assert(sizeof g_state.bp[0] == 4 && sizeof g_state.xf[0] == 4);
+  return same(g_state.bp, k.bp, 0, 0x45) && same(g_state.bp, k.bp, 0x59, 0x60) && same(g_state.bp, k.bp, 0x70, 0xFE) && same(g_state.bp, k.bp, 0xFF, 0x100) &&
+         same(g_state.xf, k.xf, 0, 0x12) && same(g_state.xf, k.xf, 0x13, 0x18) && same(g_state.xf, k.xf, 0x1A, 0x40) && same(g_state.xf, k.xf, 0x60, 0x100) &&
+         std::memcmp(k.tev_reg, g_state.tevRegRaw, sizeof k.tev_reg) == 0 && std::memcmp(k.tev_konst, g_state.tevKonstRaw, sizeof k.tev_konst) == 0 &&
+         k.cp50 == g_state.cp[0x50] && k.cp60 == g_state.cp[0x60] && std::memcmp(k.lights, g_state.lights, sizeof k.lights) == 0 && k.proj_set == g_state.projSet;
 }
 // commands that act on GL or texture memory themselves: the run before them is drawn first
 static bool EndsBatch(const GXCommand &cmd) {
@@ -3261,6 +3434,10 @@ static GLShader ShaderFromProgram(GLuint id) {
   sh.uLightDistAtt = glGetUniformLocation(sh.id, "uLightDistAtt[0]");
   sh.uFog = glGetUniformLocation(sh.id, "uFog");
   sh.uFogColor = glGetUniformLocation(sh.id, "uFogColor");
+  if (const GLint rec = MeshOn() ? glGetUniformLocation(sh.id, "uRec") : -1; rec >= 0) {
+    GlsUseProgram(sh.id);
+    glUniform1i(rec, kRecUnit);
+  }
 
   return sh;
 }
@@ -3714,12 +3891,12 @@ struct ScreenTcs {
   EmitState st{};
   float a[8][12];
   int a_mi[8] = {-1, -1, -1, -1, -1, -1, -1, -1};
-  void Find(uint32_t mi0, int nt) {  // mi0: the first vertex's position matrix index
+  void Find(uint32_t mi0, int nt, const uint8_t *tex_mtx) {  // mi0: the first vertex's position matrix index; the draw's texture ones
     st = CurrentEmitState();
     for (int k = 0; k < (int)st.num_texgens && k < 8 && k < nt; ++k) {
       const uint32_t tg = st.texgen[k];
       const bool proj = (tg >> 1) & 1, abc1 = (tg >> 2) & 1;
-      const int type = (tg >> 4) & 7, src = (tg >> 7) & 0x1F, tm = g_state.defTexMtxIdx[k];
+      const int type = (tg >> 4) & 7, src = (tg >> 7) & 0x1F, tm = tex_mtx[k];
       if (!proj || !abc1 || type != 0 || src != 0 || tm == 60 || tm * 4 + 12 > 256) continue;
       // its view-space form for the first vertex's position matrix: q's row must be depth alone
       const int mb = (int)mi0 * 4;
@@ -3781,20 +3958,112 @@ struct ScreenTcs {
   }
 };
 
+// A draw from raw vertices: its record into the ring, moved by the camera correction in an
+// in-between picture (as EmitPrimitive does to each vertex), and the draw onto the run
+static void EmitMesh(const GXCommand &cmd) {
+  if (!s_batch.empty()) FlushBatch();
+  if (nwii_widescreen()) s_wide_group.live = false;  // (as EmitPrimitive)
+  const int nt = cmd.compact_nt;
+  const size_t stride = MeshStride(nt) * sizeof(float);
+  MeshDraw d{0, 0, (GLsizei)cmd.emitted_n, 0};
+  float *streamed = nullptr;
+  if (cmd.mesh_kind == kMeshCached) {
+    if (cmd.mesh->arena < 0) MeshUpload(*cmd.mesh);
+    d.vao = s_arenas[cmd.mesh->arena].vao, d.first = (GLint)cmd.mesh->first;
+  } else {
+    VertexRing &r = s_ring;
+    const size_t bytes = cmd.emitted_n * stride;
+    if ((r.off + stride - 1) / stride * stride + bytes > (r.cur + 1) * VertexRing::kPart) FlushBatch();  // (as RecPlace)
+    const size_t at = RingPlace(bytes, stride);
+    std::memcpy(r.mem + at, reinterpret_cast<const char *>(cmd.emit_dst) + sizeof(MeshRec), bytes);
+    r.off = at + bytes;
+    streamed = reinterpret_cast<float *>(r.mem + at);
+    d.vao = s_ring_vao[nt], d.first = (GLint)(at / stride);
+  }
+  d.rec = RecPlace();
+  const MeshRec &in = *reinterpret_cast<const MeshRec *>(cmd.emit_dst);
+  MeshRec &out = s_rec.mem[d.rec];
+  if (s_cam_corr_on && !s_cam_corr_mid && CurrentIsPerspective()) {
+    const float *c = s_cam_corr;
+    MeshRec m;
+    Mul34(c, in.pos, m.pos);
+    for (int i = 0; i < 3; ++i) {
+      for (int j = 0; j < 3; ++j) m.nrm[4 * i + j] = c[4 * i] * in.nrm[j] + c[4 * i + 1] * in.nrm[4 + j] + c[4 * i + 2] * in.nrm[8 + j];
+      m.nrm[4 * i + 3] = 0.f;
+    }
+    std::memcpy(m.tex, in.tex, nt * sizeof in.tex[0]);
+    ScreenTcs scr;
+    scr.Find(cmd.compact_mi, nt, cmd.tex_mtx);
+    for (int j = 0; j < scr.n; ++j) {  // (ScreenTcs::Make for a whole draw: the projection, back from view space, after the move)
+      const ScreenTcs::C &s = scr.c[j];
+      float inv[12], a[12], b[12];
+      if (!Inv34(&scr.st.pos[cmd.compact_mi * 4], inv)) continue;
+      if (s.post && s.norm) {  // (made with the draw's vertices, which are streamed then: made again there)
+        if (streamed)
+          for (uint32_t i = 0; i < cmd.emitted_n; ++i) {
+            const float *v = reinterpret_cast<const float *>(cmd.emit_dst) + sizeof(MeshRec) / sizeof(float) + i * MeshStride(nt);
+            float p[3], tc[24];
+            for (int k = 0; k < 3; ++k) p[k] = m.pos[4 * k] * v[0] + m.pos[4 * k + 1] * v[1] + m.pos[4 * k + 2] * v[2] + m.pos[4 * k + 3];
+            scr.Make(cmd.compact_mi, p, tc, nt);
+            std::memcpy(streamed + i * MeshStride(nt) + 10 + 3 * s.k, tc + 3 * s.k, 3 * sizeof(float));
+          }
+        continue;
+      }
+      Mul34(&scr.st.pos[s.tm * 4], inv, a);
+      Mul34(a, m.pos, b);
+      if (s.post && s.pb + 12 <= 256) Mul34(&scr.st.postm[s.pb], b, m.tex[s.k]);
+      else std::memcpy(m.tex[s.k], b, sizeof b);
+    }
+    std::memcpy(&out, &m, sizeof(float) * (24 + 12 * (size_t)nt));
+    // NWII_MESHCHECK=1: against EmitPrimitive's way, a vertex at a time
+    static const bool check = std::getenv("NWII_MESHCHECK") != nullptr;
+    if (const float *raw = !check ? nullptr : cmd.mesh_kind == kMeshCached ? cmd.mesh->data.data()
+                                            : reinterpret_cast<const float *>(cmd.emit_dst) + sizeof(MeshRec) / sizeof(float)) {
+      static uint64_t verts = 0, bad = 0, screen = 0;
+      static int said = 0;
+      auto through = [](const float *a, const float *p, float *o) {
+        for (int k = 0; k < 3; ++k) o[k] = a[4 * k] * p[0] + a[4 * k + 1] * p[1] + a[4 * k + 2] * p[2] + a[4 * k + 3];
+      };
+      for (uint32_t i = 0; i < cmd.emitted_n; i += 5, ++verts) {
+        const float *v = raw + i * MeshStride(nt);
+        float view[3], p[3], q[3], tc[24], o[3];
+        through(in.pos, v, view), through(c, view, p), through(m.pos, v, q);
+        for (int t = 0; t < nt; ++t) through(in.tex[t], v + 10 + 3 * t, tc + 3 * t);
+        scr.Make(cmd.compact_mi, p, tc, nt);
+        float worst = 0;
+        for (int k = 0; k < 3; ++k) worst = std::max(worst, std::fabs(p[k] - q[k]) / std::max(1.f, std::fabs(p[k])));
+        for (int t = 0; t < nt; ++t) {
+          through(m.tex[t], v + 10 + 3 * t, o);
+          for (int k = 0; k < 3; ++k) worst = std::max(worst, std::fabs(o[k] - tc[3 * t + k]) / std::max(1.f, std::fabs(o[k])));
+        }
+        screen += scr.n > 0;
+        if (!(worst < 2e-3f) && ++bad && said++ < 40) std::printf("[MESHCHECK] moved vertex %u of %u off by %g (%d screen coordinates)\n", i, cmd.emitted_n, worst, scr.n);
+      }
+      static uint64_t next = 5000000;
+      if (verts > next) next += 5000000, std::printf("[MESHCHECKED] %llu million moved vertices (%llu with screen coordinates), %llu not the same\n", (unsigned long long)(verts / 1000000), (unsigned long long)screen, (unsigned long long)bad);
+    }
+  } else {
+    std::memcpy(&out, &in, sizeof(float) * (24 + 12 * (size_t)nt));
+  }
+  s_mesh_run.push_back(d);
+}
+
 static void EmitPrimitive(const GXCommand &cmd) {
   RTimer rt_emit(s_rt.emit);
   ++s_rt.draws;
+  if (cmd.mesh_kind) { EmitMesh(cmd); return; }
+  if (!s_mesh_run.empty()) FlushBatch();
   const auto &v = cmd.vertices;
   const int nt = TexCoordsUsed();
   // screen-projected coordinates to make again: for the camera correction (game-side smoothing)
   // or the renderer's in-between picture (guided)
   ScreenTcs scr;
-  if (cmd.emitted_n && CurrentIsPerspective() && ((s_cam_corr_on && !s_cam_corr_mid) || Guided())) scr.Find(cmd.compact_nt >= 0 ? cmd.compact_mi : cmd.emit_dst[0].mi, nt);
+  if (cmd.emitted_n && CurrentIsPerspective() && ((s_cam_corr_on && !s_cam_corr_mid) || Guided())) scr.Find(cmd.compact_nt >= 0 ? cmd.compact_mi : cmd.emit_dst[0].mi, nt, cmd.tex_mtx);
   const bool midtc = Interp() && cmd.emitted_n && (cmd.interp_tc_spatial || (Guided() && scr.n));
   float tcoff[8][3] = {};
   if (Guided() && cmd.emitted_n)
     for (int t = 0; t < 8; ++t)
-      if (cmd.tc_mid_mask >> t & 1) std::copy(cmd.tc_mid_off[t], cmd.tc_mid_off[t] + 3, tcoff[t]);
+      if (cmd.tc_mid_mask >> t & 1) std::copy(cmd.tc_mid_off->v[t], cmd.tc_mid_off->v[t] + 3, tcoff[t]);
   if (nt != s_batch_nt || midtc != s_batch_midtc || (Interp() && std::memcmp(tcoff, s_batch_tcoff, sizeof tcoff))) {
     FlushBatch();
     s_batch_nt = nt;
@@ -4288,6 +4557,7 @@ public:
         printf("[DUMP] ---- frame at %.0fs ----\n", g_dump_label);
       }
     }
+    MeshInit();
     MsaaBegin();  // (anti-aliasing: drawing goes to the multisampled EFB)
     glDisable(GL_SCISSOR_TEST);
     glViewport(0, 0, 640 * nwii_efb_scale(), 480 * nwii_efb_scale());
@@ -4814,14 +5084,17 @@ public:
     static const int burst = [] { const char *e = std::getenv("NWII_SHOTBURST"); return e ? std::atoi(e) : 0; }();
     static int burst_i = 0;
     static unsigned long long burst_of = 0;
+    static uint64_t burst_copy = 0;
     if (burst_i > 0 && burst_i < burst) {
+      if (s_xfb_copies == burst_copy) return;  // (a picture can take several calls)
+      burst_copy = s_xfb_copies;
       char name[64];
       std::snprintf(name, sizeof name, "shot_r%llu_%d.ppm", burst_of, burst_i++);
       SaveFramePPM(name, 0);
     } else if (shot_read_i < shot_reads.size() && nwii_input_reads() >= shot_reads[shot_read_i]) {
       char name[64];
       std::snprintf(name, sizeof name, "shot_r%llu.ppm", shot_reads[shot_read_i]);
-      burst_of = shot_reads[shot_read_i], burst_i = 1;
+      burst_of = shot_reads[shot_read_i], burst_i = 1, burst_copy = s_xfb_copies;
       SaveFramePPM(name, 0);
       while (shot_read_i < shot_reads.size() && nwii_input_reads() >= shot_reads[shot_read_i]) ++shot_read_i;
     }

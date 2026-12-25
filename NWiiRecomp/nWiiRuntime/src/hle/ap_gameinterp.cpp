@@ -1303,6 +1303,8 @@ struct AutoSmooth {
   double between_cpu0 = 0, between_cpu = 0, cpu_avg = -1;     // the game thread's CPU time in it
   double prep = 0, prep_avg = -1, restore = 0, restore_avg = -1;  // of it: the port's blending, putting back
   double between_avg = -1, work_avg = -1;   // smoothed: in-between draw, the rest of a tick
+  // ticks in those averages since they were last started over: the first few say little
+  int measured = 0;
   uint32_t late = 0;                        // one bit per recent tick: it ran late
   double changed = 0, hold = 3000;          // when smoothing last stopped/started; how long to stay off
   double quiet_until = 0;                   // late ticks before this (just after a stall) don't count
@@ -1331,7 +1333,10 @@ struct AutoSmooth {
     // (only smoothed ticks measure what smoothing costs: on plain ticks the main thread sleeps
     // longer and the game's other threads fill that time, so their "work" ran ~9 ms higher)
     const double work = used - (was_on ? between : 0);
-    if (was_on) {
+    // (nor a stall's ticks, nor those of the second after it, as below: arriving in Garmon Mine, the
+    // loading passed for the cost of drawing and sent 83 pictures a second down to 60 for 40 s)
+    if (was_on && interval < 100.0 && wall >= quiet_until) {
+      measured = work_avg < 0 ? 1 : measured + 1;
       work_avg = work_avg < 0 ? work : work_avg + 0.1 * (work - work_avg);
       between_avg = between_avg < 0 ? between : between_avg + 0.1 * (between - between_avg);
       wait_avg = wait_avg < 0 ? between_wait : wait_avg + 0.1 * (between_wait - wait_avg);
@@ -1423,7 +1428,7 @@ struct AutoSmooth {
     if (levels == 1) {
       // (one rate: nothing to choose)
     } else if (level < levels - 1 && !forced4 &&
-               (late_drawing || renderer_behind || (was_on && work_avg >= 0 && cpu_avg >= 0 && work_avg + cpu_avg > 31.5))) {  // (by late ticks: the in-between time
+               (late_drawing || renderer_behind || (was_on && measured >= 15 && work_avg >= 0 && cpu_avg >= 0 && work_avg + cpu_avg > 31.5))) {  // (by late ticks: the in-between time
                                                               // now includes a show's retrace wait)
       level = late15 >= 8 ? levels - 1 : level + 1;  // (far behind: straight to the least)
       pics_hold = wall - pics_changed < 15000 ? std::min(pics_hold * 2, 120000.0) : 10000;
@@ -1448,7 +1453,7 @@ struct AutoSmooth {
     g_pictures = pictures;
     if (always) {
       on = true;
-    } else if (on && (late15 >= 6 || (was_on && work_avg >= 0 && cost > 34.0))) {
+    } else if (on && (late15 >= 6 || (was_on && measured >= 15 && work_avg >= 0 && cost > 34.0))) {
       on = false;
       hold = wall - changed < 5000 ? std::min(hold * 2, 60000.0) : 3000;  // (a quick failure: wait longer)
       changed = wall;

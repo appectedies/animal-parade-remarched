@@ -12,6 +12,9 @@
 // inline), or it's there in one alone: then the walk looks ahead for where they agree again.
 // Everything else - state, textures, display lists - must agree exactly, so a value is only ever
 // blended with its own counterpart. What only the first picture has stays as it is there.
+// TEV colour writes are apart: the game leaves one out when the register has the value already, so
+// two pictures differ in which are there (smoke: a colour per puff). They never decide what lines
+// up - they did, and a plume's puffs, all the same commands, were each paired with the next one's.
 #include "runtime/gx/stream_blend.h"
 #include <algorithm>
 #include <array>
@@ -163,6 +166,17 @@ struct BlendWalk {
     Cursor x, y;
     size_t commands = 0, resyncs = 0, only_x = 0, only_y = 0, looked = 0;
     std::string why;
+    // colour writes in x alone, each with where y last wrote that register (its value there by then)
+    std::vector<std::pair<uint32_t, uint32_t>> lone;
+    uint32_t y_wrote[16] = {};  // (+ 1; 0: not known)
+
+    static bool Colour(const Cursor& c) { return c.p[c.at] == 0x61 && TevColour(c.p[c.at + 1]); }
+    static int ColourSlot(const Cursor& c) { return (c.p[c.at + 1] & 7) | (c.p[c.at + 2] >> 7) << 3; }
+    void NextY() {
+        if (Colour(y)) y_wrote[ColourSlot(y)] = (uint32_t)y.at + 1;
+        else if (y.p[y.at] == 0x40) std::fill(std::begin(y_wrote), std::end(y_wrote), 0);  // (a display list may write them)
+        y.Next();
+    }
 
     BlendWalk(const StreamTap& a, const StreamTap& b)
         : x{a.bytes.data(), a.bytes.size()}, y{b.bytes.data(), b.bytes.size()} {}
@@ -182,12 +196,21 @@ struct BlendWalk {
             if (x.len == y.len && !std::memcmp(x.p + x.at, y.p + y.at, x.len)) {
             } else if (Same(x, y)) {
                 if (!draw || x.Vertex(x.p[x.at] & 7).size == y.Vertex(y.p[y.at] & 7).size) pair(x, y);
+            } else if (const bool cx = Colour(x), cy = Colour(y); cx || cy) {
+                // (both, but not the same register: the lower one comes first in the game's order)
+                if (cx && (!cy || ColourSlot(x) <= ColourSlot(y))) {
+                    if (const uint32_t at = y_wrote[ColourSlot(x)]) lone.push_back({(uint32_t)x.at, at - 1});
+                    x.Next();
+                } else {
+                    NextY();
+                }
+                continue;
             } else {
                 if (!Resync(own)) return false;
                 continue;
             }
             ++commands;
-            x.Next(), y.Next();
+            x.Next(), NextY();
         }
     }
 
@@ -209,7 +232,7 @@ struct BlendWalk {
                     if (k < kRun && !(k && i + k == vx.size() && j + k == vy.size() && vx.size() < span + kRun && vy.size() < span + kRun)) continue;
                     only_x += i, only_y += j;
                     while (x.Look() && x.at < vx[i].at) { if (OwnMark(x.p + x.at)) own(x); x.Next(); }
-                    while (y.Look() && y.at < vy[j].at) y.Next();
+                    while (y.Look() && y.at < vy[j].at) NextY();
                     return true;
                 }
         }
@@ -219,7 +242,7 @@ struct BlendWalk {
         out.clear();
         Cursor c = from;
         while (out.size() < n && c.Look()) {
-            if (!OwnMark(c.p + c.at)) {
+            if (!OwnMark(c.p + c.at) && !Colour(c)) {
                 Cursor k{c.p, c.n};
                 k.at = c.at, k.len = c.len;
                 out.push_back(std::move(k));
@@ -285,6 +308,7 @@ bool StreamBlend::Prepare(const StreamTap& a, const StreamTap& r) {
             else if (reg == 0xF8) drawn_to = std::min(drawn_to, (size_t)at);
             else if (reg == 0xFA) list_.push_back({at, 0, 1, Stamp});
         });
+    for (const auto& [pa, pr] : w.lone) list_.push_back({pa + 2, pr + 2, 1, Tev});
     commands = w.commands, resyncs = w.resyncs, only_a = w.only_x, only_r = w.only_y;
     if (!ok) return why = w.why, false;
     // (mostly different: not two pictures of one scene)

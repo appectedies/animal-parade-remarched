@@ -33,6 +33,7 @@ namespace nwii::runtime {
 }
 
 void nwii_hitch_init();  // core/prof.cpp: [system] hitch_capture (after the config is read)
+void nwii_prof_stop();  // core/prof.cpp
 namespace nwii::runtime {
 uint32_t g_debug_pc = 0;
 MMU *g_mmu = nullptr;
@@ -722,6 +723,8 @@ int main(int argc, char **argv) {
   }
 
   auto ctx = std::make_unique<nwii::runtime::CPUContext>();
+  // (the sampler reads the game's state from a signal: none once that is freed, as the program closes)
+  struct StopSampler { ~StopSampler() { nwii_prof_stop(); } } stop_sampler;
   nwii::runtime::g_mmu = &ctx->mmu;
 
   nwii::loader::Executable exe;

@@ -2,6 +2,9 @@
 #include <iostream>
 #include <vector>
 #include "runtime/gx/fifo_parser.h"
+#include "runtime/gx/mesh_cache.h"
+#define XXH_INLINE_ALL
+#include <xxhash.h>
 #include "runtime/gx_state.h"
 #include "runtime/cpu_context.h"
 #include "runtime/hw/hw.h"
@@ -333,12 +336,12 @@ struct FlatSet {
     std::vector<uint64_t> t = std::vector<uint64_t>(1u << 15, 0);
     size_t n = 0;
     void clear() { if (n) std::fill(t.begin(), t.end(), 0), n = 0; }
-    void insert(uint64_t h) {
-        if (n * 2 > t.size()) return;  // (full enough: the rest are looked for the slow way)
+    bool insert(uint64_t h) {  // false: it was there
+        if (n * 2 > t.size()) return true;  // (full enough: the rest are looked for the slow way)
         h |= 1;
         for (size_t i = h & (t.size() - 1);; i = (i + 1) & (t.size() - 1)) {
-            if (t[i] == h) return;
-            if (!t[i]) { t[i] = h, ++n; return; }
+            if (t[i] == h) return false;
+            if (!t[i]) { t[i] = h, ++n; return true; }
         }
     }
     bool has(uint64_t h) const {
@@ -383,7 +386,10 @@ static bool TexSlide(uint32_t reg, int n, uint32_t* w, uint32_t* mid = nullptr, 
     for (int i = 0; i < n; ++i) whole = (whole ^ w[i]) * 1099511628211ull;
     const uint64_t key = TexMtxKeyHash{}(k);
     if (S.mode != 1) {
-        if (S.marked && S.n_real < 200000) S.real.push_back({key, t}), ++S.n_real, g_whole_real.insert(whole);
+        if (S.marked && S.n_real < 200000) {
+            ++S.n_real;
+            if (g_whole_real.insert(whole)) S.real.push_back({key, t});  // (many draws share a matrix: once is enough to look in)
+        }
         if (S.mode != 2 || !mid) return false;
     }
     ++S.loads;
@@ -444,7 +450,7 @@ static void TexSlideMark(uint32_t val) {
                             (unsigned long long)S.blended, (unsigned long long)S.loads, (unsigned long long)S.nokey,
                             (unsigned long long)S.exact, (unsigned long long)S.far, S.n_real);
         } else {
-            S.real.clear(), S.n_real = 0;  // (a tick drawn without an in-between: only the last one counts)
+            S.real.clear(), S.n_real = 0, g_whole_real.clear();  // (a tick drawn without an in-between: only the last one counts)
         }
         S.blended = S.loads = S.nokey = S.exact = S.far = 0;
         S.mode = 0;
@@ -491,6 +497,7 @@ struct ByteView {
     size_t n = 0;
     ByteView(const std::vector<uint8_t>& v) : d(v.data()), n(v.size()) {}
     ByteView(const uint8_t* p, size_t len) : d(p), n(len) {}
+    ByteView(const nwii::runtime::gx::DrawBytes& b) : d(b.data()), n(b.size()) {}
     const uint8_t& operator[](size_t i) const { return d[i]; }
     size_t size() const { return n; }
     const uint8_t* begin() const { return d; }
@@ -1088,6 +1095,8 @@ static uint64_t DLStateHash() {
     return h;
 }
 
+// (the list being parsed is a flushed copy, which stays until the batch is decoded: draws may point into it)
+static bool s_list_stays = false;
 static void ExpandDisplayList(uint32_t addr, uint32_t size,
                               std::vector<GXCommand>& commands, int depth) {
     uint32_t phys = addr & 0x1FFFFFFF;
@@ -1112,13 +1121,14 @@ static void ExpandDisplayList(uint32_t addr, uint32_t size,
     // Prefer the copy taken when the game actually made the call -- guest RAM
     // may already hold the next frame's list by the time we get here.
     std::vector<uint8_t> snap;
+    bool stays = false;
     if (nwii::runtime::GX_DL_Fetch(addr, size, snap)) src = snap.data();
     // The game builds lists in RAM and flushes them; the renderer gets here up
     // to a frame later, when the buffer may hold a rebuilt list (another
     // material's TEV state on a frame's first draws: the floor drawn with the
     // curtains' texture setup for a frame). Read the copy made at the flush.
     else if (auto ch = OverlayFind(phys); ch && phys >= ch->addr && phys + size <= ch->addr + ch->len)
-        src = ch->data.data() + (phys - ch->addr), g_prof_dl_hits++;
+        src = ch->data.data() + (phys - ch->addr), g_prof_dl_hits++, stays = true;
 
     // NWII_DLDUMP=<dir>: save the first 200 distinct display lists as <addr>_<size>.bin
     static const char* dldump = std::getenv("NWII_DLDUMP");
@@ -1219,7 +1229,9 @@ static void ExpandDisplayList(uint32_t addr, uint32_t size,
         src = dl.data();
     }
     size_t off = 0;
+    const bool stays_before = std::exchange(s_list_stays, stays && nocache);
     ParseStream(ByteView(src, size), off, commands, depth + 1);
+    s_list_stays = stays_before;
     auto dl1 = std::chrono::steady_clock::now();
     g_prof_dl_us += std::chrono::duration_cast<std::chrono::microseconds>(dl1 - dl0).count();
 }
@@ -1279,7 +1291,8 @@ void FifoParser::OverlayRetiredClear() { s_overlay_retired.clear(); }
 std::vector<std::shared_ptr<const FlushChunk>> FifoParser::OverlayRetiredTake() { return std::exchange(s_overlay_retired, {}); }
 
 // One vertex from the draw's raw bytes at off (advanced past it): false when the data ends first
-static inline bool DecodeVertex(const DrawRaw& r, const std::vector<uint8_t>& buf, size_t& off, VertexData& vtx) {
+template <bool kTransform = true>
+static inline bool DecodeVertex(const DrawRaw& r, const DrawBytes& buf, size_t& off, VertexData& vtx) {
     const size_t buf_size = buf.size();
     vtx.posMtxIdx = r.defPosMtxIdx;
     for (int t = 0; t < 8; t++)
@@ -1365,6 +1378,7 @@ static inline bool DecodeVertex(const DrawRaw& r, const std::vector<uint8_t>& bu
     if (off > buf_size)
         return false;
 
+    if constexpr (!kTransform) return true;
     // Transform by the per-draw matrix snapshot (GX 3x4). Doing it here,
     // with the matrix captured at this draw's stream position, fixes the
     // matrix-swap skinning scramble where a live render-time lookup would
@@ -1405,6 +1419,348 @@ static inline bool DecodeVertex(const DrawRaw& r, const std::vector<uint8_t>& bu
     return true;
 }
 
+// ---- Models kept on the card (gx/mesh_cache.h) ----
+std::atomic<bool> g_mesh_on{false};
+namespace {
+struct MeshEntry {
+    uint32_t first_pic = 0, last_pic = 0;
+    bool building = false;
+    std::shared_ptr<GpuMesh> mesh;
+};
+// which elements of each array a draw's indices reach (known by the draw's bytes and format)
+struct MeshRanges {
+    uint32_t last_pic = 0;
+    uint16_t lo[12], hi[12];
+};
+struct MeshShard {
+    std::mutex m;
+    std::unordered_map<uint64_t, MeshEntry> meshes;
+    std::unordered_map<uint64_t, MeshRanges> ranges;
+};
+constexpr unsigned kMeshShards = 64;
+MeshShard& ShardOf(uint64_t h) { static MeshShard* s = new MeshShard[kMeshShards]; return s[h >> 58]; }
+std::atomic<uint32_t> s_mesh_pic{1};
+// A model goes to the card once it has been drawn, unchanged, for this many pictures (a character's
+// pose lasts one tick of the game: the 2-6 pictures drawn of it are not worth an upload) ...
+constexpr uint32_t kMeshAge = 12;
+// ... and leaves when it has not been drawn for this many
+constexpr uint32_t kMeshKeep = 900;
+// floats put into models per picture at most: a new area's arrive over several pictures
+constexpr int64_t kMeshBudget = (2 << 20) / 4;
+std::atomic<int64_t> s_mesh_budget{kMeshBudget};
+std::mutex& s_mesh_freed_m = *new std::mutex;
+std::vector<MeshPlace>& s_mesh_freed = *new std::vector<MeshPlace>;
+
+// NWII_MESHLOG=1: every 240 pictures, how many draws and vertices went which way
+bool MeshLogOn() { static const bool on = std::getenv("NWII_MESHLOG") != nullptr; return on; }
+enum { kStCached, kStStream, kStSmall, kStFlat, kStFormat, kStTc, kStArray, kStN };
+std::atomic<uint64_t> s_mesh_draws[kStN], s_mesh_verts[kStN];
+inline void MeshStat(int k, uint32_t n) { if (MeshLogOn()) s_mesh_draws[k]++, s_mesh_verts[k] += n; }
+
+// What feeds each texture coordinate: 0 position, 1 normal, 2 colour 0, 3 colour 1, 4 nothing, 8 + t
+// the vertex's own coordinate t
+bool MeshTexGen(const DrawRaw& r, int k, uint8_t& in, float* m) {
+    static const float ident[12] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0};
+    std::memcpy(m, ident, sizeof ident);
+    if (k >= (int)r.num_texgens) { in = (uint8_t)(8 + k); return true; }
+    // (as vertex_emit.h GenerateTexCoordsWith, all its steps in one matrix)
+    const uint32_t tg = r.texgen[k];
+    const bool proj = (tg >> 1) & 1, abc1 = (tg >> 2) & 1;
+    const int type = (tg >> 4) & 7, src = (tg >> 7) & 0x1F;
+    if (type == 1) return false;  // (emboss)
+    if (type >= 2) { in = type == 2 ? 2 : 3; return true; }
+    in = src == 0 ? 0 : src == 1 || src == 3 || src == 4 ? 1 : src == 2 ? 2 : src >= 5 && src <= 12 ? (uint8_t)(8 + src - 5) : 4;
+    const int base = r.defTexMtxIdx[k] * 4;
+    float a[12] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1};  // (q = 1)
+    if (r.defTexMtxIdx[k] != 60 && base + (proj ? 12 : 8) <= 256)
+        std::memcpy(a, &r.mtx->pos[base], (proj ? 12 : 8) * sizeof(float));
+    if (!abc1) for (int j = 0; j < 12; j += 4) a[j + 3] += a[j + 2], a[j + 2] = 0;
+    if (r.dual) {
+        const uint32_t pt = r.post[k];
+        if ((pt >> 8) & 1) return false;  // (normalised in between: no one matrix)
+        const int pb = (pt & 0x3F) * 4;
+        if (pb + 12 <= 256) {
+            const float* p = &r.mtx->post[pb];
+            float o[12];
+            for (int i = 0; i < 3; ++i)
+                for (int j = 0; j < 4; ++j)
+                    o[4 * i + j] = p[4 * i] * a[j] + p[4 * i + 1] * a[4 + j] + p[4 * i + 2] * a[8 + j] + (j == 3 ? p[4 * i + 3] : 0.f);
+            std::memcpy(a, o, sizeof a);
+        }
+    }
+    if (!proj) a[8] = a[9] = a[10] = 0, a[11] = 1;
+    std::memcpy(m, a, sizeof a);
+    return true;
+}
+
+// The draw's vertices as the card gets them; how many there were
+constexpr uint8_t kMeshTcHere = 0xF0;  // (a coordinate generated here)
+uint32_t MeshVertices(const DrawRaw& r, int nt, const uint8_t* in, float* o) {
+    size_t off = 0;
+    uint32_t n = 0;
+    EmitState st{r.num_texgens, r.dual, {}, {}, r.mtx->pos, r.mtx->nrm, r.mtx->post};
+    std::memcpy(st.texgen, r.texgen, sizeof st.texgen);
+    std::memcpy(st.post, r.post, sizeof st.post);
+    const bool here = std::find(in, in + nt, kMeshTcHere) != in + nt;
+    GPUVertex g;
+    for (; n < r.count; ++n) {
+        VertexData v;
+        if (!DecodeVertex<false>(r, r.bytes, off, v)) break;
+        o[0] = v.opos[0], o[1] = v.opos[1], o[2] = v.opos[2];
+        if (v.has_color) std::memcpy(o + 3, v.color, 4 * sizeof(float));
+        else o[3] = o[4] = o[5] = o[6] = 1.f;
+        if (v.has_norm) std::memcpy(o + 7, v.onrm, 3 * sizeof(float));
+        else o[7] = o[8] = o[9] = 0.f;
+        o += 10;
+        if (here) GenerateTexCoordsWith(v, st, g);
+        for (int k = 0; k < nt; ++k, o += 3) {
+            switch (in[k]) {
+            case kMeshTcHere: std::memcpy(o, g.tc[k], 3 * sizeof(float)); break;
+            case 0: std::memcpy(o, v.opos, 3 * sizeof(float)); break;
+            case 1: std::memcpy(o, v.onrm, 3 * sizeof(float)); break;
+            case 2: o[0] = v.color[0], o[1] = v.color[1], o[2] = 1.f; break;
+            case 3: o[0] = v.color1[0], o[1] = v.color1[1], o[2] = 1.f; break;
+            case 4: o[0] = o[1] = 0.f, o[2] = 1.f; break;
+            default: o[0] = v.tex[in[k] - 8][0], o[1] = v.tex[in[k] - 8][1], o[2] = 1.f; break;
+            }
+        }
+    }
+    return n;
+}
+
+// n bytes at addr as the draw reads them, if they lie in one piece (else nullptr)
+const uint8_t* MeshRange(const DrawRaw& r, uint32_t addr, uint32_t n, int array) {
+    const uint32_t pa = addr & 0x3FFFFFFF;
+    const FlushChunk* own = r.chunks[array];
+    if (own && pa >= own->addr && pa + n <= own->addr + own->len) return own->data.data() + (pa - own->addr);
+    for (const FlushChunk* c : r.chunks) {
+        if (!c) continue;
+        if (pa >= c->addr && pa + n <= c->addr + c->len) return c->data.data() + (pa - c->addr);
+        if (pa < c->addr + c->len && pa + n > c->addr) return nullptr;
+    }
+    const uint8_t *a = nwii::runtime::g_mmu->get_ptr(addr), *b = nwii::runtime::g_mmu->get_ptr(addr + n - 1);
+    return a && b == a + (n - 1) ? a : nullptr;
+}
+
+// The hash of all the draw's vertices are made of; false if its arrays cannot be read in one piece
+bool MeshHash(const DrawRaw& r, int nt, const uint8_t* in, uint64_t& out) {
+    const VATSlot& vat = r.vat;
+    struct Attr { int array; uint32_t off, idx, size; };
+    Attr at[12];
+    int na = 0;
+    uint32_t off = 0;
+    auto add = [&](int array, VtxAttrMask m, uint32_t direct, uint32_t read, uint32_t indices = 1) {
+        if (m == VtxAttrMask::Index8) at[na++] = {array, off, 1, read}, off += indices;
+        else if (m == VtxAttrMask::Index16) at[na++] = {array, off, 2, read}, off += 2 * indices;
+        else if (m == VtxAttrMask::Direct) off += direct;
+    };
+    const uint32_t ps = (uint32_t)TypeSize(vat.posType) * (vat.posElements ? 3 : 2), ns = (uint32_t)TypeSize(vat.nrmType) * (vat.nrmElements ? 9 : 3);
+    add(0, vat.posMask, ps, ps);
+    add(1, vat.nrmMask, ns, ns, vat.nrmIndex3 && vat.nrmElements ? 3 : 1);
+    for (int c = 0; c < 2; ++c) add(2 + c, vat.clrMask[c], (uint32_t)ColorBytes(vat.clrType[c]), 4);
+    for (int t = 0; t < 8; ++t) {
+        const uint32_t s = (uint32_t)TypeSize(vat.texType[t]) * (vat.texElements[t] ? 2 : 1);
+        add(4 + t, vat.texMask[t], s, s);
+    }
+    if (!off || (size_t)off * r.count > r.bytes.size()) return false;
+    const uint64_t shape = XXH3_64bits_withSeed(&vat, sizeof vat, r.count);
+    const uint64_t h1 = XXH3_64bits_withSeed(r.bytes.data(), r.bytes.size(), shape);
+    const uint32_t pic = s_mesh_pic.load(std::memory_order_relaxed);
+    MeshRanges rg;
+    if (na) {
+        MeshShard& sh = ShardOf(h1);
+        bool have = false;
+        {
+            std::lock_guard<std::mutex> lk(sh.m);
+            auto it = sh.ranges.find(h1);
+            if (it != sh.ranges.end()) it->second.last_pic = pic, rg = it->second, have = true;
+        }
+        if (!have) {
+            rg.last_pic = pic;
+            for (int a = 0; a < na; ++a) {
+                uint32_t lo = 0xFFFF, hi = 0;
+                const uint8_t* p = r.bytes.data() + at[a].off;
+                for (uint32_t i = 0; i < r.count; ++i, p += off) {
+                    const uint32_t x = at[a].idx == 1 ? p[0] : (uint32_t)p[0] << 8 | p[1];
+                    lo = std::min(lo, x), hi = std::max(hi, x);
+                }
+                rg.lo[a] = (uint16_t)lo, rg.hi[a] = (uint16_t)hi;
+            }
+            std::lock_guard<std::mutex> lk(sh.m);
+            sh.ranges[h1] = rg;
+        }
+    }
+    uint64_t h = XXH3_64bits_withSeed(in, (size_t)nt, h1);
+    for (int a = 0; a < na; ++a) {
+        const uint32_t stride = r.arrayStride[at[a].array], n = (uint32_t)(rg.hi[a] - rg.lo[a]) * stride + at[a].size;
+        // (a draw that reaches far into a shared array for a few vertices: not worth reading all of it)
+        if (n > 65536 + 256u * r.count) return false;
+        const uint8_t* p = MeshRange(r, r.arrayBase[at[a].array] + rg.lo[a] * stride, n, at[a].array);
+        if (!p) return false;
+        h = XXH3_64bits_withSeed(p, n, h ^ stride);
+    }
+    out = h;
+    return true;
+}
+}  // namespace
+
+GpuMesh::~GpuMesh() {
+    if (arena < 0) return;
+    std::lock_guard<std::mutex> lk(s_mesh_freed_m);
+    s_mesh_freed.push_back({arena, first, count});
+}
+std::vector<MeshPlace> MeshTakeFreed() {
+    std::lock_guard<std::mutex> lk(s_mesh_freed_m);
+    return std::exchange(s_mesh_freed, {});
+}
+
+void MeshCacheTick(unsigned pictures) {
+    if (!pictures || !MeshOn()) return;
+    const uint32_t pic = s_mesh_pic.fetch_add(pictures) + pictures;
+    s_mesh_budget.store(kMeshBudget);
+    // one part of the cache a picture
+    MeshShard& sh = ShardOf((uint64_t)(pic % kMeshShards) << 58);
+    std::vector<std::shared_ptr<GpuMesh>> gone;
+    size_t held = 0;
+    {
+        std::lock_guard<std::mutex> lk(sh.m);
+        for (auto it = sh.meshes.begin(); it != sh.meshes.end();) {
+            MeshEntry& e = it->second;
+            if (!e.building && pic - e.last_pic > (e.mesh ? kMeshKeep : kMeshAge)) {
+                if (e.mesh) gone.push_back(std::move(e.mesh));
+                it = sh.meshes.erase(it);
+            } else ++it, ++held;
+        }
+        for (auto it = sh.ranges.begin(); it != sh.ranges.end();)
+            if (pic - it->second.last_pic > kMeshKeep) it = sh.ranges.erase(it);
+            else ++it;
+    }
+    if (MeshLogOn()) {
+        static uint32_t from = pic;
+        if (pic - from >= 240) {
+            static const char* const name[kStN] = {"on the card", "streamed", "small", "2D", "other format", "texgen", "arrays"};
+            std::printf("[MESH] per picture:");
+            for (int k = 0; k < kStN; ++k)
+                std::printf(" %s %.0f draws %.0f verts;", name[k], (double)s_mesh_draws[k].exchange(0) / (pic - from), (double)s_mesh_verts[k].exchange(0) / (pic - from));
+            std::printf(" ~%zu known\n", held * kMeshShards);
+            from = pic;
+        }
+    }
+}
+
+// A 3D triangle list as raw vertices and a record of matrices (gx/mesh_cache.h); false: the old way
+// NWII_MESHCHECK=1: every vertex through the record (as the shader does) against the CPU's own way
+static void MeshAgainstCpu(const DrawRaw& r, const MeshRec& rec, int nt, const float* raw, uint32_t n) {
+    static std::atomic<uint64_t> verts{0}, off_n{0};
+    static std::atomic<int> said{0};
+    EmitState st{r.num_texgens, r.dual, {}, {}, r.mtx->pos, r.mtx->nrm, r.mtx->post};
+    std::memcpy(st.texgen, r.texgen, sizeof st.texgen);
+    std::memcpy(st.post, r.post, sizeof st.post);
+    size_t at = 0;
+    const int K = (int)MeshStride(nt);
+    for (uint32_t i = 0; i < n; ++i, raw += K) {
+        VertexData v;
+        if (!DecodeVertex(r, r.bytes, at, v)) break;
+        GPUVertex g;
+        EmitVertexWith(v, st, g);
+        const float* want = &g.x;
+        float got[10 + 3 * kMeshMaxTc];
+        auto through = [](const float* m, const float* p, float w, float* o) {
+            for (int k = 0; k < 3; ++k) o[k] = m[4 * k] * p[0] + m[4 * k + 1] * p[1] + m[4 * k + 2] * p[2] + m[4 * k + 3] * w;
+        };
+        through(rec.pos, raw, 1.f, got);
+        std::memcpy(got + 3, raw + 3, 16);
+        through(rec.nrm, raw + 7, 0.f, got + 7);
+        for (int t = 0; t < nt; ++t) through(rec.tex[t], raw + 10 + 3 * t, 1.f, got + 10 + 3 * t);
+        for (int k = 0; k < K; ++k)
+            if (!(std::fabs(got[k] - want[k]) <= 1e-3f * std::max(1.f, std::fabs(want[k])))) {
+                ++off_n;
+                if (said++ < 40)
+                    std::printf("[MESHCHECK] vertex %u of %u, value %d: %g through the record, %g on the CPU (texgens %u, tg %08X post %08X)\n", i, n, k, got[k], want[k],
+                                r.num_texgens, k >= 10 ? r.texgen[(k - 10) / 3] : 0u, k >= 10 ? r.post[(k - 10) / 3] : 0u);
+                break;
+            }
+    }
+    const uint64_t was = verts.fetch_add(n);
+    if (was / 50000000 != (was + n) / 50000000)
+        std::printf("[MESHCHECKED] %llu million vertices, %llu not the same\n", (unsigned long long)((was + n) / 1000000), (unsigned long long)off_n.load());
+}
+
+static bool DecodeMesh(GXCommand& c, const DrawRaw& r) {
+    static const uint32_t kMin = std::getenv("NWII_MESHMIN") ? (uint32_t)std::max(12, std::atoi(std::getenv("NWII_MESHMIN"))) : 24;
+    if (r.count < kMin) { MeshStat(kStSmall, r.count); return false; }
+    if (!r.persp) { MeshStat(kStFlat, r.count); return false; }
+    const VATSlot& vat = r.vat;
+    bool plain = c.prim_type == 0x90 && !vat.posMatIdx && !r.mid_pos && vat.posMask != VtxAttrMask::None &&
+                 (uint32_t)r.defPosMtxIdx * 4 + 12 <= 256 && !nwii_interp_on() && !nwii_guided_interp();
+    for (int t = 0; t < 8; ++t) plain &= !vat.texMatIdx[t];
+    if (!plain) { MeshStat(kStFormat, r.count); return false; }
+    int nt = (int)std::min<uint32_t>(r.num_texgens, 8);
+    for (int t = nt; t < 8; ++t)
+        if (vat.texMask[t] != VtxAttrMask::None) nt = t + 1;
+    MeshRec& rec = *reinterpret_cast<MeshRec*>(c.emit_dst);
+    uint8_t in[8];
+    // Coordinates no matrix gives (emboss, normalised in between) are made here, the rest of the
+    // draw still by the card: every layer of a model must get its depth the same way, or they flicker
+    bool made_here = false;
+    for (int k = 0; k < nt; ++k)
+        if (!MeshTexGen(r, k, in[k], rec.tex[k])) in[k] = kMeshTcHere, made_here = true;
+    if (made_here) MeshStat(kStTc, r.count);
+    std::memcpy(rec.pos, r.have_snap_mtx ? r.snap_pos_mtx : &r.mtx->pos[r.defPosMtxIdx * 4], sizeof rec.pos);
+    const float* nm = r.have_snap_mtx ? r.snap_nrm_mtx : &r.mtx->nrm[3 * (r.defPosMtxIdx & 31)];
+    for (int i = 0; i < 3; ++i) {
+        for (int j = 0; j < 3; ++j) rec.nrm[4 * i + j] = nm[3 * i + j];
+        rec.nrm[4 * i + 3] = 0.f;
+    }
+    c.compact_nt = (int8_t)nt, c.compact_mi = r.defPosMtxIdx;
+    c.mesh.reset();
+
+    static const bool check = std::getenv("NWII_MESHCHECK") != nullptr;  // (each hit against its vertices now)
+    float* const out = reinterpret_cast<float*>(c.emit_dst) + sizeof(MeshRec) / sizeof(float);
+    uint64_t h = 0;
+    bool build = false;
+    MeshShard* sh = nullptr;
+    if (made_here) {
+        // (they change with the matrices: not kept)
+    } else if (MeshHash(r, nt, in, h)) {
+        const uint32_t pic = s_mesh_pic.load(std::memory_order_relaxed);
+        sh = &ShardOf(h);
+        std::lock_guard<std::mutex> lk(sh->m);
+        MeshEntry& e = sh->meshes[h];
+        if (!e.first_pic) e.first_pic = pic;
+        e.last_pic = pic;
+        if (e.mesh) c.mesh = e.mesh;
+        else if (!e.building && pic - e.first_pic >= kMeshAge &&
+                 s_mesh_budget.fetch_sub((int64_t)(r.count * MeshStride(nt))) > 0) e.building = build = true;
+    } else MeshStat(kStArray, 0);
+    if (c.mesh) {
+        c.mesh_kind = kMeshCached, c.emitted_n = c.mesh->count;
+        MeshStat(kStCached, c.emitted_n);
+        if (check) {
+            const uint32_t n = MeshVertices(r, nt, in, out);
+            static std::atomic<int> said{0};
+            if ((n - n % 3 != c.mesh->count || c.mesh->nt != nt || std::memcmp(out, c.mesh->data.data(), c.mesh->count * MeshStride(nt) * sizeof(float))) && said++ < 40)
+                std::printf("[MESHCHECK] a kept model of %u vertices is not what the game draws now\n", c.mesh->count);
+            MeshAgainstCpu(r, rec, nt, c.mesh->data.data(), c.mesh->count);
+        }
+        return true;
+    }
+    const uint32_t n = MeshVertices(r, nt, in, out);
+    c.mesh_kind = kMeshStream, c.emitted_n = n - n % 3;
+    if (check) MeshAgainstCpu(r, rec, nt, out, c.emitted_n);
+    MeshStat(kStStream, c.emitted_n);
+    if (build) {
+        auto m = std::make_shared<GpuMesh>();
+        m->count = c.emitted_n, m->nt = nt;
+        m->data.assign(out, out + c.emitted_n * MeshStride(nt));
+        std::lock_guard<std::mutex> lk(sh->m);
+        MeshEntry& e = sh->meshes[h];
+        e.building = false;
+        if (m->count) e.mesh = std::move(m);
+    }
+    return true;
+}
+
 void FifoParser::DecodeDraw(GXCommand& c) {
     if (c.type != GXCommandType::DrawPrimitive || !c.raw || !c.vertices.empty() || c.emitted_n)
         return;
@@ -1415,7 +1771,9 @@ void FifoParser::DecodeDraw(GXCommand& c) {
     const DrawRaw& r = *c.raw;
     s_cur_chunks = r.chunks;
     struct ChunkReset { ~ChunkReset() { s_cur_chunks = nullptr; } } chunk_reset;
-    const std::vector<uint8_t>& buf = r.bytes;
+    c.mesh_kind = kMeshNone;
+    if (emit && !keep && MeshOn() && DecodeMesh(c, r)) { c.raw.reset(); return; }
+    const DrawBytes& buf = r.bytes;
     size_t off = 0;
     // the position matrix index each finished vertex used (frame interpolation, below)
     thread_local std::vector<uint8_t> mtx_idx;
@@ -1476,7 +1834,7 @@ void FifoParser::DecodeDraw(GXCommand& c) {
             if (mid) mid_vertex(vtx, c.emit_dst[n]);
         }
     } else {
-        std::vector<VertexData>& out = c.vertices;
+        std::vector<VertexData>& out = c.vertices.get();
         out.clear();
         out.reserve(r.count);
         for (uint32_t i = 0; i < r.count; i++) {
@@ -1528,13 +1886,14 @@ void FifoParser::DecodeDraw(GXCommand& c) {
                         if (q % 4 == 3) moved |= m[q] != h[q];
                         else lin &= m[q] == h[q];
                     if (lin && moved) {
+                        if (!c.tc_mid_off) c.tc_mid_off = std::make_shared<GXCommand::TcMidOff>();
                         float d[3];
                         for (uint32_t q = 0; q < 3; ++q) d[q] = q < rows ? h[4 * q + 3] - m[4 * q + 3] : 0.f;
                         if (r.dual) {
                             const float* P = &r.mtx->post[pb];
-                            for (uint32_t q = 0; q < 3; ++q) c.tc_mid_off[t][q] = P[4 * q] * d[0] + P[4 * q + 1] * d[1] + P[4 * q + 2] * d[2];
+                            for (uint32_t q = 0; q < 3; ++q) c.tc_mid_off->v[t][q] = P[4 * q] * d[0] + P[4 * q + 1] * d[1] + P[4 * q + 2] * d[2];
                         } else {
-                            std::copy(d, d + 3, c.tc_mid_off[t]);
+                            std::copy(d, d + 3, c.tc_mid_off->v[t]);
                         }
                         c.tc_mid_mask |= (uint8_t)(1u << t);
                     }
@@ -1573,6 +1932,10 @@ bool EarlyReleaseOn() {
     return on;
 }
 
+const std::shared_ptr<const std::vector<uint8_t>>* FindTextureCopy(uint32_t addr, uint32_t bytes) {
+    auto it = s_render_snaps->tex.find(addr);
+    return it != s_render_snaps->tex.end() && it->second->size() >= bytes ? &it->second : nullptr;
+}
 const uint8_t* FindTextureSnap(uint32_t addr, uint32_t bytes) {
     auto it = s_render_snaps->tex.find(addr);
     return it != s_render_snaps->tex.end() && it->second->size() >= bytes ? it->second->data() : nullptr;
@@ -1912,7 +2275,6 @@ static void ParseStream(ByteView fifo, size_t& offset, std::vector<GXCommand>& c
             size_t need = 3 + (size_t)vtx_count * vsize;
             if (offset + need > fifo_size) break; // incomplete: wait for more
 
-            auto sn0 = std::chrono::steady_clock::now();
             GXCommand& c = commands.emplace_back();
             c.type = GXCommandType::DrawPrimitive;
             c.prim_type = cmd & 0xF8;
@@ -1920,6 +2282,7 @@ static void ParseStream(ByteView fifo, size_t& offset, std::vector<GXCommand>& c
             c.raw->vat = vat;
             c.raw->defPosMtxIdx = g_state.defPosMtxIdx;
             std::memcpy(c.raw->defTexMtxIdx, g_state.defTexMtxIdx, 8);
+            std::memcpy(c.tex_mtx, g_state.defTexMtxIdx, 8);
             // Snapshot this draw's position/normal matrix from the parse-time
             // shadow, unless the draw carries a per-vertex matrix index (then
             // each vertex may use a different matrix — fall back to live).
@@ -1966,13 +2329,25 @@ static void ParseStream(ByteView fifo, size_t& offset, std::vector<GXCommand>& c
                     snap = std::make_shared<DrawRaw::XFMatrices>();
                     std::memcpy(snap->pos, g_parse_posmtx, sizeof snap->pos);
                     std::memcpy(snap->nrm, g_parse_nrmmtx, sizeof snap->nrm);
-                    std::memcpy(snap->post, g_parse_postmtx, sizeof snap->post);
-                    std::memcpy(snap->posmid, g_parse_posmid, sizeof snap->posmid);
+                    static std::shared_ptr<const DrawRaw::PostBank> post;
+                    if (!post || std::memcmp(post->post, g_parse_postmtx, sizeof post->post) != 0) {
+                        auto now = std::make_shared<DrawRaw::PostBank>();
+                        std::memcpy(now->post, g_parse_postmtx, sizeof now->post);
+                        post = std::move(now);
+                    }
+                    snap->post_bank = post, snap->post = post->post;
+                    snap->posmid = snap->pos;
+                    if (std::memcmp(g_parse_posmid, g_parse_posmtx, sizeof g_parse_posmid) != 0) {
+                        snap->mid_bank.reset(new float[256]);
+                        std::memcpy(snap->mid_bank.get(), g_parse_posmid, sizeof g_parse_posmid);
+                        snap->posmid = snap->mid_bank.get();
+                    }
                     g_parse_mtx_dirty = false;
                 }
                 c.raw->mtx = snap;
                 c.raw->num_texgens = s_parse_xf[0x3F] & 0xF;
                 c.raw->dual = s_parse_xf[0x12] & 1;
+                c.raw->persp = s_parse_xf[0x26] == 0;
                 for (int t = 0; t < 8; t++) {
                     c.raw->texgen[t] = s_parse_xf[0x40 + t];
                     c.raw->post[t] = s_parse_xf[0x50 + t];
@@ -1993,7 +2368,8 @@ static void ParseStream(ByteView fifo, size_t& offset, std::vector<GXCommand>& c
                 (vat.posMask == VtxAttrMask::Index8 || vat.posMask == VtxAttrMask::Index16))
                 c.raw->mid_pos = MidOverlayFind(g_state.arrayBase[0]);
             c.raw->count = vtx_count;
-            c.raw->bytes.assign(fifo.begin() + offset + 3, fifo.begin() + offset + need);
+            if (s_list_stays && vtx_count * vsize > 192) c.raw->bytes.share(fifo.begin() + offset + 3, vtx_count * vsize);
+            else c.raw->bytes.copy(fifo.begin() + offset + 3, vtx_count * vsize);
             static const bool vatdbg = std::getenv("NWII_VATDBG") != nullptr;
             if (vatdbg) {
                 // Compact VAT signature: does the computed vsize land the next
@@ -2041,8 +2417,6 @@ static void ParseStream(ByteView fifo, size_t& offset, std::vector<GXCommand>& c
             g_prof_draw_bytes += need;
 
             offset += need;
-            g_prof_snap_us += std::chrono::duration_cast<std::chrono::microseconds>(
-                std::chrono::steady_clock::now() - sn0).count();
         } else {
             g_prof_unknown++;
             // NWII_DESYNC: histogram the byte the parser can't recognise, plus

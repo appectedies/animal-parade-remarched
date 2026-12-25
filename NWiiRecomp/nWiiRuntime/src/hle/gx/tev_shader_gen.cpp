@@ -1,5 +1,6 @@
 #include <algorithm>
 #include "runtime/gx/tev_shader_gen.h"
+#include "runtime/gx/mesh_cache.h"
 #include <sstream>
 #include <cmath>
 #include <cstdlib>
@@ -41,6 +42,16 @@ GeneratedShader GenerateTEVShader(const GXState& state, uint8_t prim_type) {
         const int loc[4] = {2, 13, 14, 15};
         for (int i = 0; i < 4; ++i) vs << "layout(location = " << loc[i] << ") in vec3 aMidTex" << i << ";\n";
     }
+
+    // models kept on the card (mesh_cache.h): the draw's record of matrices, 0 for vertices the CPU
+    // has transformed. A record is kMeshRecRows rows: position, normal, then each coordinate's
+    const bool mesh = !interp && MeshOn();
+    if (mesh) vs << "layout(location = 2) in int aRec;\n"
+                    "uniform samplerBuffer uRec;\n"
+                    "invariant gl_Position;\n"
+                    "vec3 xf(int row, vec4 v) {\n"
+                    "    return vec3(dot(texelFetch(uRec, row), v), dot(texelFetch(uRec, row + 1), v), dot(texelFetch(uRec, row + 2), v));\n"
+                    "}\n";
 
     vs << "out vec4 vColor0;\n";
     if (interp) vs << "flat out int vLayer;\n";
@@ -132,14 +143,19 @@ vec4 dolphin_chan(int chan, vec3 pos, vec3 nrm, vec4 vcol) {
               "    vLayer = gl_InstanceID;\n";
     else
         vs << "    vec3 P = vertexPosition;\n";
+    vs << "    vec3 N = vertexNormal;\n";
+    if (mesh) vs << "    int R = aRec * " << kMeshRecRows << ";\n"
+                    "    if (R != 0) { P = xf(R, vec4(vertexPosition, 1.0)); N = xf(R + 3, vec4(vertexNormal, 0.0)); }\n";
     vs << "    gl_Position = mvp * vec4(P, 1.0);\n";
-    vs << "    vColor0 = dolphin_chan(0, P, vertexNormal, vertexColor);\n";
-    vs << "    vColor1 = dolphin_chan(1, P, vertexNormal, vertexColor);\n";
+    vs << "    vColor0 = dolphin_chan(0, P, N, vertexColor);\n";
+    vs << "    vColor1 = dolphin_chan(1, P, N, vertexColor);\n";
     for (int i = 0; i < 8; ++i) {
         if (interp)
             vs << "    vTex" << i << " = gl_InstanceID == 1 ? " << (i < 4 ? "aMidTex" : "aTex") << i << " + uTcMidOff[" << i << "] : aTex" << i << ";\n";
         else
             vs << "    vTex" << i << " = aTex" << i << ";\n";
+        if (mesh && i < kMeshMaxTc)
+            vs << "    if (R != 0) vTex" << i << " = xf(R + " << 6 + 3 * i << ", vec4(aTex" << i << ", 1.0));\n";
     }
     vs << "}\n";
     shader.vertex_source = vs.str();
