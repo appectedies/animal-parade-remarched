@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog,
 
 from apmod import crp_dat, patch
 from .widgets import ItemPicker
-from . import seed_mixes as mixui
+from . import env, seed_mixes as mixui
 
 FIELDS = ["type", "season", "regrows", "harvest", "stage_count", "stage_days", "models", "model_groups",
           "model_flag", "seed"]
@@ -113,7 +113,7 @@ class CropEditor(QWidget):
         top.addWidget(self.filter, 1)
         top.addWidget(self.kind)
         top.addWidget(self.only_changed)
-        self.b_mixes = QPushButton("Seed mixes…")
+        self.b_mixes = QPushButton("Seed mixes… (port only)" if env.STANDALONE else "Seed mixes…")
         self.b_mixes.setToolTip("Which crops each seed mix grows, and new seed mixes (native port)")
         self.b_mixes.clicked.connect(self._edit_mixes)
         top.addWidget(self.b_mixes)

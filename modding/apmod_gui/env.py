@@ -3,6 +3,9 @@
 Read from the native port's config.toml ([mods] and the disc folder) when it can be found, then
 from the GUI's own settings (~/.config/nwii-animal-parade/modding-gui.json), which the Settings
 dialog writes. Nothing here is required: every path can be chosen in the GUI.
+
+The standalone Mod Manager (a file named "standalone" beside apmod.py, or APMOD_STANDALONE=1) is for
+Dolphin and knows nothing of the port: its settings, mods folder and unpacked disc are in data_folder().
 """
 
 import json
@@ -17,7 +20,21 @@ except ImportError:  # Python < 3.11
 
 HERE = Path(__file__).resolve().parent.parent          # the Animal Parade Modding folder
 SETTINGS = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "nwii-animal-parade" / "modding-gui.json"
+STANDALONE = (HERE / "standalone").is_file() or os.environ.get("APMOD_STANDALONE") == "1"
 PORT_SETTINGS = SETTINGS.parent / "settings.toml"      # the game's own settings (a chosen mods folder)
+
+
+def data_folder():
+    """The standalone Mod Manager's own folder (APMOD_HOME: another)."""
+    if os.environ.get("APMOD_HOME"):
+        return Path(os.environ["APMOD_HOME"])
+    if os.name == "nt":
+        return Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData/Local")) / "Animal Parade Mod Manager"
+    return Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share") / "animal-parade-mod-manager"
+
+
+if STANDALONE:
+    SETTINGS = data_folder() / "settings.json"
 
 
 def _home(p, base=None):
@@ -36,6 +53,8 @@ class Env:
     dolphin: str = ""        # the folder above Load/Riivolution (where build writes the patch)
     game_binary: str = ""    # the port's executable (optional: "Play" button)
     game_config: str = ""    # the port's config.toml
+    dolphin_program: str = ""   # Dolphin itself, and the player's disc image (standalone)
+    disc_image: str = ""
     recent: list = field(default_factory=list)
 
     def save(self):
@@ -73,7 +92,26 @@ def _port_config():
     return None, {}
 
 
+def _load_standalone(saved):
+    from . import dolphin
+    env = Env(builder=str(HERE / "apmod.py"), mods=str(data_folder() / "mods"))
+    if saved and SETTINGS.is_file():
+        try:
+            for k, v in json.loads(SETTINGS.read_text(encoding="utf-8")).items():
+                if hasattr(env, k) and k != "builder" and v:
+                    setattr(env, k, v)
+        except (OSError, ValueError, AttributeError):
+            pass
+    if saved and not env.dolphin_program:
+        env.dolphin_program = next(iter(dolphin.find_programs()), "")
+    if saved and not env.dolphin:
+        env.dolphin = str(dolphin.user_folder(env.dolphin_program))
+    return env
+
+
 def load(saved=True):
+    if STANDALONE:
+        return _load_standalone(saved)
     env = Env()
     cfg_path, cfg = _port_config()
     if cfg_path:

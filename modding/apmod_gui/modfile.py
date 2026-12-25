@@ -8,7 +8,11 @@ Mods tab does) so the rest of the file keeps its layout.
 
 import json
 import re
-from pathlib import Path
+import shutil
+import tempfile
+import zipfile
+from datetime import datetime
+from pathlib import Path, PurePosixPath
 
 
 class Mod:
@@ -52,6 +56,60 @@ class Mod:
 
     def save(self):
         self.file.write_text(dumps(self.doc) + "\n", encoding="utf-8")
+
+
+def zip_mods(path):
+    """The mods in a zip: {folder name: where it is in the zip ("" at the top)}."""
+    out = {}
+    with zipfile.ZipFile(path) as z:
+        for name in z.namelist():
+            p = PurePosixPath(name.replace("\\", "/"))
+            if p.name != "mod.json" or p.is_absolute() or ".." in p.parts:
+                continue
+            inside = p.parent.as_posix() if p.parent.parts else ""
+            folder = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "-", p.parent.name or Path(path).stem).strip(" .") or "mod"
+            if folder in out:
+                raise ValueError(f"two mods in the zip are both in a folder named {folder}")
+            out[folder] = inside
+    if not out:
+        raise ValueError("there is no mod.json in it, so it isn't a mod for this tool")
+    return out
+
+
+def install_zip(path, mods_folder):
+    """Puts a zip's mods in the mods folder. One already there is moved to "<mods folder>-replaced"
+    first, and the new one keeps its on/off switch and priority. Returns the folder names."""
+    mods_folder = Path(mods_folder)
+    mods_folder.mkdir(parents=True, exist_ok=True)
+    found = zip_mods(path)
+    with tempfile.TemporaryDirectory(dir=mods_folder.parent) as tmp, zipfile.ZipFile(path) as z:
+        for folder, inside in found.items():
+            for info in z.infolist():
+                p = PurePosixPath(info.filename.replace("\\", "/"))
+                if info.is_dir() or p.is_absolute() or ".." in p.parts or ":" in info.filename:
+                    continue
+                if inside and not p.is_relative_to(inside):
+                    continue
+                dst = Path(tmp) / folder / (p.relative_to(inside) if inside else p)
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                with z.open(info) as src, open(dst, "wb") as out:
+                    shutil.copyfileobj(src, out)
+            new = Mod(Path(tmp) / folder)
+            if new.error:
+                raise ValueError(f"{folder}'s mod.json can't be read: {new.error}")
+        for folder in found:
+            dst = mods_folder / folder
+            if dst.exists():
+                old = Mod(dst)
+                kept = mods_folder.with_name(mods_folder.name + "-replaced")
+                kept.mkdir(exist_ok=True)
+                shutil.move(dst, kept / f"{folder} {datetime.now():%Y-%m-%d %H%M%S}")
+                if not old.error:
+                    new = Mod(Path(tmp) / folder)
+                    for key, value in (("enabled", old.enabled), ("priority", old.priority)):
+                        new.set_key(key, value)
+            shutil.move(Path(tmp) / folder, dst)
+    return list(found)
 
 
 def list_mods(folder):

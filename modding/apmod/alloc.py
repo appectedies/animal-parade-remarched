@@ -76,7 +76,7 @@ def _flags_in(m, files):
     walk({k: v for k, v in m.items() if k != "dir"})
     for path in m["dir"].glob("*.opal"):
         out |= {int(n) for n in re.findall(r"\bset_flag\(\s*(\d+)",
-                                                opal.expand(path.read_text(), files / "script"))}
+                                                opal.expand(path.read_text(encoding="utf-8"), files / "script"))}
     return out
 
 
@@ -84,14 +84,14 @@ def resolve(files, mods, mods_dir, table):
     """Give every named event, flag and message a number (stable via allocations.json), rewrite the mods to
     use numbers, and record each mod's names in m["_symbols"] for substitute()."""
     path = mods_dir / "allocations.json"
-    book = json.loads(path.read_text()) if path.exists() else {}
+    book = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
     book = {k: dict(book.get(k, {})) for k in ("events", "flags", "messages")}
     taken = {k: set(v.values()) for k, v in book.items()}
     # numbers used directly by any mod in the folder, disabled ones too (they may be turned back on)
     everyone = list(mods)
     for f in sorted(mods_dir.glob("*/mod.json")):
         if f.parent not in {m["dir"] for m in mods}:
-            other = json.loads(f.read_text())
+            other = json.loads(f.read_text(encoding="utf-8"))
             other["dir"] = f.parent
             everyone.append(other)
     taken["events"] |= {int(k) for m in everyone for k in m.get("events", {}) if _numeric(k)}

@@ -377,7 +377,7 @@ def export_obj(model, out_dir, name):
     for i, img in enumerate(model["textures"]):
         if img is not None:
             Image.fromarray(img, "RGBA").save(out_dir / f"{name}_tex{i}.png")
-    with open(out_dir / f"{name}.mtl", "w") as f:
+    with open(out_dir / f"{name}.mtl", "w", encoding="utf-8") as f:
         for m, mat in enumerate(model["materials"]):
             f.write(f"newmtl mat{m}\nKd 1 1 1\n")
             tex = next((t for t in mat["textures"] if t is not None), None)
@@ -388,7 +388,7 @@ def export_obj(model, out_dir, name):
 
 
 def _write_obj(path, name, meshes):
-    with open(path, "w") as f:
+    with open(path, "w", encoding="utf-8") as f:
         f.write(f"mtllib {name}.mtl\n")
         vp = vt = vn = 0
         for k, m in enumerate(meshes):

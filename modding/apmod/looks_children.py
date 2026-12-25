@@ -167,7 +167,7 @@ def _skin(rgb, alpha, no, ref, least, fill=0, most=0.70):
 def make(files, out, log=print, clean=None):
     """Writes the children's masks into out and their part of its index.json (which must exist)."""
     files, out = Path(files), Path(out)
-    index = json.loads((out / "index.json").read_text())
+    index = json.loads((out / "index.json").read_text(encoding="utf-8"))
     textures = {}
     count = 0
 

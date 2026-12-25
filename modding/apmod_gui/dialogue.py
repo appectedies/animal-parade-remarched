@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QDialog, QCheckBox, QComboBox,
                                QMenu, QMessageBox, QPlainTextEdit, QPushButton, QSpinBox, QSplitter,
                                QTableWidget, QTableWidgetItem, QToolButton, QVBoxLayout, QWidget, QScrollArea)
 
+from . import env
 from apmod import mpc, pbin, emt_dat, motions, talk_triggers, talk_rules as rules_mod
 
 LANG = "eng"
@@ -530,7 +531,8 @@ class DialogueEditor(QWidget):
         orow.addWidget(self.often_box, 1)
         orow.addWidget(self.often_group)
         el.addLayout(orow)
-        self.rules_box = QGroupBox("Your rules: when this villager says this line")
+        self.rules_box = QGroupBox("Your rules: when this villager says this line"
+                                   + (" (port only)" if env.STANDALONE else ""))
         rbl = QVBoxLayout(self.rules_box)
         self.rule_list = QListWidget()
         self.rule_list.setMaximumHeight(80)

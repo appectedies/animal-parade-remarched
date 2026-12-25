@@ -765,7 +765,7 @@ def cmd_build(args):
                 if rel in shared_done:
                     continue
                 shared_done.add(rel)
-                text = alloc.substitute(opal.expand((m["dir"] / src).read_text(), files / "script"), m)
+                text = alloc.substitute(opal.expand((m["dir"] / src).read_text(encoding="utf-8"), files / "script"), m)
                 problems = opal.check(opal.assemble(text), known)
                 if problems:
                     raise ValueError(f"{m['name']}: {src}:\n  " + "\n  ".join(problems))
@@ -777,7 +777,7 @@ def cmd_build(args):
                         raise ValueError(f"{m['name']}: no event script {name} (scriptViewer.db lists them)")
                     rel_root = found[0].relative_to(files)
                     print(f"{m['name']}: event script {name} from {src}")
-                    text = alloc.substitute(opal.expand((m["dir"] / src).read_text(), files / "script"), m)
+                    text = alloc.substitute(opal.expand((m["dir"] / src).read_text(encoding="utf-8"), files / "script"), m)
                     problems = opal.check(opal.assemble(text), known)
                     if problems:
                         raise ValueError(f"{m['name']}: {src}:\n  " + "\n  ".join(problems))
@@ -875,8 +875,8 @@ def cmd_build(args):
 
     write_riivolution_xml(out_root, written, mods, files)
     print(f"wrote {len(written)} files under {data_root}")
-    print(f"in Dolphin: right-click Harvest Moon: Animal Parade > Start with Riivolution Patches, "
-          f"enable '{PATCH_ID}'")
+    print("in Dolphin: right-click Harvest Moon: Animal Parade > Start with Riivolution Patches... > Start "
+          "(with \"Animal Parade mods\" set to Enabled)")
 
 
 def build_crop_models(crp_root, mods, emit):
@@ -1441,11 +1441,13 @@ def write_riivolution_xml(out_root, written, mods, files=None):
         lines += f'\n    <memory offset="0x{addr:08X}" value="{new}"{check} /> <!-- {why} -->'
         print(f"code patch at 0x{addr:08X}: {why}")
     names = quoteattr(", ".join(m["name"] for m in mods))
+    # (the id: Dolphin otherwise remembers the choice under the mods' names, so it would be off again
+    # after every change to which mods are on; default="1": on to begin with)
     xml = f"""<wiidisc version="1">
   <id game="RBIE" />
   <options>
     <section name="Animal Parade mods">
-      <option name={names}>
+      <option id="{PATCH_ID}" name={names} default="1">
         <choice name="Enabled"><patch id="{PATCH_ID}" /></choice>
       </option>
     </section>

@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog,
                                QWidget)
 
 from apmod import costume_dat as C, patch
+from . import env
 from .model_textures import GAME_ART, TexturePanel, load_model
 
 NAME_MAX = C.NAME_LEN // 2 - 1     # 31
@@ -192,7 +193,7 @@ class ClothesEditor(QWidget):
         row.addStretch(1)
         form.addRow(row)
         row2 = QHBoxLayout()
-        self.b_new = QPushButton("New accessory from this one…")
+        self.b_new = QPushButton("New accessory from this one…" + (" (port only)" if env.STANDALONE else ""))
         self.b_new.setToolTip("Make a new accessory (its own model, to recolour) from this one, for the wearers you "
                               "pick; it needs the native port to be remembered")
         self.b_new.clicked.connect(self._new_accessory)

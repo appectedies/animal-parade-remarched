@@ -15,8 +15,9 @@ from PySide6.QtWidgets import (QComboBox, QFileDialog, QFormLayout, QGroupBox, Q
                                QTreeWidgetItem, QVBoxLayout, QWidget)
 
 from apmod import texnames, tpl
+from . import env
 
-CACHE = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "nwii-animal-parade" / "texture-browser"
+CACHE = env.data_folder() / "texture-browser" if env.STANDALONE else Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "nwii-animal-parade" / "texture-browser"
 INDEX_VERSION = 1
 THUMB = 96
 DOLPHIN = re.compile(r"tex1_(\d+x\d+)_(?:m_)?([0-9a-f]{16})_(?:([0-9a-f]{16}|\$)_)?(\d+)(_mip\d+|_arb)?$", re.I)
@@ -45,15 +46,18 @@ class Indexer(QObject):
     def __init__(self, files):
         super().__init__()
         self.files = Path(files)
+        self.stopped = False
 
     def run(self):
         try:
             folder = index_path(self.files)
             (folder / "thumbs").mkdir(parents=True, exist_ok=True)
-            groups = texnames.by_dolphin_name(self.files)
+            groups = texnames.by_dolphin_name(self.files, lambda: self.stopped)
             index = {}
             total = len(groups)
             for n, (dname, (best, names, tex)) in enumerate(sorted(groups.items(), key=lambda kv: kv[1][0])):
+                if self.stopped:
+                    return
                 fmt, w, h = tex[0], tex[1], tex[2]
                 index[dname] = [best, w, h, fmt, names]
                 thumb = folder / "thumbs" / f"{dname}.png"
@@ -69,6 +73,8 @@ class Indexer(QObject):
             (folder / "index.json").write_text(json.dumps({"version": INDEX_VERSION, "textures": index}),
                                                encoding="utf-8")
             self.done.emit(index)
+        except InterruptedError:
+            pass   # the window is closing
         except Exception as e:   # shown in the tab
             self.failed.emit(str(e))
 
@@ -312,12 +318,21 @@ class TexturePackEditor(QWidget):
         self.worker = Indexer(self.files)
         self.worker.moveToThread(self.thread)
         self.thread.started.connect(self.worker.run)
-        self.worker.progress.connect(lambda n, t: (self.progress.setRange(0, t), self.progress.setValue(n)))
+        # (methods of this widget, so Qt runs them in the window's thread: a lambda would run in the
+        # reading one, and touching the window from there crashes)
+        self.worker.progress.connect(self._index_progress)
         self.worker.done.connect(self._index_ready)
-        self.worker.failed.connect(lambda e: self.status.setText(f"Couldn't read the textures: {e}"))
+        self.worker.failed.connect(self._index_failed)
         self.worker.done.connect(self.thread.quit)
         self.worker.failed.connect(self.thread.quit)
         self.thread.start()
+
+    def stop(self):
+        """Ends the reading, before the window goes (Qt aborts the program over a thread still running)."""
+        if self.thread is not None and self.thread.isRunning():
+            self.worker.stopped = True
+            self.thread.quit()
+            self.thread.wait()
 
     def wait_index(self):
         """(tests) block until the index exists."""
@@ -327,6 +342,14 @@ class TexturePackEditor(QWidget):
                 self.thread.wait(100)
                 from PySide6.QtWidgets import QApplication
                 QApplication.processEvents()
+
+    def _index_progress(self, n, total):
+        self.progress.setRange(0, total)
+        self.progress.setValue(n)
+
+    def _index_failed(self, why):
+        self.progress.setVisible(False)
+        self.status.setText(f"Couldn't read the textures: {why}")
 
     def _index_ready(self, index):
         self.index = index

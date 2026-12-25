@@ -567,7 +567,7 @@ def spread(sources, bundled, out=None, log=print):
     go into out (default: each source's own folder). A mask about to be replaced is kept in
     out/spread-backup first. Returns the number of masks written."""
     bundled = Path(bundled)
-    index = json.loads((bundled / "index.json").read_text())
+    index = json.loads((bundled / "index.json").read_text(encoding="utf-8"))
     shared = index.get("shared", {})
     count = 0
     for src in map(Path, sources):

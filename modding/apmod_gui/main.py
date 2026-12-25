@@ -4,16 +4,17 @@ import os
 import re
 import shutil
 import sys
+import zipfile
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QProcess, QUrl, QTimer
-from PySide6.QtGui import QAction, QDesktopServices, QKeySequence, QFont, QColor, QBrush, QTextCursor
+from PySide6.QtCore import Qt, QProcess, QProcessEnvironment, QUrl, QTimer
+from PySide6.QtGui import QAction, QDesktopServices, QKeySequence, QFontDatabase, QColor, QBrush, QTextCursor
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QDialog, QDialogButtonBox,
                                QFileDialog, QFormLayout, QHBoxLayout, QHeaderView, QLabel, QLineEdit,
-                               QMainWindow, QMessageBox, QPlainTextEdit, QPushButton, QSpinBox, QSplitter,
-                               QTableWidget, QTableWidgetItem, QTabWidget, QToolBar, QVBoxLayout, QWidget)
+                               QMainWindow, QMenu, QMessageBox, QPlainTextEdit, QPushButton, QScrollArea, QSpinBox, QSplitter,
+                               QTableWidget, QTableWidgetItem, QTabWidget, QToolBar, QToolButton, QVBoxLayout, QWidget)
 
-from . import env as envmod, modfile, gamedata
+from . import dolphin, env as envmod, modfile, gamedata
 from .mod_settings_editor import ModSettingsEditor, references
 from apmod import mod_settings as ms
 
@@ -32,8 +33,10 @@ SECTIONS = {
     "settings": "Settings players can change",
     "fishing": "Fishing", "furniture": "Furniture", "furniture_models": "Furniture models",
     "house_themes": "House themes", "clothes": "Clothes", "accessories": "Accessories",
-    "accessory_models": "Accessory models",
+    "accessory_models": "Accessory models", "event_vars": "Event variables", "script": "Lua script",
 }
+# what only the native port (Animal Parade Remarched) runs: Dolphin plays the game without it
+PORT_ONLY = {"talk_rules", "seed_mixes", "texture_pack", "script"}
 EDITABLE_HERE = {"items", "shops", "recipes", "recipe_pages", "recipe_dishes", "crops", "forage_tables",
                  "forage_spots", "mines", "identify", "messages", "talk_chances", "talk_expressions", "talk_how_often",
                  "talk_rules", "seed_mixes", "texture_pack", "schedules", "settings", "fishing",
@@ -198,7 +201,8 @@ class Overview(QWidget):
                 continue
             label = SECTIONS.get(k, k)
             editable = " <i>(editable here)</i>" if k in EDITABLE_HERE else ""
-            rows.append(f"<li>{label}: {_count(v)}{editable}</li>")
+            port = " <b>(native port only: nothing changes in Dolphin)</b>" if k in PORT_ONLY else ""
+            rows.append(f"<li>{label}: {_count(v)}{editable}{port}</li>")
         files = sum(1 for p in mod.folder.rglob("*") if p.is_file() and p.name != "mod.json")
         self.sections.setText("<b>What it changes</b><ul>" + ("".join(rows) or "<li>nothing yet</li>") + "</ul>"
                               + (f"Other files in the folder: {files}" if files else ""))
@@ -222,6 +226,8 @@ class MainWindow(QMainWindow):
         self.data = None
         self._dirty = False
         self.proc = None
+        self.play_after = False
+        self.standalone = envmod.STANDALONE
 
         tb = QToolBar("Main")
         tb.setMovable(False)
@@ -232,11 +238,18 @@ class MainWindow(QMainWindow):
         self.a_build.setToolTip("Apply the enabled mods to your game files and write the patch the game loads")
         self.a_play = QAction("Play", self, triggered=self.play)
         self.a_play.setToolTip("Start the game (it rebuilds changed mods itself)")
+        if self.standalone:
+            self.a_build.setToolTip("Put the mods that are on into Dolphin's folder")
+            self.a_play.setText("Play in Dolphin")
+            self.a_play.setToolTip("Build the mods and start the game in Dolphin with them on")
+        self.a_install = QAction("Install mod…", self, triggered=self.install_mod)
+        self.a_install.setToolTip("Add a mod you downloaded (a .zip)")
         self.a_new = QAction("New mod…", self, triggered=self.new_mod)
         self.a_reload = QAction("Reload", self, shortcut=QKeySequence.Refresh, triggered=self.reload)
         self.a_settings = QAction("Settings…", self, triggered=self.settings)
-        for a in (self.a_new, self.a_save, None, self.a_build, self.a_play, None, self.a_reload, self.a_settings):
+        for a in (self.a_new, self.a_install, self.a_save, None, self.a_build, self.a_play, None, self.a_reload, self.a_settings):
             tb.addSeparator() if a is None else tb.addAction(a)
+        self._examples_menu(tb)
         self.a_save.setEnabled(False)
 
         # mod list
@@ -278,14 +291,14 @@ class MainWindow(QMainWindow):
         self.tabs.currentChanged.connect(self._tab_changed)
         self.items = self.shops = self.recipes = self.crops = self.forage = self.mines = self.appraisal = self.dialogue = self.textures = self.cutscenes = self.schedules = None
         self.fishing = self.furniture = self.house_themes = self.clothes = None
-        self.tab_labels = {}
+        self.tab_labels, self.pages = {}, {}
         self.missing = QLabel()
         self.missing.setWordWrap(True)
         self.missing.setAlignment(Qt.AlignCenter)
 
         self.log = QPlainTextEdit()
         self.log.setReadOnly(True)
-        self.log.setFont(QFont("monospace"))
+        self.log.setFont(QFontDatabase.systemFont(QFontDatabase.FixedFont))
         self.log.setPlaceholderText("Build output appears here.")
 
         right = QSplitter(Qt.Vertical)
@@ -303,16 +316,21 @@ class MainWindow(QMainWindow):
 
         self._load_data()
         self.reload()
+        if self.standalone and self.data is None:
+            QTimer.singleShot(0, self.settings)   # the first start: ask for the disc and Dolphin
 
     # ---- data and mods
     def _load_data(self):
+        if self.textures is not None:
+            self.textures.stop()
         while self.tabs.count() > 2:
             self.tabs.removeTab(2)
         self.data = None
         try:
             self.data = gamedata.load(self.env.game_files)
         except (OSError, ValueError) as e:
-            self.missing.setText("The editors need your game's files: the extracted disc's files/ folder.\n"
+            self.missing.setText("The editors need your copy of the game: choose it in Settings."
+                                 if self.standalone else"The editors need your game's files: the extracted disc's files/ folder.\n"
                                  f"({e})\n\nSet it in Settings.")
             self.tabs.addTab(self.missing, "Editors")
             return
@@ -351,10 +369,14 @@ class MainWindow(QMainWindow):
                           (self.furniture, "Furniture"), (self.house_themes, "House themes"),
                           (self.clothes, "Clothes"),
                           (self.dialogue, "Dialogue"), (self.cutscenes, "Cutscenes"), (self.schedules, "Schedules"),
-                          (self.textures, "Textures")):
+                          (self.textures, "Textures (port only)" if self.standalone else "Textures")):
             ed.dirty.connect(lambda on: on and self.set_dirty(True))
-            self.tabs.addTab(ed, label)
-            self.tab_labels[ed] = label
+            page = QScrollArea()   # (so that a wide editor doesn't make the window wider than a small screen)
+            page.setWidgetResizable(True)
+            page.setFrameShape(QScrollArea.NoFrame)
+            page.setWidget(ed)
+            self.tabs.addTab(page, label)
+            self.pages[ed], self.tab_labels[ed] = page, label
 
     def editors(self):
         return [e for e in (self.items, self.shops, self.recipes, self.crops, self.forage, self.fishing, self.mines, self.appraisal,
@@ -493,7 +515,7 @@ class MainWindow(QMainWindow):
                 ed.setEnabled(False)
             else:
                 ed.set_mod(m, self.mods)
-            i = self.tabs.indexOf(ed)
+            i = self.tabs.indexOf(self.pages[ed])
             label = self.tab_labels.get(ed, self.tabs.tabText(i))
             self.tabs.setTabText(i, label + " (uses settings)" if locked else label)
             self.tabs.setTabToolTip(i, "This mod's " + label.lower() + " use its settings, so they're shown with "
@@ -503,6 +525,7 @@ class MainWindow(QMainWindow):
     def _tab_changed(self, _i):
         """Names changed in the item editor show in the shop and recipe editors."""
         w = self.tabs.currentWidget()
+        w = w.widget() if isinstance(w, QScrollArea) else w
         if self.data is not None:
             from .widgets import refresh_shared
             refresh_shared(self.data)
@@ -570,6 +593,8 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, ev):
         if self.confirm_discard():
+            if self.textures is not None:
+                self.textures.stop()
             ev.accept()
         else:
             ev.ignore()
@@ -592,23 +617,96 @@ class MainWindow(QMainWindow):
         self.mod = m
         self.reload()
 
+    def install_mod(self):
+        if not self.confirm_discard():
+            return
+        path, _ = QFileDialog.getOpenFileName(self, "Install a mod", str(Path.home()), "Mods (*.zip)")
+        if not path:
+            return
+        try:
+            found = modfile.zip_mods(path)
+            there = [f for f in found if (Path(self.env.mods) / f).exists()]
+            if there and QMessageBox.question(
+                    self, "Install a mod", f"You already have {', '.join(there)}. Replace it with the one in the zip?\n\n"
+                    f"Your copy is kept, in {Path(self.env.mods).name}-replaced beside the mods folder."
+                    ) != QMessageBox.Yes:
+                return
+            folders = modfile.install_zip(path, self.env.mods)
+        except (OSError, ValueError, RuntimeError, NotImplementedError, zipfile.BadZipFile) as e:
+            QMessageBox.warning(self, "Couldn't install", f"{Path(path).name} couldn't be installed: {e}")
+            return
+        self._show_folder(folders[0])
+        off = [m.name for m in self.mods if m.folder.name in folders and not m.enabled]
+        self.status.showMessage(f"Installed {', '.join(folders)}" + (" (off: tick it to switch it on)" if off else ""), 10000)
+
+    def _examples_menu(self, tb):
+        """The examples that come with the tool, to copy into the mods folder and change."""
+        folder = envmod.HERE / "examples"
+        if not self.standalone or not folder.is_dir():
+            return
+        menu = QMenu(self)
+        for m in modfile.list_mods(folder):
+            a = menu.addAction(m.name, lambda m=m: self._add_example(m))
+            a.setToolTip(m.doc.get("description", ""))
+        menu.setToolTipsVisible(True)
+        b = QToolButton()
+        b.setText("Add an example")
+        b.setToolTip("Copy one of the example mods into your mods, to try and to change")
+        b.setPopupMode(QToolButton.InstantPopup)
+        b.setMenu(menu)
+        tb.insertWidget(self.a_save, b)
+
+    def _add_example(self, example):
+        if not self.confirm_discard():
+            return
+        dst = Path(self.env.mods) / example.folder.name
+        if dst.exists():
+            QMessageBox.information(self, "Add an example", f"{example.name} is already in your mods.")
+        else:
+            try:
+                shutil.copytree(example.folder, dst)
+                modfile.Mod(dst).set_key("enabled", True)
+            except (OSError, ValueError) as e:
+                QMessageBox.warning(self, "Couldn't add the example", str(e))
+                return
+        self._show_folder(dst.name)
+
+    def _show_folder(self, name):
+        """Reads the mods again and picks the one in that folder."""
+        self.mod = None
+        self.reload()
+        rows = [i for i, m in enumerate(self.mods) if m.folder.name == name]
+        if rows:
+            self.list.selectRow(rows[0])
+
     def build(self):
+        self._build(play=False)
+
+    def _build(self, play):
         if self._dirty and not self.save():
             return
         problems = self.env.problems()
+        if self.standalone and not problems and not self.mods:
+            problems = ["There are no mods yet. Use New mod…, Install mod… or Add an example."]
         if problems:
             QMessageBox.warning(self, "Can't build", "\n".join(problems))
             return
         if self.proc is not None:
             return
+        self.play_after = play
         self.log.clear()
         args = [self.env.builder, "build", self.env.game_files, self.env.mods, "--dolphin", self.env.dolphin]
-        self.log.appendPlainText("$ python3 " + " ".join(args) + "\n")
+        if not self.standalone:
+            self.log.appendPlainText("$ python3 " + " ".join(args) + "\n")
         self.proc = QProcess(self)
+        environment = QProcessEnvironment.systemEnvironment()
+        environment.insert("PYTHONUTF8", "1")   # (names in any language, on Windows too)
+        self.proc.setProcessEnvironment(environment)
         self.proc.setProcessChannelMode(QProcess.MergedChannels)
         self.proc.readyReadStandardOutput.connect(self._build_output)
         self.proc.finished.connect(self._build_done)
         self.a_build.setEnabled(False)
+        self.a_play.setEnabled(False)
         self.status.showMessage("Building…")
         self.proc.start(sys.executable or "python3", args)
 
@@ -620,16 +718,35 @@ class MainWindow(QMainWindow):
     def _build_done(self, code, _status):
         self._build_output()
         ok = code == 0
-        self.log.appendPlainText("\nBuilt. Start the game to play with these mods." if ok
+        built = ("\nBuilt. Press Play in Dolphin to play with these mods." if self.standalone
+                 else "\nBuilt. Start the game to play with these mods.")
+        self.log.appendPlainText(built if ok
                                  else f"\nThe build failed (exit code {code}); see the message above.")
         self.status.showMessage("Build finished" if ok else "Build failed", 8000)
         self.a_build.setEnabled(True)
+        self.a_play.setEnabled(True)
         self.proc = None
-        if ok:
-            # the build records numbers it picked (allocations.json) and may touch nothing else
-            pass
+        # (the build records numbers it picked in allocations.json, and touches nothing else here)
+        if ok and self.play_after:
+            self._start_dolphin()
+        self.play_after = False
+
+    def _start_dolphin(self):
+        env = self.env
+        image = env.disc_image if env.disc_image and Path(env.disc_image).is_file() else str(Path(env.game_files).parent)
+        start = dolphin.write_start_file(envmod.data_folder() / "Animal Parade with mods.json", image, env.dolphin)
+        cmd = dolphin.play_command(env.dolphin_program, start)
+        where = str(Path.home()) if dolphin.is_flatpak(env.dolphin_program) else str(Path(cmd[0]).parent)
+        ok, _ = QProcess.startDetached(cmd[0], cmd[1:], where)
+        self.status.showMessage("Starting the game in Dolphin…" if ok else "Couldn't start Dolphin", 8000)
 
     def play(self):
+        if self.standalone:
+            if not dolphin.program_exists(self.env.dolphin_program):
+                QMessageBox.information(self, "Dolphin not found", "Choose Dolphin's program in Settings first.")
+                return
+            self._build(play=True)
+            return
         if self._dirty and not self.save():
             return
         exe = self.env.game_binary
@@ -642,12 +759,17 @@ class MainWindow(QMainWindow):
         self.status.showMessage("Started the game" if ok else "Couldn't start the game", 5000)
 
     def settings(self):
-        dlg = SettingsDialog(self.env, self)
-        if dlg.exec() != QDialog.Accepted:
-            return
-        if not self.confirm_discard():
-            return
-        dlg.apply()
+        if self.standalone:
+            from .standalone import SetupDialog
+            if not self.confirm_discard() or SetupDialog(self.env, self).exec() != QDialog.Accepted:
+                return
+        else:
+            dlg = SettingsDialog(self.env, self)
+            if dlg.exec() != QDialog.Accepted:
+                return
+            if not self.confirm_discard():
+                return
+            dlg.apply()
         self._load_data()
         self.mod = None
         self.reload()

@@ -267,10 +267,13 @@ def _rank(name):
     return (last.isdigit(), lang and "/eng/" not in name, lang, len(name), name)
 
 
-def by_dolphin_name(files_root):
-    """{Dolphin name: (best readable name, [all its readable names], texture)}"""
+def by_dolphin_name(files_root, stopped=lambda: False):
+    """{Dolphin name: (best readable name, [all its readable names], texture)}; stopped() is asked on
+    the way: True gives up (InterruptedError)"""
     groups = {}
     for name, tex in textures(files_root):
+        if stopped():
+            raise InterruptedError
         fmt, w, h, data, pal, _ = tex
         groups.setdefault(dolphin_name(fmt, w, h, data, pal), (tex, []))[1].append(name)
     return {k: (min(v[1], key=_rank), sorted(v[1]), v[0]) for k, v in groups.items()}
