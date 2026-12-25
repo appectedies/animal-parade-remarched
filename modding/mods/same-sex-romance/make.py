@@ -1724,7 +1724,7 @@ mod = {
                    "marriage (the last one with a little extra affection). A same-sex couple's "
                    "'want kids?' morning talk leads to a wish "
                    "the two of you make at the Goddess Tree, on Finn's suggestion; the Harvest Goddess hears it, "
-                   "and on the baby day she brings the baby home. Made by make.py.",
+                   "and on the baby day she brings the baby home. Later the three of you can wish for a second child. Made by make.py.",
     "event_triggers": {"love": {"edit": [{"match": {"evtNo": events}, "remove": ["attr"]}]},
                        "sub": {"edit": [{"match": {"evtNo": romance_sub}, "remove": ["attr"]}]}},
     "event_conditions": {"sub": conditions_sub, "love": conditions_love},
