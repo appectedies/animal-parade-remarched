@@ -15,7 +15,7 @@
 # root-mean-square difference: LIMIT (0.09 of full scale) unless the route gives its own. That
 # catches black or garbled screens, missing textures and menus, a route that went somewhere else -
 # not small visual changes. AP_BIN=<binary> tests another build (the ASan one: allow more time
-# with SLOW=3). Settings are fixed (tests/regress-settings.toml), saves are copies, photos go to
+# with SLOW=3). PICS=4 EXTRA=NWII_SMOOTH=blend plays them with blended in-between pictures. Settings are fixed (tests/regress-settings.toml), saves are copies, photos go to
 # the output folder: nothing of yours is touched. Needs ImageMagick.
 T=${0:A:h}; B=${T:h}
 OUT=${OUT:-${TMPDIR:-/tmp}/ap-regress}
@@ -52,7 +52,7 @@ run_one() {
   { cat $T/regress-settings.toml; print "[photos]\nfolder = '$d/photos'" } > $d/cfg/nwii-animal-parade/settings.toml
   # (NWII_SMOOTHPICS=2: 60 pictures a second - four a tick can make a tick late with four games
   # running at once, and a late tick moves a replay off its route)
-  ( cd $d && env NWII_SMOOTHPICS=2 ${=extra} XDG_CONFIG_HOME=$d/cfg SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy NWII_MODS=0 \
+  ( cd $d && env NWII_SMOOTHPICS=${PICS:-2} ${=EXTRA} ${=extra} XDG_CONFIG_HOME=$d/cfg SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy NWII_MODS=0 \
       NWII_FAKEVSYNC=120 NWII_DISPLAYHZ=120 NWII_NAND_DIR=$d/nand NWII_INPUT_REPLAY=$T/routes/$route \
       NWII_SHOTREADS=$reads ASAN_OPTIONS=detect_leaks=0 timeout $((secs * SLOW)) $BIN "$GAME" $B/animal-parade-config.toml > log.txt 2>&1
     print $? > exit.txt )
@@ -110,7 +110,7 @@ for row in $picked; do
   if (( update )); then check_one "$f[@]" || (( ++fails )); continue; fi
   check_one "$f[@]" > $OUT/$f[1].result || again+=($row)
 done
-for try in {2..${TRIES:-3}}; do
+for (( try = 2; try <= ${TRIES:-3}; ++try )); do
   (( $#again )) || break
   print "playing again (try $try): ${(j: :)${(@)again%%|*}}"
   retry=($again); again=()

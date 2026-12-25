@@ -8,7 +8,8 @@
 # Needs: docker (as tools/build-kit.sh), the LLVM release Zig's Clang is built from (llvm-profdata
 # and the profiling runtime, compiler-rt: LLVM_DIR, default /usr/lib/llvm22), and recorded routes:
 #   GAME=DIR        the extracted game (the folder holding files/ and sys/)
-#   ROUTES=DIR      a folder with tests/regress.sh, tests/nand-user/ (saves) and town-route.txt
+#   ROUTES=DIR      a folder with tests/regress.sh, tests/nand-user/ (saves) and town-route.txt;
+#                   mine-route.txt too, if there is one (played with blended in-between pictures as well)
 #                   (default: this folder; the saves aren't part of the repository: record your own)
 #   PACK=DIR        a texture pack to train with as well (default: Dolphin's RBIEE9 one, if any)
 #   STANDIN_CPUS=   the cores of the Steam Deck stand-in run (default 16-19; empty skips it)
@@ -64,7 +65,7 @@ cfg=$W/game-build/game-config.toml
 echo "== 3. training (the regression routes, then the town route${cpus:+, also on CPUs $cpus at twice the resolution})"
 export LLVM_PROFILE_FILE="$W/prof/ap-%8m.profraw"   # (merged as they go: 8 files)
 ( cd "$routes" && AP_BIN="$bin" GAME="$game" SLOW=2 TRIES=1 OUT="$W/regress" zsh tests/regress.sh > "$W/regress.txt" 2>&1 ) || true
-town() {  # town NAME [prefix command...]: the long town route once
+town() {  # town NAME [prefix command...]: the long town route once (ROUTE=mine: the mine district's)
   local name=$1; shift
   local d=$W/$name
   mkdir -p "$d/nand" "$d/cfg/nwii-animal-parade"
@@ -73,12 +74,17 @@ town() {  # town NAME [prefix command...]: the long town route once
   local texpack=NWII_TEXPACK=0
   [ -n "$pack" ] && [ -d "$pack" ] && texpack=NWII_TEXPACK=$pack
   ( cd "$d" && env XDG_CONFIG_HOME="$d/cfg" SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy NWII_MODS=0 \
-      NWII_FAKEVSYNC=120 NWII_DISPLAYHZ=120 NWII_NAND_DIR="$d/nand" NWII_INPUT_REPLAY="$routes/town-route.txt" \
+      NWII_FAKEVSYNC=120 NWII_DISPLAYHZ=120 NWII_NAND_DIR="$d/nand" NWII_INPUT_REPLAY="$routes/${ROUTE:-town}-route.txt" \
       "$texpack" "$@" timeout 420 "$bin" "$game" "$cfg" > log.txt 2>&1 ) || true
 }
 town town env &
 [ -n "$cpus" ] && town standin env NWII_SCALE=2 taskset -c "$cpus" &
 wait
+if [ -e "$routes/mine-route.txt" ]; then
+  ROUTE=mine town mine env &
+  ROUTE=mine town mineblend env NWII_SMOOTH=blend NWII_SMOOTHPICS=4 &
+  wait
+fi
 ls "$W"/prof/*.profraw > /dev/null 2>&1 || fail "the training runs wrote no counts (see $W/regress.txt, $W/town/log.txt)"
 
 echo "== 4. merging"
