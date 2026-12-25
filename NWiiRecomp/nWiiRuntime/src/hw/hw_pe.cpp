@@ -1,3 +1,4 @@
+#include <utility>
 #include "runtime/hw/hw.h"
 #include "runtime/cpu_context.h"
 #include <mutex>
@@ -75,7 +76,6 @@ void register_pe(MMIODispatcher &dispatcher) {
 // own signals; the GL thread signals too (a draw-time EFB copy, BP 0x52, signals finish) and
 // may do so while the parser has deferral on - so the queue is locked. (Unlocked, the two
 // threads' push_backs corrupted the heap about once in 25 starts: "double free or corruption".)
-struct DeferredSignal { uint32_t token; int kind; };
 static std::mutex s_defer_m;
 static bool s_defer = false;
 static std::vector<DeferredSignal> s_deferred;
@@ -99,6 +99,8 @@ static void raise_finish() {
     pe_update_interrupts();
 }
 
+void pe_finish_now() { raise_finish(); }
+
 void pe_defer_signals(bool on) {
     static const bool no_defer = std::getenv("NWII_NODEFER") != nullptr;
     std::vector<DeferredSignal> held;
@@ -108,6 +110,16 @@ void pe_defer_signals(bool on) {
         if (on) return;
         held.swap(s_deferred);
     }
+    pe_raise_signals(held);
+}
+
+std::vector<DeferredSignal> pe_take_signals() {
+    std::lock_guard<std::mutex> lk(s_defer_m);
+    s_defer = false;
+    return std::exchange(s_deferred, {});
+}
+
+void pe_raise_signals(const std::vector<DeferredSignal> &held) {
     for (const auto &d : held) {
         if (d.kind == 2) raise_finish();
         else raise_token(d.token, d.kind == 1);

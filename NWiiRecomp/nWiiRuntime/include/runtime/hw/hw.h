@@ -1,4 +1,5 @@
 #pragma once
+#include <vector>
 #include "runtime/hw/mmio_dispatcher.h"
 #include <cstdint>
 #include <cstddef>
@@ -35,11 +36,17 @@ void di_tick();
 size_t dsp_audio_pull(int16_t* out, size_t frames, bool pad = true);
 size_t dsp_audio_backlog();  // frames made and not yet taken
 void pe_signal_token(uint32_t token, bool raise_interrupt); 
+void pe_finish_now();  // (at once, whatever the parser holds back)
 void pe_signal_finish();                                    
 // While deferred, finish/token signals from the FIFO parser are queued and
 // raised only when deferral ends (after the batch has been drawn), so the game
 // can't reuse textures or vertex buffers the renderer hasn't read yet.
 void pe_defer_signals(bool on);
+// Ends the holding back like pe_defer_signals(false), but hands the held signals over instead of
+// raising them: for pe_raise_signals, once their batch is decoded (parsing runs a batch ahead).
+struct DeferredSignal { uint32_t token; int kind; };
+std::vector<DeferredSignal> pe_take_signals();
+void pe_raise_signals(const std::vector<DeferredSignal>& held);
 
 void register_pi(MMIODispatcher &dispatcher);
 

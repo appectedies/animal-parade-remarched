@@ -86,6 +86,8 @@ public:
     // the batch's draws are decoded (and none carried to the next): the flushed chunks replaced
     // while it was parsed, which its draws may still point to, can go
     static void OverlayRetiredClear();
+    // ...or the caller keeps them until then (the next batch may be parsed meanwhile)
+    static std::vector<std::shared_ptr<const FlushChunk>> OverlayRetiredTake();
 };
 
 // Guest RAM the draw phase reads - texels and palette (TLUT) loads - copied

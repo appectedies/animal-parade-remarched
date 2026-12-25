@@ -67,6 +67,7 @@ add_library(nwiiruntime STATIC
     src/hle/gx/gx_matrix_seam.cpp
     src/hle/gx/gx_state_seam.cpp
     src/hle/gx/gx_state_seam.cpp
+    src/hle/gx/stream_blend.cpp
     src/hle/gx/renderer_gl.cpp
     src/hle/gx/renderer_factory.cpp
     src/hle/gx/tev_shader_gen.cpp

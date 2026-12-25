@@ -51,7 +51,8 @@ void nwii_perf_frame(double t, unsigned draws, uint64_t parse_us, uint64_t rende
 bool nwii_hitch_on();                              // core/prof.cpp: the hitch capture is on
 void nwii_hitch_event(const std::string &what);    // ...an event for it
 std::string nwii_perf_take_shot();
-extern uint64_t g_stat_draws, g_stat_parse_us, g_stat_render_us;  // hle/gx.cpp
+extern std::atomic<uint64_t> g_stat_parse_us;
+extern uint64_t g_stat_draws, g_stat_render_us;  // hle/gx.cpp
 
 // Anti-aliasing (settings: [graphics] msaa, NWII_MSAA): the EFB's samples - 0 when off, or when the
 // graphics card can't (multisampled textures that many, GL_ARB_sample_shading for the alpha test's
@@ -738,6 +739,45 @@ static void BatchCopy(const GPUVertex *e, size_t n, const float *c = nullptr) {
   case 7: BatchCopyN<31>(d, e, n, c); break;
   default: BatchCopyN<34>(d, e, n, c); break;
   }
+}
+// The same from compact vertices (GXCommand::compact_nt), from floats apart
+static void BatchCopyCompact(const float *__restrict e, size_t from, size_t n, const float *c) {
+  const size_t K = 10 + 3 * (size_t)s_batch_nt;
+  float *__restrict d = s_batch.grow(n * K);
+  if (!c) {
+    if (from == K) { std::memcpy(d, e, n * K * sizeof(float)); return; }
+    for (size_t i = 0; i < n; ++i) std::memcpy(d + i * K, e + i * from, K * sizeof(float));
+    return;
+  }
+  const float c0 = c[0], c1 = c[1], c2 = c[2], c3 = c[3], c4 = c[4], c5 = c[5], c6 = c[6], c7 = c[7],
+              c8 = c[8], c9 = c[9], c10 = c[10], c11 = c[11];
+  for (size_t i = 0; i < n; ++i, e += from, d += K) {
+    const float x = e[0], y = e[1], z = e[2], nx = e[7], ny = e[8], nz = e[9];
+    d[0] = c0 * x + c1 * y + c2 * z + c3;
+    d[1] = c4 * x + c5 * y + c6 * z + c7;
+    d[2] = c8 * x + c9 * y + c10 * z + c11;
+    std::memcpy(d + 3, e + 3, 4 * sizeof(float));
+    d[7] = c0 * nx + c1 * ny + c2 * nz;
+    d[8] = c4 * nx + c5 * ny + c6 * nz;
+    d[9] = c8 * nx + c9 * ny + c10 * nz;
+    for (size_t k = 10; k < K; ++k) d[k] = e[k];
+  }
+}
+// ...and as whole ones again, for what works on those (coordinates they don't have: as the decoder
+// makes them, 0, 0, 1)
+static const GPUVertex *WholeVertices(const GXCommand &cmd) {
+  if (cmd.compact_nt < 0) return cmd.emit_dst;
+  static thread_local std::vector<GPUVertex> whole;
+  if (whole.size() < cmd.emitted_n) whole.resize(cmd.emitted_n);
+  const size_t k = 10 + 3 * (size_t)cmd.compact_nt;
+  const float *e = reinterpret_cast<const float *>(cmd.emit_dst);
+  for (size_t i = 0; i < cmd.emitted_n; ++i, e += k) {
+    GPUVertex &v = whole[i];
+    std::memcpy(&v.x, e, k * sizeof(float));
+    for (int t = cmd.compact_nt; t < 8; ++t) v.tc[t][0] = v.tc[t][1] = 0.f, v.tc[t][2] = 1.f;
+    v.mi = cmd.compact_mi;
+  }
+  return whole.data();
 }
 static float s_proj[16] = {1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1};
 static GLuint s_vao = 0, s_vbo = 0;
@@ -3674,7 +3714,7 @@ struct ScreenTcs {
   EmitState st{};
   float a[8][12];
   int a_mi[8] = {-1, -1, -1, -1, -1, -1, -1, -1};
-  void Find(const GPUVertex *e, int nt) {
+  void Find(uint32_t mi0, int nt) {  // mi0: the first vertex's position matrix index
     st = CurrentEmitState();
     for (int k = 0; k < (int)st.num_texgens && k < 8 && k < nt; ++k) {
       const uint32_t tg = st.texgen[k];
@@ -3682,10 +3722,26 @@ struct ScreenTcs {
       const int type = (tg >> 4) & 7, src = (tg >> 7) & 0x1F, tm = g_state.defTexMtxIdx[k];
       if (!proj || !abc1 || type != 0 || src != 0 || tm == 60 || tm * 4 + 12 > 256) continue;
       // its view-space form for the first vertex's position matrix: q's row must be depth alone
-      const int mb = (int)e[0].mi * 4;
+      const int mb = (int)mi0 * 4;
       float inv[12], m[12];
       if (mb + 12 > 256 || !Inv34(&st.pos[mb], inv)) continue;
       Mul34(&st.pos[tm * 4], inv, m);
+      // In an in-between picture the game has made some of these matrices with the in-between
+      // camera already (trees as she runs past: which ones changes from tick to tick). Those
+      // coordinates are right as they are - made again they were off by the camera's move the other
+      // way, and the crops seen through the tree jumped back and forth. The camera a matrix was made
+      // with is the one from whose view the projection is plain: no turn, no offset.
+      if (s_cam_corr_on && !s_cam_corr_mid) {
+        const auto off = [](const float *q) {
+          return std::fabs(q[3]) + std::fabs(q[7]) + std::fabs(q[11]) +
+                 10.f * (std::fabs(q[1]) + std::fabs(q[4]) + std::fabs(q[8]) + std::fabs(q[9]));
+        };
+        float back[12], mid[12];
+        if (Inv34(s_cam_corr, back)) {
+          Mul34(m, back, mid);
+          if (off(mid) < off(m)) continue;
+        }
+      }
       if (std::fabs(m[10]) < 1e-6f || std::fabs(m[8]) + std::fabs(m[9]) + std::fabs(m[11]) > 0.01f * std::fabs(m[10])) continue;
       const uint32_t pt = st.post[k];
       c[n++] = {k, tm, st.dual, ((pt >> 8) & 1) != 0, (int)(pt & 0x3F) * 4};
@@ -3733,7 +3789,7 @@ static void EmitPrimitive(const GXCommand &cmd) {
   // screen-projected coordinates to make again: for the camera correction (game-side smoothing)
   // or the renderer's in-between picture (guided)
   ScreenTcs scr;
-  if (cmd.emitted_n && CurrentIsPerspective() && ((s_cam_corr_on && !s_cam_corr_mid) || Guided())) scr.Find(cmd.emit_dst, nt);
+  if (cmd.emitted_n && CurrentIsPerspective() && ((s_cam_corr_on && !s_cam_corr_mid) || Guided())) scr.Find(cmd.compact_nt >= 0 ? cmd.compact_mi : cmd.emit_dst[0].mi, nt);
   const bool midtc = Interp() && cmd.emitted_n && (cmd.interp_tc_spatial || (Guided() && scr.n));
   float tcoff[8][3] = {};
   if (Guided() && cmd.emitted_n)
@@ -3745,19 +3801,27 @@ static void EmitPrimitive(const GXCommand &cmd) {
     s_batch_midtc = midtc;
     std::memcpy(s_batch_tcoff, tcoff, sizeof tcoff);
   }
+  // compact vertices in the 3D scene: straight into the batch (most of a picture's)
+  if (cmd.emitted_n && cmd.compact_nt >= nt && CurrentIsPerspective() && !scr.n && !Interp()) {
+    if (nwii_widescreen()) s_wide_group.live = false;  // (as below)
+    BatchCopyCompact(reinterpret_cast<const float *>(cmd.emit_dst), 10 + 3 * (size_t)cmd.compact_nt,
+                     cmd.emitted_n - cmd.emitted_n % 3, s_cam_corr_on && !s_cam_corr_mid ? s_cam_corr : nullptr);
+    return;
+  }
   if (cmd.emitted_n) {
+    const GPUVertex *const whole = WholeVertices(cmd);
     // Hide button prompts (ap_widescreen.cpp: kind 4): the field's prompt icons in the top-right
     // corner aren't drawn (by where the game puts them, before any widescreen placing)
     if ((s_wide_tag >> 24 & 0x3F) == 4 && !CurrentIsPerspective()) {
       float cx = 0, cy = 0;
-      for (size_t i = 0; i < cmd.emitted_n; ++i) cx += cmd.emit_dst[i].x, cy += cmd.emit_dst[i].y;
+      for (size_t i = 0; i < cmd.emitted_n; ++i) cx += whole[i].x, cy += whole[i].y;
       cx = cx / cmd.emitted_n * g_state.projection[0] + g_state.projection[1];
       cy = cy / cmd.emitted_n * g_state.projection[2] + g_state.projection[3];
       if (cx > 0.55f && cy > 0.f) return;
     }
     static const bool check = std::getenv("NWII_EMITCHECK") != nullptr;
     if (check) CheckEmitted(cmd);
-    const GPUVertex *e = cmd.emit_dst;
+    const GPUVertex *e = whole;
     const size_t n = cmd.emitted_n;
     bool hud_scaled = false;  // (HUD size: below, once widescreen has placed the piece)
     // in-between positions (interpolation), one per finished vertex

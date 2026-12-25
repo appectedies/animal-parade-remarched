@@ -117,6 +117,13 @@ struct GXCommand {
     // how many were written. Valid until the next batch.
     GPUVertex* emit_dst = nullptr;
     uint32_t emitted_n = 0;
+    // A triangle list's vertices are kept compact (compact_nt < 0: not): emit_dst's memory holds the
+    // first 10 + 3 * compact_nt floats of each GPUVertex, one after the other - what the renderer's
+    // batch takes of them - and their one position matrix index is compact_mi. Whole ones are 140
+    // bytes, mostly unused coordinates: ~19 MB a picture in Garmon Mine, written and read again
+    // through memory, which slowed drawing and decoding alike.
+    int8_t compact_nt = -1;
+    uint8_t compact_mi = 0;
     // Frame interpolation: the position matrices this draw's vertices used, 13 floats each
     // (matrix index, then the 3x4 matrix), filled by the decode workers
     std::vector<float> interp_mtx;

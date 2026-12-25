@@ -22,7 +22,7 @@ std::atomic<float> g_volume{1.f};
 // config.toml's values, before the player's (Save writes only what differs from them)
 struct Base {
   int internal_resolution;
-  bool fullscreen, interp, interp_always, widescreen, smoothing_renderer, smooth_120;
+  bool fullscreen, interp, interp_always, widescreen, smoothing_renderer, smoothing_blend, smooth_120;
   std::string mods_folder;
 } g_base;
 
@@ -44,7 +44,7 @@ std::atomic<int> g_camera_boost{-1};  // (the player's choice, for the renderer'
 void Load() {
   Config &c = Config::get();
   g_base = {c.internal_resolution, c.fullscreen, c.frame_interpolation, c.frame_interpolation_always, c.widescreen,
-            c.smoothing_renderer, c.smooth_120, c.mods_folder};
+            c.smoothing_renderer, c.smoothing_blend, c.smooth_120, c.mods_folder};
   g_user.packs = c.texture_packs;
   const std::string path = Path();
   if (!std::filesystem::exists(path)) return;
@@ -161,7 +161,8 @@ bool Save() {
   if (all || c.fullscreen != g_base.fullscreen) gfx.insert("fullscreen", c.fullscreen);
   if (all || c.frame_interpolation != g_base.interp || c.frame_interpolation_always != g_base.interp_always)
     gfx.insert("frame_interpolation", InterpName(c.frame_interpolation, c.frame_interpolation_always));
-  if (all || c.smoothing_renderer != g_base.smoothing_renderer) gfx.insert("smoothing_method", c.smoothing_renderer ? "renderer" : "game");
+  if (all || c.smoothing_renderer != g_base.smoothing_renderer || c.smoothing_blend != g_base.smoothing_blend)
+    gfx.insert("smoothing_method", c.smoothing_renderer ? "renderer" : c.smoothing_blend ? "blend" : "game");
   if (all || c.smooth_120 != g_base.smooth_120) gfx.insert("smooth_120", c.smooth_120);
   if (all || c.widescreen != g_base.widescreen) gfx.insert("widescreen", c.widescreen);
   if (all || g_user.msaa) gfx.insert("msaa", g_user.msaa);

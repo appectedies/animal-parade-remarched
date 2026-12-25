@@ -1004,13 +1004,15 @@ struct Screen {
     }
     if (in_game) AfterRestart(c.frame_interpolation && !g_started.interp);
     static const char *const methods[] = {"By the game (exact; needs a fast computer)",
+                                          "By the game, blended (experimental; lighter above 60 fps)",
                                           "By the renderer (light, up to 60 fps; for the Steam Deck)"};
-    int m = c.smoothing_renderer ? 1 : 0;
+    int m = c.smoothing_renderer ? 2 : c.smoothing_blend ? 1 : 0;
     ImGui::BeginDisabled(!c.frame_interpolation);
     ImGui::SetNextItemWidth(w);
-    if (ImGui::Combo("Smoothing method", &m, methods, 2)) c.smoothing_renderer = m == 1, changed = true;
+    if (ImGui::Combo("Smoothing method", &m, methods, 3)) c.smoothing_renderer = m == 2, c.smoothing_blend = m == 1, changed = true;
     ImGui::EndDisabled();
-    Hint("By the game: the game draws each in-between picture itself. By the renderer: the game draws once and the renderer "
+    Hint("By the game: the game draws each in-between picture itself. Blended: it draws one of them, and the others are worked "
+         "out from that one and the real picture (the same up to 60 fps). By the renderer: the game draws once and the renderer "
          "makes the in-between picture from it - much less work for the computer's processor, for slower ones.");
     if (in_game) AfterRestart(c.smoothing_renderer != g_started.renderer_smoothing && g_started.interp);
     if (can120 || (timed && full != least)) {

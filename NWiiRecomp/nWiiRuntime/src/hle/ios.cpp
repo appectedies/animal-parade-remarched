@@ -863,6 +863,8 @@ static bool hle_load_context_from_guest(CPUContext &ctx) {
 int g_trace_after_dec = 0;
 
 void GX_WGPIPE_Publish();  // hle/gx.cpp
+bool GX_BlendHeld();
+void GX_BlendIdle();
 
 static uint32_t s_timer_polls = 0;  // (see check_timers below)
 }  // namespace nwii::runtime
@@ -889,6 +891,7 @@ extern "C" void nwii_idle_add(uint64_t ns) { s_idle_ns.fetch_add(ns, std::memory
 extern "C" bool nwii_idle_known() { return g_nwii_idle_loop != 0; }
 static bool IdlePoll(CPUContext &ctx) {
   if (!g_nwii_idle_loop || ctx.pc != g_nwii_idle_loop) return false;
+  if (GX_BlendHeld()) GX_BlendIdle();  // (the game waits: maybe for the commands held back)
   static const bool sleep_on = [] {
     if (const char *e = std::getenv("NWII_IDLESLEEP")) return std::atoi(e) != 0;
     return g_nwii_idle_sleep && !std::getenv("NWII_IDLESPIN");

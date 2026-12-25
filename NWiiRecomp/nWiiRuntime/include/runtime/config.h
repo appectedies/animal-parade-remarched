@@ -65,6 +65,9 @@ public:
     // of the game's draws with what the game says moved (light on the CPU: a Steam Deck); "game"
     // (the default): the game draws the scene a second time for them (exact, needs a fast CPU)
     bool smoothing_renderer = false;
+    // ..."blend": above 60 pictures a second the game draws one in-between picture a tick and the
+    // real one, and the others are made from those two (hle/gx/stream_blend.cpp)
+    bool smoothing_blend = false;
     bool hitch_capture = false;  // save the last seconds' timings when a picture is held too long (core/prof.cpp)
     int hitch_ms = 60;           // ...this long, at least
     bool smooth_120 = true;  // the display's full rate: on a 120 Hz display three in-between pictures a tick, on 144 Hz one

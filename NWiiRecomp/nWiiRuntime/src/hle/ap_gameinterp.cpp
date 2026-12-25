@@ -116,6 +116,26 @@ bool nwii_game_interp() {
 // Renderer-built in-between pictures (NWII_SMOOTH=renderer; see "Guided" below): the game draws
 // each tick once, and the renderer makes the in-between picture from that draw with what the game
 // tells it moved - for CPUs too slow to draw the scene twice (a Steam Deck's).
+// Blended in-between pictures ([graphics] smoothing_method = "blend", or NWII_SMOOTH=blend; also from
+// the menu while playing): with two or more in-between pictures a tick, the game draws the first of
+// them and the real one, and the others are made from their commands (hle/gx.cpp GX_Blend*,
+// hle/gx/stream_blend.cpp). NWII_BLENDCHECK=1 (a test): the game draws them all, and the made ones are
+// compared with its own (=2: and shown as well, right after them); NWII_BLENDLOG=1: what it costs.
+static int BlendCheck() {
+  static const int on = std::getenv("NWII_BLENDCHECK") ? std::atoi(std::getenv("NWII_BLENDCHECK")) : 0;
+  return on;
+}
+static bool BlendOn() {
+  static const char *const e = std::getenv("NWII_SMOOTH");
+  static const bool env = e && std::strcmp(e, "blend") == 0;
+  // NWII_BLENDFLIP=<s> (a test): on and off in turn, that long each, as if switched in the menu
+  static const double flip = std::getenv("NWII_BLENDFLIP") ? std::atof(std::getenv("NWII_BLENDFLIP")) : 0;
+  if (flip > 0) {
+    static const auto t0 = std::chrono::steady_clock::now();
+    return (long)(std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count() / flip) & 1;
+  }
+  return env || BlendCheck() || nwii::runtime::Config::get().smoothing_blend;
+}
 // NWII_GUIDECHECK=1 (a test): the game draws its own in-between pictures as usual and the renderer
 // also makes one from each real draw, for comparing the two (NWII_SHOTPAIRS: a real draw's
 // pair_<k>_mid.ppm against the game's own in-between, pair_<k-1>.ppm).
@@ -137,6 +157,11 @@ bool nwii_guided_interp() {  // the renderer makes in-between pictures from the 
 
 namespace nwii::runtime {
 void GX_MidSnapshot(uint32_t addr, uint32_t len, const uint8_t *data = nullptr);  // hle/gx.cpp
+void GX_BlendTap(int k);  // (blended pictures)
+void GX_BlendHold();
+void GX_BlendNone();
+void GX_BlendShow(bool on);
+int GX_BlendFinish(float at, const float *alpha, const uint32_t *stamp, int n);
 bool g_guide_on = false;  // the real draw carries in-between matrices (ap_psmtx.cpp asks)
 void GuideConcat(const float *a, const float *b, const float *ab);
 }
@@ -190,6 +215,10 @@ bool s_timed = false, s_tl_pics = false;  // this tick: timed; its in-between pi
 uint64_t s_tl_tick = 0;                   // the game's ticks, for the pictures' times
 std::vector<float> s_tl_alphas;
 int s_tl_wait = 1;
+// blended pictures: this tick has them; where all its in-between pictures lie (the game draws the
+// first); the real picture is being drawn, its commands held back
+bool s_blend = false, s_blend_real = false;
+std::vector<float> s_blend_at;
 
 struct Slot { uint32_t scene, list; };
 std::vector<Slot> s_slots;  // each scene's list to draw, as before the in-between draw
@@ -1168,33 +1197,28 @@ double WallMs() {
 bool s_active = false;  // this tick draws an in-between picture
 
 // A picture's time (core/main.cpp: the timeline) - ticks, the in-between ones' a fraction on
-void SendStamp(CPUContext &ctx, double ticks) {
-  const uint32_t v = ((uint32_t)std::llround(ticks * 1024) & 0x7FFFFFFFu) | 0x80000000u;
+// The lowest bit: a spare one, not at a refresh of the rate chosen (TimedAlphas)
+uint32_t StampWord(double ticks, bool spare = false) {
+  return ((uint32_t)(std::llround(ticks * 512) * 2 + spare) & 0x7FFFFFFFu) | 0x80000000u;
+}
+void SendStamp(CPUContext &ctx, double ticks, bool spare = false) {
+  const uint32_t v = StampWord(ticks, spare);
   ctx.mmu.write8(0xCC008000, 0x08), ctx.mmu.write8(0xCC008000, 0xFA), ctx.mmu.write32(0xCC008000, v);
 }
 
 // Timed pictures' rates, the most first (pictures a second): the display's own rate (at most seven
-// in-between pictures a tick: up to 210 Hz), its halves and thirds, and 120, 90 and 60 between them,
-// down to 45 (165 Hz: 165, 120, 90, 83, 60, 55; 144 Hz: 144, 120, 90, 72, 60, 48). A rate that isn't
-// the display's divided evenly shows some pictures for one refresh and some for two, each still drawn
-// for the moment it's shown. Not full ([graphics] smooth_120 = false): 90 at most. Last, always,
-// rate 0: one in-between picture a tick (at the refresh nearest halfway), as the 60 a second of a
-// 60 or 120 Hz display costs - the others cost rate / 30 a tick (the real pictures mostly fall between
-// refreshes), so 60 there is twice that. Returns how many (at most 8).
+// in-between pictures a tick: up to 210 Hz) and its half, third... down to 60 (165 Hz: 165, 83; 144 Hz:
+// 144, 72). Only those: 120 and 90 were among them until 2026-12-22, and at 90 on 165 Hz pictures
+// stayed for 2, 2, 2, 2, 2, 1 refreshes - a hitch 15 times a second, plain to see in crops close by,
+// though each picture was drawn for its moment. Not full ([graphics] smooth_120 = false): 90 at most.
+// Last, always, rate 0: one in-between picture a tick (at the refresh nearest halfway), as the 60 a
+// second of a 60 or 120 Hz display costs - the others cost rate / 30 a tick (the real pictures mostly
+// fall between refreshes). Returns how many (at most 8).
 int TimedRates(int hz, bool full, double *rate) {
-  std::vector<double> c;
-  for (int d = 1; hz / (double)d >= 45; ++d) c.push_back(hz / (double)d);
-  for (double f : {120.0, 90.0, 60.0})
-    if (f < hz) c.push_back(f);
-  std::sort(c.begin(), c.end(), std::greater<double>());
   int n = 0;
-  for (double f : c) {
-    if (f / 30 > 7.0 || (!full && f > 90.5) || n == 7 || f < 60) continue;
-    if (n && rate[n - 1] - f < 0.05 * f) {  // (close together: the even one)
-      if (std::fmod(hz, f) < 0.01) rate[n - 1] = f;
-      continue;
-    }
-    rate[n++] = f;
+  for (int d = 1; hz / (double)d >= 60 && n < 7; ++d) {
+    const double f = hz / (double)d;
+    if (f / 30 <= 7.0 && (full || f <= 90.5)) rate[n++] = f;
   }
   rate[n++] = 0;
   return n;
@@ -1212,15 +1236,27 @@ namespace {
 // the timeline), well clear of both (there the real pictures are shown) - at a rate below the
 // display's, the refreshes evenly spread among all of them that it takes. False: none (no timeline
 // or refreshes yet)
+bool s_tl_spare = false;  // last tick's real picture isn't at one of the rate's refreshes: shown only for want of another
 bool TimedAlphas(double rate) {
   s_tl_alphas.clear();
+  s_tl_spare = false;
   int64_t base, phase, period;
   if (!nwii_timeline(&base, &phase, &period)) return false;
   const double T = nwii_tick_ns(), from = base + (double)(s_tl_tick - 1) * T, to = from + T, eps = 0.1 * period;
   const double r = rate <= 0 ? 1.0 : std::min(1.0, rate * period / 1e9);  // (the share of refreshes that get a picture)
+  // (the presenter's phase is always the latest refresh: counted on from the first one here, or
+  // "every other refresh" turned from odd to even and back between ticks)
+  static int64_t phase_was = 0, phase_n = 0;
+  if (phase_was) phase_n += std::llround((phase - phase_was) / (double)period);
+  phase_was = phase;
+  const auto shown = [&](int64_t j) { const int64_t k = phase_n + j; return r >= 0.999 || std::floor((k + 1) * r + 1e-6) > std::floor(k * r + 1e-6); };
   for (int64_t k = (int64_t)std::ceil((from + eps - phase) / period); phase + k * (double)period < to - eps && s_tl_alphas.size() < 7; ++k)
-    if (r >= 0.999 || std::floor((k + 1) * r + 1e-6) > std::floor(k * r + 1e-6)) s_tl_alphas.push_back((float)((phase + k * (double)period - from) / T));
+    if (shown(k)) s_tl_alphas.push_back((float)((phase + k * (double)period - from) / T));
   if (s_tl_alphas.empty()) return false;
+  if (rate > 0) {
+    const int64_t k = (int64_t)std::llround((from - phase) / period);
+    s_tl_spare = std::fabs(phase + k * (double)period - from) > eps || !shown(k);
+  }
   if (rate <= 0) {  // (one a tick: the one nearest halfway)
     float best = s_tl_alphas[0];
     for (float a : s_tl_alphas)
@@ -1345,7 +1381,9 @@ struct AutoSmooth {
       } else {
         L = 1, rt[0] = 60, in[0] = 1;
       }
-      const int k = timed ? hz * 16 + L : L;
+      const bool blend = BlendOn() && !BlendCheck();
+      if (blend) std::fill(in, in + L, 1.0);  // (the game draws one, however many are shown)
+      const int k = (timed ? hz * 16 + L : L) + (blend ? 1 << 20 : 0);
       if (k != kind) {  // (another display, or the menu's choice: start from the least)
         kind = k, levels = L, level = L - 1;
         std::copy(rt, rt + L, level_rate), std::copy(in, in + L, level_in);
@@ -1372,7 +1410,11 @@ struct AutoSmooth {
     // 17, each step doubling the wait before trying higher, until 60 for 2 minutes). Far behind
     // (8 of 15) still counts.
     const bool cost_known = was_on && work_avg >= 0 && between_avg >= 0;
-    const bool late_drawing = late15 >= 8 || (late15 >= 3 && (!cost_known || cost > 20.0));
+    // Blended pictures are made and drawn on the port's own threads, which this cost does not see
+    // (Garmon Mine at 165 Hz: ticks of 60-100 ms at a cost of 19, and never a step down): there
+    // late ticks always count.
+    const bool made = BlendOn() && !BlendCheck();
+    const bool late_drawing = late15 >= 8 || (late15 >= 3 && (made || !cost_known || cost > 20.0));
     if (late15 >= 3 && !late_drawing && level < levels - 1) {
       if (log) std::printf("[SMOOTH] %d late ticks in 15 at %d a second, but work %.1f + in-between %.1f ms: not the drawing, not counted\n",
                            late15, level_rate[level] > 0 ? (int)std::lround(level_rate[level]) : 60, work_avg, between_avg);
@@ -1432,6 +1474,16 @@ struct AutoSmooth {
 
 int nwii_game_pictures() { return s_active ? g_pictures.load() : 2; }
 
+// Blended pictures: the real picture's draw is done - make the ones before it
+static void FinishBlend() {
+  s_blend_real = false;
+  float at[8];
+  uint32_t stamp[8];
+  int n = 0;
+  for (size_t i = 1; i < s_blend_at.size() && n < 8; ++i, ++n)
+    at[n] = s_blend_at[i], stamp[n] = StampWord((double)(s_tl_tick - 1) + s_blend_at[i]);
+  s_shows += (uint64_t)nwii::runtime::GX_BlendFinish(s_blend_at[0], at, stamp, n);
+}
 // 0x80055464 (FrameShow), pre-hook
 // The game's own frames (ticks of its frame function; loading loops do not count), for input
 // recordings that must line up however long loading takes (ap_kpad.cpp)
@@ -1549,13 +1601,15 @@ extern "C" void AP_FrameShow(CPUContext &ctx) {
     if (t >= tlog && t < tlog + 1)
       std::printf("[GITIME] %.2f ms stage %d lr=%08x retrace=%u\n", t * 1000, s_stage, ctx.lr, ctx.mmu.read32(ctx.gpr[13] - 0x2358));
   }
+  if (s_blend_real) FinishBlend();  // (normally done as the real draw returned)
   switch (s_stage) {
   case 0:
     if (ctx.lr != kFrameShowRet) return;  // only the game's frame function
+    nwii::runtime::GX_BlendShow(s_blend && !BlendCheck());  // (last tick had them: its real picture's show)
+    s_blend = false;
     s_timed = s_tl_pics = false;
     if (!GuidedGame() && nwii_timed_display()) {
       s_timed = true;
-      SendStamp(ctx, (double)s_tl_tick);  // (FrameShow shows last tick's real picture now)
       // a new timeline: the next tick's real picture shown a refresh and a little after a tick from now
       int64_t base, phase, period;
       nwii_timeline(&base, &phase, &period);
@@ -1569,17 +1623,29 @@ extern "C" void AP_FrameShow(CPUContext &ctx) {
       return;
     }
     s_active = s_auto.Decide();
+    s_tl_spare = false;
     if (s_active && s_timed && !GuideCheck()) s_active = s_tl_pics = TimedAlphas(s_auto.rate);  // (no refresh to draw for: a plain tick)
+    if (s_timed) SendStamp(ctx, (double)(s_tl_tick - 1), s_tl_spare);  // (FrameShow shows last tick's real picture now)
     if (!s_active) {
+      nwii::runtime::GX_BlendNone(), nwii::runtime::GX_BlendShow(false);
       ++s_tick;  // (so the next in-between draw doesn't blend with a tick long gone)
       MarkDraw(ctx, 3);
       return;
     }
+    if (BlendOn() && !GuideCheck()) {
+      s_blend_at.clear();
+      if (s_tl_pics) s_blend_at = s_tl_alphas;
+      else for (int p = 1; p < s_auto.pictures; ++p) s_blend_at.push_back((float)p / (float)s_auto.pictures);
+      s_blend = s_blend_at.size() >= 2;
+    }
+    if (!s_blend) nwii::runtime::GX_BlendNone();
     s_show_lr = ctx.lr;
     ctx.lr = kFrameShow;  // show last tick's picture, then come back here
     s_stage = 1;
     return;
   case 1:  // the tick's first in-between draw
+    nwii::runtime::GX_BlendShow(false);
+    [[fallthrough]];
   case 3: {  // a later one (ExtraPictures), once FrameShow showed the one before
     const bool first = s_stage == 1;
     if (first) {
@@ -1590,14 +1656,15 @@ extern "C" void AP_FrameShow(CPUContext &ctx) {
       s_auto.prep = s_auto.restore = 0;
       ++s_tick;
       MainCameraTick(ctx);
-      s_pics = GuideCheck() ? 2 : s_tl_pics ? (int)s_tl_alphas.size() + 1 : s_auto.pictures;
+      s_pics = GuideCheck() ? 2 : s_blend && !BlendCheck() ? 2 : s_tl_pics ? (int)s_tl_alphas.size() + 1 : s_auto.pictures;
       s_pic = 1;
       s_text[0] = ctx.mmu.read32(kTextCount), s_text[1] = ctx.mmu.read32(kTextCount2);
       s_overlays = ctx.mmu.read32(kOverlayCount);
       s_pane_prev.swap(s_pane_next);  // (filled by the last tick's in-between draws' layouts)
       s_pane_next.clear();
     }
-    s_alpha = s_tl_pics ? s_tl_alphas[s_pic - 1] : (float)s_pic / (float)s_pics;
+    s_alpha = s_blend ? s_blend_at[s_pic - 1] : s_tl_pics ? s_tl_alphas[s_pic - 1] : (float)s_pic / (float)s_pics;
+    if (s_blend) nwii::runtime::GX_BlendTap(s_pic - 1);
     s_slots.clear();
     s_parity.clear();
     s_worlds.clear();
@@ -1620,6 +1687,14 @@ extern "C" void AP_FrameShow(CPUContext &ctx) {
     s_stage = 2;
     return;
   }
+  case 4:  // blended pictures: the in-between one is shown and the real draw comes next
+    nwii::runtime::GX_BlendShow(false);
+    nwii::runtime::GX_BlendTap(-1);
+    nwii::runtime::GX_BlendHold();
+    s_blend_real = true;
+    s_stage = 0;
+    ctx.lr = ctx.pc = s_show_lr;  // (the frame goes on)
+    return;
   default:
     if (s_timed) SendStamp(ctx, (double)(s_tl_tick - 1) + s_alpha);  // (FrameShow shows this in-between picture now)
     const double r0 = WallMs();
@@ -1658,6 +1733,7 @@ extern "C" void AP_FrameShow(CPUContext &ctx) {
     // (with four pictures a tick, two of its four shows - after the 1st and 3rd in-between
     // pictures - don't wait for a retrace: AP_FrameSwap)
     s_free_show = s_tl_pics ? s_pic != s_tl_wait : s_pics == 4 && s_pic % 2 == 1;
+    if (s_blend && !BlendCheck()) nwii::runtime::GX_BlendShow(true), s_free_show = true;  // (the real one's show has the tick's waits: AP_FrameSwap)
     if (++s_pic < s_pics) {
       ctx.lr = kFrameShow;  // show it, then come back here for the next one
       s_stage = 3;
@@ -1670,6 +1746,7 @@ extern "C" void AP_FrameShow(CPUContext &ctx) {
     s_auto.between_cpu = std::clamp(ThreadCpuMs() - s_auto.between_cpu0, 0.0, s_auto.between);
     ctx.lr = s_show_lr;  // show it, and the frame goes on as usual (the real draw)
     s_stage = 0;
+    if (s_blend) ctx.lr = kFrameShow, s_stage = 4;  // (once back here)
     return;
   }
 }
@@ -1687,12 +1764,32 @@ extern "C" void AP_FrameSwap(CPUContext &ctx) {
   AP_GameInterpPlatesRestore(ctx);
   if (!nwii_game_interp()) return;
   s_skip_wait = s_active && ctx.lr == kSwapFromShow;  // (a plain tick keeps both waits: 30 a second)
+  // Blended: the in-between picture's show doesn't wait, so the real draw follows at once and the
+  // pictures made from the two come early; the real one's show keeps both waits instead.
+  const bool blend_wait = s_blend && !BlendCheck() && s_stage == 1;
+  if (blend_wait) s_skip_wait = false;
   // Guided (renderer-built in-between pictures, a Steam Deck's): a tick that is already late - two
   // retraces or more since the last swap - doesn't wait for one more. With both waits a tick of
   // 35 ms took 50 (the third retrace): in busy town views on the Deck the game fell from 30 ticks a
   // second to 20-27, unevenly, idle a third of the time. Now it shows at once (~28 a second at
   // 35 ms). The window's pictures are paced by the renderer either way. NWII_LATEWAIT=1: as before.
   static const bool late_wait = std::getenv("NWII_LATEWAIT") != nullptr;
+  // Blended, the count kept at the last swap is the in-between picture's. Measured from it, a tick
+  // that began a little late waited for a third retrace (50 ms, the next one 17) with the game idle
+  // half the time; so from the last real picture's: two retraces after it, and a tick one retrace
+  // late is made up for by the next.
+  static uint32_t real_at = 0;
+  static bool real_known = false;
+  if (blend_wait && !late_wait) {
+    const uint32_t now = ctx.mmu.read32(ctx.gpr[13] - 24628), kept = ctx.mmu.read32(ctx.gpr[13] - 23284);
+    if (!real_known || now - real_at > 5) real_at = kept;
+    const uint32_t passed = now - real_at;
+    ctx.mmu.write32(ctx.gpr[13] - 23284, passed ? now - 1 : now);  // (the first wait: until past this one)
+    s_skip_wait = passed >= 2;
+    s_late_shows += passed > 2;
+    real_at = passed > 3 ? now : real_at + 2;
+  }
+  if (ctx.lr == kSwapFromShow && (blend_wait || !s_blend)) real_known = blend_wait;
   if (!s_skip_wait && !late_wait && nwii_guided_interp() && ctx.lr == kSwapFromShow) {
     const uint32_t now = ctx.mmu.read32(ctx.gpr[13] - 24628), last = ctx.mmu.read32(ctx.gpr[13] - 23284);
     if ((int32_t)(now - last) >= 2) {
@@ -1969,6 +2066,12 @@ void nwii_native_hook(uint32_t addr, NativeHook fn);  // core/script.cpp
 // cost the Steam Deck a draw per particle again (+13% draws outdoors, ~20 us each there) for their
 // size and fade; their places still come halfway with their emitters' matrices.
 // NWII_GUIDE_FXALL=1: those drawn twice too.
+// 0x8021A244, the first call after the frame function's Draw: the real picture's commands are all there
+bool AfterDraw(CPUContext &) {
+  if (s_blend_real) FinishBlend();
+  return false;
+}
+const bool s_blend_hooked = (nwii_native_hook(0x8021A244, AfterDraw), true);
 const bool s_fx_hooked = (nwii_native_hook(0x8004E9A0, FxTwice),
                           std::getenv("NWII_GUIDE_FXALL") ? nwii_native_hook(0x8007896C, FxTwice) : void(), true);
 // Guided: a string growing or shrinking (a sub-tab's label as its tab comes up) drawn twice the same

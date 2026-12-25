@@ -54,6 +54,9 @@ void fpu_lazy_switch(CPUContext &ctx);
 bool GX_DL_Fetch(uint32_t addr, uint32_t size, std::vector<uint8_t>& out);
 void GX_WGPIPE_WriteF32(float val);
 void GX_WGPIPE_WriteF64(double val);
+// Where the next graphics-pipe byte is staged, and the last place a write may start without help
+// (hle/gx.cpp; the limit is null while the writes go elsewhere, or a debug switch looks at them)
+extern uint8_t *g_wgp_cur, *g_wgp_limit;
 
 uint16_t HW_Reg_Read16(uint32_t addr);
 uint32_t HW_Reg_Read32(uint32_t addr);
@@ -163,6 +166,20 @@ struct MMU {
     if (in_mem2(p, N, st_max2)) { std::memcpy(mem2.data() + (p - 0x10000000u), in, N); return true; }
     return false;
   }
+  // Graphics-pipe store (v: the bytes as they go out). false: use the GX_WGPIPE_* functions.
+  template <typename T> [[gnu::always_inline]] static inline bool pipe_store(uint32_t addr, T v) {
+    if ((addr & 0x3FFFF000u) != 0x0C008000u) return false;
+    uint8_t *const c = g_wgp_cur;
+    if (__builtin_expect(c >= g_wgp_limit, 0)) return false;
+    std::memcpy(c, &v, sizeof(T));
+    g_wgp_cur = c + sizeof(T);
+    return true;
+  }
+  // The same in the generated code itself, where the compiler can see the address is a constant
+  // (the game writes vertices to 0xCC008000 through a register it has just loaded)
+  template <typename T> [[gnu::always_inline]] static inline bool pipe_const(uint32_t addr, T v) {
+    return __builtin_constant_p(addr) && pipe_store(addr, v);
+  }
   [[gnu::always_inline]] inline uint8_t read8(uint32_t addr) {
     uint8_t v; if (ram_load<1>(addr, &v)) return v;
     return read8_slow(addr);
@@ -188,17 +205,17 @@ struct MMU {
     return read_f64_slow(addr);
   }
   [[gnu::always_inline]] inline void write8(uint32_t addr, uint8_t value) {
-    if (ram_store<1>(addr, &value)) return;
+    if (ram_store<1>(addr, &value) || pipe_const(addr, value)) return;
     write8_slow(addr, value);
   }
   [[gnu::always_inline]] inline void write16(uint32_t addr, uint16_t value) {
     const uint16_t v = __builtin_bswap16(value);
-    if (ram_store<2>(addr, &v)) return;
+    if (ram_store<2>(addr, &v) || pipe_const(addr, v)) return;
     write16_slow(addr, value);
   }
   [[gnu::always_inline]] inline void write32(uint32_t addr, uint32_t value) {
     const uint32_t v = __builtin_bswap32(value);
-    if (ram_store<4>(addr, &v)) return;
+    if (ram_store<4>(addr, &v) || pipe_const(addr, v)) return;
     write32_slow(addr, value);
   }
   [[gnu::always_inline]] inline void write64(uint32_t addr, uint64_t value) {
@@ -208,7 +225,7 @@ struct MMU {
   }
   [[gnu::always_inline]] inline void write_f32(uint32_t addr, float value) {
     uint32_t v; std::memcpy(&v, &value, 4); v = __builtin_bswap32(v);
-    if (ram_store<4>(addr, &v)) return;
+    if (ram_store<4>(addr, &v) || pipe_const(addr, v)) return;
     write_f32_slow(addr, value);
   }
   [[gnu::always_inline]] inline void write_f64(uint32_t addr, double value) {
@@ -220,6 +237,7 @@ struct MMU {
   void custom_watch(uint32_t, uint32_t, int) {}
 
   __attribute__((noinline)) void write8_slow(uint32_t addr, uint8_t value) {
+    if (pipe_store(addr, value)) return;
     custom_watch(addr, value, 8);
     uint32_t paddr = addr & 0x3FFFFFFF;
     if (g_watch_addr && (paddr & ~3u) == (g_watch_addr & 0x3FFFFFFC))
@@ -246,6 +264,7 @@ struct MMU {
   }
 
   __attribute__((noinline)) void write16_slow(uint32_t addr, uint16_t value) {
+    if (pipe_store(addr, (uint16_t)__builtin_bswap16(value))) return;
     custom_watch(addr, value, 16);
     uint32_t paddr = addr & 0x3FFFFFFF;
     if (g_watch_addr && (paddr & ~3u) == (g_watch_addr & 0x3FFFFFFC))
@@ -272,6 +291,7 @@ struct MMU {
   }
 
   __attribute__((noinline)) void write32_slow(uint32_t addr, uint32_t value) {
+    if (pipe_store(addr, (uint32_t)__builtin_bswap32(value))) return;
     custom_watch(addr, value, 32);
     uint32_t paddr = addr & 0x3FFFFFFF;
     if (paddr == 0x0000000C) return; 
@@ -291,6 +311,7 @@ struct MMU {
     
     uint32_t v;
     std::memcpy(&v, &value, sizeof(float));
+    if (pipe_store(addr, (uint32_t)__builtin_bswap32(v))) return;
     if (g_watch_addr && (paddr & ~3u) == (g_watch_addr & 0x3FFFFFFC))
       watch_hit(addr, v, 32);
 
@@ -609,6 +630,18 @@ struct CPUContext {
   __attribute__((noinline)) void psq_store_slow(uint32_t frS, uint32_t addr, uint32_t W, uint32_t I) {
     const uint32_t gqr_val = gqr[I];
     const uint32_t st_type = gqr_val & 0x7;
+    if (st_type == 0 && (addr & 0x3FFFF000u) == 0x0C008000u) {  // floats to the graphics pipe
+      float f = (float)fpr[frS];
+      uint32_t a, b;
+      std::memcpy(&a, &f, 4);
+      if (W) {
+        if (MMU::pipe_store(addr, (uint32_t)__builtin_bswap32(a))) return;
+      } else {
+        f = (float)ps1[frS];
+        std::memcpy(&b, &f, 4);
+        if (MMU::pipe_store(addr, __builtin_bswap64((uint64_t)a << 32 | b))) return;
+      }
+    }
     // store scale is 2^+n: the reciprocal of the load table's entry
     const double scale = 1.0 / psq_dequant_table()[(gqr_val >> 8) & 0x3F];
     const uint32_t elem_size = (st_type == 0) ? 4 : ((st_type == 4 || st_type == 6) ? 1 : 2);

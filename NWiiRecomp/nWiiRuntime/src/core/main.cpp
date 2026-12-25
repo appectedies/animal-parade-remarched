@@ -335,7 +335,10 @@ static void PresentLoop(SDL_Window *window, SDL_GLContext pctx) {
       const double tol = 0.3 * (period > 0 ? period : 0) * 1024 / kTickNs;
       const double want = (next_vs - s_tl_base) * 1024 / kTickNs + tol;
       size_t pick = waiting.size();
-      for (size_t i = 0; i < waiting.size() && waiting[i].t >= 0 && waiting[i].t <= want; ++i) pick = i;
+      // (a spare one - a real picture between the refreshes its rate uses, its lowest bit set - would
+      // cut the one before it short: only when that has been up for longer than any rate's, 20 ms)
+      for (size_t i = 0; i < waiting.size() && waiting[i].t >= 0 && waiting[i].t <= want; ++i)
+        if (!(waiting[i].t & 1) || cur < 0 || now - shown_at > std::chrono::milliseconds(20)) pick = i;
       int64_t shown_t = last_shown_t;
       if (pick < waiting.size()) {
         cur = (int64_t)waiting[pick].index, shown_at = now, shown_t = waiting[pick].t;
@@ -1270,7 +1273,8 @@ int main(int argc, char **argv) {
             5) {
           t0 = now;
           extern uint64_t g_stat_frames, g_stat_draws;
-          extern uint64_t g_stat_parse_us, g_stat_render_us;
+          extern std::atomic<uint64_t> g_stat_parse_us;
+          extern uint64_t g_stat_render_us;
           extern uint64_t nwii_stat_hash0(), nwii_stat_shaders();
           std::vector<unsigned char> p(640 * 480 * 4);
           extern void nwii_read_efb_pixels(int, int, int, int, GLenum, void *);

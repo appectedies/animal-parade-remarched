@@ -1,3 +1,4 @@
+#include <utility>
 #include <iostream>
 #include <vector>
 #include "runtime/gx/fifo_parser.h"
@@ -1275,6 +1276,7 @@ namespace {
 } // namespace
 
 void FifoParser::OverlayRetiredClear() { s_overlay_retired.clear(); }
+std::vector<std::shared_ptr<const FlushChunk>> FifoParser::OverlayRetiredTake() { return std::exchange(s_overlay_retired, {}); }
 
 // One vertex from the draw's raw bytes at off (advanced past it): false when the data ends first
 static inline bool DecodeVertex(const DrawRaw& r, const std::vector<uint8_t>& buf, size_t& off, VertexData& vtx) {
@@ -1447,7 +1449,26 @@ void FifoParser::DecodeDraw(GXCommand& c) {
         std::memcpy(st.texgen, r.texgen, sizeof st.texgen);
         std::memcpy(st.post, r.post, sizeof st.post);
         mtx_idx.reserve(r.count);
-        for (; n < r.count; ++n) {
+        // compact (gx_command.h): the generated coordinates, and any the vertices bring beyond them
+        // (the renderer passes those through). Not with the renderer's own interpolation, which
+        // keeps the vertices, nor with a matrix index per vertex. NWII_NOCOMPACT=1: whole ones.
+        static const bool compact_on = !nwii_interp_on() && !std::getenv("NWII_NOCOMPACT");
+        if (compact_on && c.prim_type == 0x90 && !mid && !r.vat.posMatIdx) {
+            int nt = (int)std::min<uint32_t>(r.num_texgens, 8);
+            for (int t = nt; t < 8; ++t)
+                if (r.vat.texMask[t] != VtxAttrMask::None) nt = t + 1;
+            c.compact_nt = (int8_t)nt, c.compact_mi = r.defPosMtxIdx;
+            const size_t k = 10 + 3 * (size_t)nt;
+            float* out = reinterpret_cast<float*>(c.emit_dst);
+            GPUVertex done;
+            for (; n < r.count; ++n, out += k) {
+                VertexData vtx;
+                if (!DecodeVertex(r, buf, off, vtx)) break;
+                EmitVertexWith(vtx, st, done);
+                std::memcpy(out, &done.x, k * sizeof(float));
+            }
+            if (n) mtx_idx.push_back(r.defPosMtxIdx);
+        } else for (; n < r.count; ++n) {
             VertexData vtx;
             if (!DecodeVertex(r, buf, off, vtx)) break;
             EmitVertexWith(vtx, st, c.emit_dst[n]);
@@ -1519,7 +1540,7 @@ void FifoParser::DecodeDraw(GXCommand& c) {
                     }
                 }
             }
-            for (size_t k = 0; k < n; ++k) {
+            for (size_t k = 0; k < mtx_idx.size(); ++k) {
                 const uint32_t mi = mtx_idx[k];
                 if (mi >= 64 || (seen >> mi & 1) || mi * 4 + 12 > 256) continue;
                 seen |= 1ull << mi;

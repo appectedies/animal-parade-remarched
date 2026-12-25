@@ -71,7 +71,7 @@ void Config::load(const std::string& filepath) {
             frame_interpolation = *fs != "off";
             frame_interpolation_always = *fs == "always";
         }
-        if (auto sm = tbl["graphics"]["smoothing_method"].value<std::string>()) smoothing_renderer = *sm == "renderer";
+        if (auto sm = tbl["graphics"]["smoothing_method"].value<std::string>()) smoothing_renderer = *sm == "renderer", smoothing_blend = *sm == "blend";
         smooth_nameplates = tbl["graphics"]["smooth_nameplates"].value_or(smooth_nameplates);
         smooth_120 = tbl["graphics"]["smooth_120"].value_or(smooth_120);
         hitch_capture = tbl["system"]["hitch_capture"].value_or(hitch_capture);
