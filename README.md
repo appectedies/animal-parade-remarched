@@ -79,6 +79,8 @@ Press **F1** (or click a controller's right stick) while playing and open the **
 - **Hair:** 12 ready-made colours, or any colour you mix yourself.
 - **Eyes:** 8 ready-made colours, or your own.
 - **Skin:** from light to deep, cooler or warmer.
+- **Your children's skin:** the game's own, yours, their other parent's, or a mix of the two.
+  The Wizard's children can have one gold eye, like his.
 
 Changes show on your character straight away, in all of the game's outfits and in the menu portraits,
 and work with HD texture packs too. They belong to the save, so each farmer keeps their own look: save
@@ -89,7 +91,11 @@ in the game to keep them.
 - **Smooth motion up to your display's rate:** the game itself runs at 30, and the port makes the
   pictures in between: 60, 120 on a 120 Hz display, and on 144 or 165 Hz (or 75, 90, 100 ...) one for
   every refresh, each drawn for the moment it's shown. The higher rates need a fast PC; busy places
-  drop back to fewer.
+  drop back to fewer. Menus, nameplates and fades are smooth too.
+- **Blended smoothing** (Display tab, "Smoothing method"): the port works out most of the in-between
+  pictures itself, which is much lighter above 60. It's new and off by default; try it if your
+  display runs at 120 or more.
+- **A frame rate counter** (Interface tab).
 - **Widescreen (16:9)**, up to 8x internal resolution, anti-aliasing, and a HUD that can be made smaller.
 - **HD texture packs** in Dolphin's format (none is included).
 - **Camera:** a free camera, a viewfinder you can hide, and photos saved as PNG files.
@@ -223,8 +229,13 @@ SDK container (needs Docker), after step 3. Copy `out-nwii/build-deck/AnimalPara
 
 The mod builder and the Mod Manager change items, shops, recipes, crops, fishing, mines, furniture,
 clothes, house themes, dialogue, events, schedules, models and textures. A few mods come with the port,
-all switched off to begin with, among them same-sex romance and unlimited kinds of barn animals; worked
-examples and templates to start from are in `modding/examples/`.
+all switched off to begin with; worked examples and templates to start from are in `modding/examples/`.
+
+- **Same-sex romance:** court and marry anyone, whoever you play as, and raise a family together: a
+  wish at the Goddess Tree, the Harvest Goddess bringing the baby home, and a second child later on, with
+  lines of their own for each spouse.
+- **Unlimited kinds of barn animals.**
+- **Tree of Tranquility heights:** Owen tall and Luna small again, as they were in that game.
 
 Mods live in `modding/mods/`; the config's `[mods]` section points there, and the game rebuilds
 changed mods when it starts. Run the Mod Manager with `python3 modding/apmod-gui.py` (needs
