@@ -295,12 +295,18 @@
   {
    "id": "method",
    "label": "Smoothing method",
-   "help": "By the game is exact but needs a fast computer; by the renderer is lighter, up to 60 pictures a second.",
+   "help": "By the game is exact but needs a fast computer. Blended is much lighter above 60 pictures a second (experimental). By the renderer is the lightest, up to 60.",
    "choices": [
     {
      "label": "By the game",
      "set": {
       "graphics/smoothing_method": "\"game\""
+     }
+    },
+    {
+     "label": "Blended",
+     "set": {
+      "graphics/smoothing_method": "\"blend\""
      }
     },
     {
