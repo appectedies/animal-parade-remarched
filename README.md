@@ -11,7 +11,7 @@ native runtime in place of the Wii hardware. On top of that, this port adds:
 - **[Full mouse support](#mouse-support)** in a game that never used the Wii Remote's pointer in its menus.
 - **[Character customization](#character-customization):** your own hair, eye and skin colours, kept with each save.
 - **[A Mod Manager](#mods)** for items, shops, recipes, crops, dialogue, events, models and more.
-- **[Smoother, sharper pictures](#graphics-and-camera):** 60 or 120 pictures a second, widescreen, HD textures and a free camera.
+- **[Smoother, sharper pictures](#graphics-and-camera):** 60, 120, 144 or 165 pictures a second to suit your display, widescreen, HD textures and a free camera.
 
 This is a fan project. It is not affiliated with or endorsed by Marvelous, Natsume, Nintendo or any
 other rights holder, and all trademarks belong to their owners.
@@ -88,10 +88,11 @@ in the game to keep them.
 
 ## Graphics and camera
 
-- **Smooth motion up to your display's rate:** the game itself runs at 30, and the port makes the
-  pictures in between: 60, 120 on a 120 Hz display, and on 144 or 165 Hz (or 75, 90, 100 ...) one for
-  every refresh, each drawn for the moment it's shown. The higher rates need a fast PC; busy places
-  drop back to fewer. Menus, nameplates and fades are smooth too.
+- **Smooth motion, tested up to 165 pictures a second:** the game itself runs at 30, and the port makes
+  the pictures in between: 60, 120 on a 120 or 240 Hz display, and on 144 or 165 Hz (or 75, 90, 100 ...)
+  one for every refresh, each drawn for the moment it's shown. A 180 Hz display gets 60 for now: set it to
+  144 or 165 Hz for more. The higher rates need a fast PC; busy places drop back to fewer. Menus,
+  nameplates and fades are smooth too.
 - **Blended smoothing** (Display tab, "Smoothing method"): the port works out most of the in-between
   pictures itself, which is much lighter above 60. It's new and off by default; try it if your
   display runs at 120 or more.
