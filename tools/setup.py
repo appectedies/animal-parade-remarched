@@ -232,6 +232,97 @@ DECK_SETTINGS = [
 ]
 
 
+# The bundled mods as earlier releases (v0.1.5, v0.1.6) put them in a work folder, before the setup kept
+# its own record (bundled-mods.json there): {mod: {file: [digests]}}. A copy that still matches wasn't edited.
+OLD_BUNDLED = {
+    "hd-textures": {"mod.json": ["48a8e6f8b26ea73e"]},
+    "same-sex-romance": {"make.py": ["fd05be371d43a0ca", "31e8d45cabd9858e"],
+        "mod.json": ["8dd174e80e45ae91", "7cb09fe50faca94e"],
+        "romance.lua": ["d498d36ec2dc77f3", "9f97cf77edf2da8d"]},
+    "tot-heights": {"mod.json": ["60efc4219961178a", "b206dc718332e5cd"], "heights.lua": ["b5578d1f6d2f39f3"]},
+    "unlimited-barn-types": {"mod.json": ["5b1406fb9b41776f"]},
+    "test-same-sex-proposal": {"mod.json": ["b8ecf4536e37a8c7"], "test.lua": ["37553c950a55e448"]},
+}
+
+
+def mod_digest(path):
+    """What a mod's file holds; for mod.json, apart from the player's own on/off switch and order."""
+    data = path.read_bytes()
+    if path.name == "mod.json":
+        try:
+            doc = json.loads(data)
+            data = json.dumps({k: v for k, v in doc.items() if k not in ("enabled", "priority")}, sort_keys=True).encode()
+        except ValueError:
+            pass
+    return hashlib.sha256(data).hexdigest()[:16]
+
+
+def keep_choices(text, old):
+    """A new mod.json's text with the old one's "enabled" and "priority"."""
+    new = json.loads(text)
+    for key in ("enabled", "priority"):
+        if key not in old or old[key] == new.get(key):
+            continue
+        value = json.dumps(old[key])
+        text, n = re.subn(rf'(?m)^( *"{key}": *)[^,\n]+', rf'\g<1>{value}', text, count=1)
+        if not n:
+            text = text.replace("{", "{\n \"" + key + "\": " + value + ",", 1)
+    return text
+
+
+def update_bundled_mods(source, mods, record):
+    """The bundled mods into the player's mods folder: all of them the first time; after an update, the
+    ones the player hasn't edited are brought up to date. Their on/off switch and order, files added to
+    them (a texture pack) and edited or removed mods stay as they are."""
+    shipped = {d.name: {f.relative_to(d).as_posix(): f for f in sorted(d.rglob("*"))
+                        if f.is_file() and "__pycache__" not in f.parts} for d in sorted(source.iterdir()) if d.is_dir()}
+    try:
+        had = json.loads(record.read_text())
+    except (OSError, ValueError):
+        had = {}
+    mods.mkdir(parents=True, exist_ok=True)
+    now = dict(had)
+    for name, files in shipped.items():
+        dest = mods / name
+        if not dest.exists() and name in had:
+            continue   # the player removed it
+        known = {f: list(d) for f, d in OLD_BUNDLED.get(name, {}).items()}
+        for f, d in had.get(name, {}).items():
+            known.setdefault(f, []).append(d)
+        digests = {f: mod_digest(p) for f, p in files.items()}
+        there = {f: mod_digest(dest / f) for f in {*known, *files} if (dest / f).is_file()}
+        if any(d != digests.get(f) and d not in known.get(f, []) for f, d in there.items()):
+            print(f"mods: {name} was edited, so it stays as it is (this version's: {source / name})")
+            continue
+        for f, p in files.items():
+            if there.get(f) == digests[f]:
+                continue
+            to = dest / f
+            to.parent.mkdir(parents=True, exist_ok=True)
+            if f == "mod.json" and f in there:
+                text = keep_choices(p.read_text(encoding="utf-8"), json.loads(to.read_text(encoding="utf-8")))
+                to.write_text(text, encoding="utf-8", newline="\n")
+            else:
+                shutil.copy2(p, to)
+        for f in there.keys() - files.keys():
+            (dest / f).unlink()
+        now[name] = digests
+    # the numbers this version gives named events, flags and messages, where the player's own mods leave them free
+    ours, theirs = source / "allocations.json", mods / "allocations.json"
+    if ours.is_file():
+        book = json.loads(theirs.read_text()) if theirs.is_file() else {}
+        merged = {k: dict(v) for k, v in book.items()}
+        for kind, numbers in json.loads(ours.read_text()).items():
+            into = merged.setdefault(kind, {})
+            for name, number in numbers.items():
+                if name not in into and number not in into.values():
+                    into[name] = number
+        if merged != book:
+            theirs.write_text(json.dumps(merged, indent=1, sort_keys=True) + "\n")
+    if now != had:
+        record.write_text(json.dumps(now, indent=1, sort_keys=True) + "\n")
+
+
 def write_config(game_folder):
     text = BASE_CONFIG.read_text()
     if on_steam_deck():
@@ -245,8 +336,8 @@ def write_config(game_folder):
         raise Failed(f"{BASE_CONFIG.name} has no input_game_dir line")
     if WORK != ROOT:   # the config is in the work folder: point it at the mod builder here, and mods there
         mods = WORK / "mods"
-        if not mods.exists():   # the bundled mods (all switched off) to start from; examples stay in modding/examples
-            shutil.copytree(ROOT / "modding/mods", mods, ignore=shutil.ignore_patterns("__pycache__"))
+        # the bundled mods (all switched off to begin with); examples stay in modding/examples
+        update_bundled_mods(ROOT / "modding/mods", mods, WORK / "bundled-mods.json")
         for key, value in (("builder", ROOT / "modding/apmod.py"), ("folder", mods)):
             new, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{value.as_posix()}"', new)
             if n != 1:

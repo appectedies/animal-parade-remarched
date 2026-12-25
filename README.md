@@ -156,7 +156,7 @@ everything they need, Python included; only the Mod Manager needs PySide6 from y
   folder extracted with Dolphin) and builds the game, which takes a few minutes. It keeps everything
   it makes in `~/.local/share/animal-parade-remarched` (the built game, its config, logs and your
   mods folder). Start it with `--mods` for the Mod Manager. A new version rebuilds the game the
-  first time it starts. If a start shows nothing, `~/.cache/animal-parade-remarched-launcher.log` says
+  first time it starts. It also updates the mods that come with the port, except ones you've edited. If a start shows nothing, `~/.cache/animal-parade-remarched-launcher.log` says
   what happened.
 - **Tarball:** unpack it anywhere, then run `./animal-parade-remarched --setup /path/to/your/disc.iso`
   once and `./animal-parade-remarched` to play (`--mods` for the Mod Manager). Everything stays in
