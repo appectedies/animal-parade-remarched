@@ -232,6 +232,10 @@ std::unordered_set<uint32_t> s_world_seen;
 struct Skin { uint32_t addr; std::vector<float> v; };
 std::vector<Skin> s_skins;  // skinned vertex arrays changed for the in-between draw, as they were
 std::unordered_set<uint32_t> s_skin_seen;
+struct Tint { uint32_t addr; std::vector<uint32_t> c; };
+std::vector<Tint> s_tints;  // sprites' corner colours changed for the in-between draw, as they were
+struct TintTicks { std::vector<uint32_t> now, was; uint64_t tick = 0, was_tick = 0; };
+std::unordered_map<uint32_t, TintTicks> s_tint_ticks;  // by corner array
 struct Word { uint32_t addr, v; };
 std::pair<size_t, size_t> s_fx_words{0, 0};  // PrepareInBetween: the particles' words in s_words
 std::vector<Word> s_fx_mid;  // guided: the particles' halfway values (their words as they are halfway)
@@ -251,7 +255,10 @@ struct TextGroup { std::vector<std::pair<int32_t, int32_t>> at; std::vector<Text
 std::unordered_map<uint64_t, TextGroup> s_text_prev, s_text_next;
 struct SizeMid { int32_t gx, gy; uint64_t tick; };
 std::unordered_map<uint32_t, SizeMid> s_text_size_mid;  // guided: a resized string's halfway growth (+0x1C, +0x20), by its string's address
-std::unordered_map<uint32_t, Pos> s_text_mid;  // guided: moved queued text's in-between offset, by its string's address
+// moved queued text's in-between offset, by its string's address; and what rounding it to the queue's
+// whole units left out (AP_TextEntry adds it: a unit is several of the window's pixels)
+struct TextMid { float x, y; uint64_t tick; float rx, ry; };
+std::unordered_map<uint32_t, TextMid> s_text_mid;
 std::unordered_map<uint32_t, Pos> s_size_prev, s_size_next;  // particles' sizes, by address
 struct Colors { uint32_t c[4]; uint64_t tick; };
 std::unordered_map<uint32_t, Colors> s_color_prev, s_color_next;  // particles' colours, by address
@@ -482,6 +489,42 @@ void BlendShape(CPUContext &ctx, uint32_t mo) {
   }
 }
 
+// A sprite (a type 7 model with one interleaved corner array: x, y, z, RGBA, u, v): the menus' dimming
+// behind a pop-up is one, its opacity in its corners' colours, stepped once a tick. In the in-between
+// draw the colours go between last tick's and this one's (restored after).
+bool SmoothPanes() {
+  static const bool on = [] { const char *e = std::getenv("NWII_SMOOTHPANES"); return !e || std::atoi(e) != 0; }();
+  return on;
+}
+void BlendTint(CPUContext &ctx, uint32_t mo) {
+  constexpr uint32_t kStride = 0x18, kColour = 0x0C;
+  auto ram = [](uint32_t a) { return (a >= 0x80000000u && a < 0x817F0000u) || (a >= 0x90000000u && a < 0x93FF0000u); };
+  if (ctx.mmu.read16(mo + 0x2C) != 0x0D03 || ctx.mmu.read32(mo + kShapeAttrs)) return;
+  const uint32_t tab = ctx.mmu.read32(mo + kShapeBuffers), d = ram(tab) ? ctx.mmu.read32(tab + 4) : 0;
+  if (!ram(d) || ctx.mmu.read32(d + kDescBytes) != kStride) return;
+  const uint32_t at = ctx.mmu.read32(d), n = ctx.mmu.read16(d + 0x0C);
+  if (!ram(at) || !n || n > 64) return;
+  if (s_tint_ticks.size() > 4096) s_tint_ticks.clear();
+  TintTicks &t = s_tint_ticks[at];
+  if (t.tick != s_tick) {  // (the tick's first in-between draw; the colours are put back after each)
+    t.was.swap(t.now), t.was_tick = t.tick, t.tick = s_tick;
+    t.now.resize(n);
+    for (uint32_t k = 0; k < n; ++k) t.now[k] = ctx.mmu.read32(at + k * kStride + kColour);
+  } else if (!s_skin_seen.insert(at).second) return;  // (drawn twice)
+  s_skin_seen.insert(at);
+  if (t.was_tick + 1 != s_tick || t.was.size() != n || t.now.size() != n || t.was == t.now) return;
+  for (uint32_t k = 0; k < n; ++k) {
+    uint32_t a = t.was[k], b = t.now[k], v = 0;
+    // (nothing to see at one end: its colour doesn't count - unseen white to faint black isn't grey)
+    if (!(a & 0xFF)) a = b & ~0xFFu;
+    else if (!(b & 0xFF)) b = a & ~0xFFu;
+    for (int sh = 0; sh < 32; sh += 8) v |= (uint32_t)std::lround(Lerp((float)(a >> sh & 0xFF), (float)(b >> sh & 0xFF))) << sh;
+    ctx.mmu.write32(at + k * kStride + kColour, v);
+  }
+  nwii::runtime::GX_FlushSnapshot(at, n * kStride, false);
+  s_tints.push_back({at, t.now});
+}
+
 // NWII_GI_HIDESCENES=a,b,...: those scenes are not drawn at all (a diagnosis aid: what a scene draws)
 void HideScenes(CPUContext &ctx) {
   static const std::vector<int> hide = [] {
@@ -516,6 +559,7 @@ void PrepareInBetween(CPUContext &ctx) {
         const uint32_t model = ctx.mmu.read32(d);
         s_parity.push_back({model, ctx.mmu.read16(model + kModelParity)});
         BlendShape(ctx, model);
+        if (t == 7 && !GuidedGame() && SmoothPanes()) BlendTint(ctx, model);
       }
     });
     // models (type 10: an instance, drawn mesh by mesh with its node's world matrix x the view):
@@ -943,10 +987,11 @@ void BlendText(CPUContext &ctx) {
     }
     if (!m.ok) continue;
     s_words.push_back({e + 0x14, (uint32_t)x}), s_words.push_back({e + 0x18, (uint32_t)y});
-    const int32_t mx = (int32_t)std::lround(x - m.dx + s_alpha * m.dx), my = (int32_t)std::lround(y - m.dy + s_alpha * m.dy);
+    const float ex = (s_alpha - 1) * m.dx, ey = (s_alpha - 1) * m.dy;
+    const int32_t mx = x + (int32_t)std::lround(ex), my = y + (int32_t)std::lround(ey);
     ctx.mmu.write32(e + 0x14, (uint32_t)mx);
     ctx.mmu.write32(e + 0x18, (uint32_t)my);
-    s_text_mid[str] = {(float)(mx - x), (float)(my - y), s_tick};
+    s_text_mid[str] = {(float)(mx - x), (float)(my - y), s_tick, ex - (float)(mx - x), ey - (float)(my - y)};
   }
 }
 
@@ -1674,6 +1719,7 @@ extern "C" void AP_FrameShow(CPUContext &ctx) {
     s_parity.clear();
     s_worlds.clear();
     s_skins.clear();
+    s_tints.clear();
     s_words.clear();
     s_corr.clear();
     {
@@ -1718,6 +1764,10 @@ extern "C" void AP_FrameShow(CPUContext &ctx) {
     }
     for (const auto &w : s_worlds) WriteM(ctx, w.addr, w.m, 12);
     for (auto it = s_words.rbegin(); it != s_words.rend(); ++it) ctx.mmu.write32(it->addr, it->v);
+    for (const auto &tn : s_tints) {
+      for (size_t k = 0; k < tn.c.size(); ++k) ctx.mmu.write32(tn.addr + 0x18 * (uint32_t)k + 0x0C, tn.c[k]);
+      nwii::runtime::GX_FlushSnapshot(tn.addr, 0x18 * (uint32_t)tn.c.size(), false);
+    }
     for (const auto &sk : s_skins) {
       std::vector<uint8_t> mid;
       if (GuideCheck())
@@ -1834,6 +1884,9 @@ extern "C" void AP_TextEntry(CPUContext &ctx) {
     ctx.fpr[1] = (float)ctx.fpr[1] - back[0] + ps[0], ctx.fpr[2] = (float)ctx.fpr[2] - back[1] - ps[1];
     d[0] = ps[2] - ps[0], d[1] = -(ps[3] - ps[1]);
     moved = d[0] != 0.f || d[1] != 0.f;
+  } else if (moved) {
+    if (s_between) ctx.fpr[1] = (float)ctx.fpr[1] + it->second.rx, ctx.fpr[2] = (float)ctx.fpr[2] + it->second.ry;
+    else d[0] += it->second.rx, d[1] += it->second.ry;
   }
   if (!s_guide_draw) return;
   if (!moved && !s_text_sent) return;
@@ -1904,6 +1957,64 @@ void AP_GameInterpGuidePane(CPUContext &ctx, uint32_t addr, float dx, float dy) 
   ShadowPut(sh);
   nwii::runtime::g_guide_on = true;
   ++s_n_plates;
+}
+// Layouts' panes ([graphics] smoothing "by the game", NWII_SMOOTHPANES=0 leaves them as they were): the
+// logic animates a layout once a tick - a window opening, a page sliding in, a badge turning - and
+// leaves each pane's place in its global matrix, which every draw of the tick then took as it was:
+// 30 steps a second whatever the display. In an in-between draw each pane gets the matrix, size and
+// opacity between last tick's and this one's. Called for each pane of a layout about to be drawn, a
+// parent before its children; ox, oy: the place its layout moves with (a nameplate's, which
+// AP_GameInterpNameplate works out itself). False: the pane jumped or is new - it and what it holds
+// stay as the logic left them.
+namespace {
+struct Pane { float m[12], size[2]; uint32_t alpha, id[3]; float ox, oy; uint64_t tick; };
+struct PaneTicks { Pane now, was; };
+std::unordered_map<uint32_t, PaneTicks> s_panes;  // by pane
+uint64_t s_panes_swept = 0;
+constexpr uint32_t kPaneSize = 0x4C, kPaneMtx = 0x84, kPaneAlpha = 0xB8, kPaneName = 0xBC;
+constexpr float kPaneJump = 200.f;  // (layout units: the screen is 640 x 480)
+}  // namespace
+bool AP_GameInterpPanes() { return s_between && SmoothPanes(); }
+bool AP_GameInterpPane(CPUContext &ctx, uint32_t pane, float ox, float oy, bool blend) {
+  if (s_tick > s_panes_swept + 300) {  // (layouts long gone)
+    for (auto it = s_panes.begin(); it != s_panes.end();) it = it->second.now.tick + 2 < s_tick ? s_panes.erase(it) : std::next(it);
+    s_panes_swept = s_tick;
+  }
+  PaneTicks &t = s_panes[pane];
+  if (t.now.tick != s_tick) {  // (the tick's first in-between draw; the words are put back after each)
+    t.was = t.now;
+    ReadM(ctx, pane + kPaneMtx, t.now.m, 12);
+    for (int c = 0; c < 2; ++c) t.now.size[c] = ctx.mmu.read_f32(pane + kPaneSize + 4 * c);
+    t.now.alpha = ctx.mmu.read32(pane + kPaneAlpha);  // (its own, with its parents', where it is held, flags: 1 shown)
+    t.now.id[0] = ctx.mmu.read32(pane), t.now.id[1] = ctx.mmu.read32(pane + 0x0C), t.now.id[2] = ctx.mmu.read32(pane + kPaneName) ^ ctx.mmu.read32(pane + kPaneName + 8);
+    t.now.ox = ox, t.now.oy = oy, t.now.tick = s_tick;
+  }
+  const Pane &a = t.was, &b = t.now;
+  if (!blend || a.tick + 1 != s_tick || std::memcmp(a.id, b.id, sizeof a.id) || !(a.alpha & 1) || !(b.alpha & 1)) return false;
+  float from[12], to[12], mid[12];
+  std::copy(a.m, a.m + 12, from), std::copy(b.m, b.m + 12, to);
+  from[3] -= a.ox, from[7] -= a.oy, to[3] -= b.ox, to[7] -= b.oy;
+  if (!std::equal(from, from + 12, to)) {
+    if (!BlendWorld(from, to, mid, kPaneJump)) return false;
+    mid[3] += b.ox, mid[7] += b.oy;
+    for (int i = 0; i < 12; ++i) {
+      if (mid[i] == b.m[i]) continue;
+      s_words.push_back({pane + kPaneMtx + 4 * i, ctx.mmu.read32(pane + kPaneMtx + 4 * i)});
+      ctx.mmu.write_f32(pane + kPaneMtx + 4 * i, mid[i]);
+    }
+  }
+  for (int c = 0; c < 2; ++c) {
+    if (a.size[c] == b.size[c] || std::fabs(a.size[c] - b.size[c]) > 2 * kPaneJump) continue;
+    s_words.push_back({pane + kPaneSize + 4 * c, ctx.mmu.read32(pane + kPaneSize + 4 * c)});
+    ctx.mmu.write_f32(pane + kPaneSize + 4 * c, Lerp(a.size[c], b.size[c]));
+  }
+  if ((a.alpha ^ b.alpha) >> 16) {
+    uint32_t v = b.alpha & 0xFFFF;
+    for (int sh = 16; sh < 32; sh += 8) v |= (uint32_t)std::lround(Lerp((float)(a.alpha >> sh & 0xFF), (float)(b.alpha >> sh & 0xFF))) << sh;
+    s_words.push_back({pane + kPaneAlpha, ctx.mmu.read32(pane + kPaneAlpha)});
+    ctx.mmu.write32(pane + kPaneAlpha, v);
+  }
+  return true;
 }
 void AP_GameInterpPlatesRestore(CPUContext &ctx) {
   for (auto it = s_plate_words.rbegin(); it != s_plate_words.rend(); ++it) ctx.mmu.write32(it->addr, it->v);

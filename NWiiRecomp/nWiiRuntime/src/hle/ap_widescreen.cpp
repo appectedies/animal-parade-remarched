@@ -215,6 +215,8 @@ bool AP_GameInterpNameplate(CPUContext &ctx, float *shift);  // ap_gameinterp.cp
 void AP_GameInterpPlatesRestore(CPUContext &ctx);
 void AP_GameInterpKeepWord(CPUContext &ctx, uint32_t addr);
 void AP_GameInterpGuidePane(CPUContext &ctx, uint32_t addr, float dx, float dy);
+bool AP_GameInterpPanes();
+bool AP_GameInterpPane(CPUContext &ctx, uint32_t pane, float ox, float oy, bool blend);
 extern "C" void AP_Wide2D(CPUContext &ctx) {
   if (ctx.pc == 0x80302688) AP_GameInterpSlot(ctx);  // (shares the pre-hook)
   static const bool log = std::getenv("NWII_WIDELOG") != nullptr;
@@ -300,7 +302,27 @@ bool AP_WideNameShift(float *shift) {
   return true;
 }
 
+static bool s_lyt_plate = false;  // the layout being drawn is a nameplate
+// an in-between draw: the layout's panes between last tick's places and this one's (AP_GameInterpPane)
+static void BetweenPanes(CPUContext &ctx, uint32_t root, float ox, float oy) {
+  int guard = 0;
+  auto walk = [&](auto &&self, uint32_t pane, bool blend) -> void {
+    if (++guard > 1024) return;
+    blend = AP_GameInterpPane(ctx, pane, ox, oy, blend);
+    ForChildren(ctx, pane, [&](uint32_t c) { self(self, c, blend); });
+  };
+  walk(walk, root, true);
+}
+
+static void LytCamera(CPUContext &ctx);
 extern "C" void AP_LytCamera(CPUContext &ctx) {
+  const uint32_t root = ctx.mmu.read32(ctx.gpr[4] + kLayoutRoot);
+  LytCamera(ctx);
+  // (after it: what it notes for the mouse and the widescreen are the places the logic left)
+  if (root && !s_lyt_plate && AP_GameInterpPanes()) BetweenPanes(ctx, root, 0.f, 0.f);
+}
+
+static void LytCamera(CPUContext &ctx) {
   static const bool log = std::getenv("NWII_LYTLOG") != nullptr;
   const bool dump = g_wide_dump.load() > 0;
   AP_GameInterpPlatesRestore(ctx);  // (the plate before this layout has been drawn)
@@ -317,6 +339,11 @@ extern "C" void AP_LytCamera(CPUContext &ctx) {
     if (!hud && PaneName(ctx, c) == "FLD_000_windmill") hud = true;
   });
   const uint32_t layer = ctx.mmu.read32(ctx.gpr[1] + 0x24);  // the draw loop's caller
+  s_lyt_plate = nameplate;
+  if (nameplate && AP_GameInterpPanes()) {  // (its own animation; its place comes next)
+    const uint32_t item = ctx.gpr[3] - 0x2C;
+    BetweenPanes(ctx, root, ctx.mmu.read_f32(item + 0x08), ctx.mmu.read_f32(item + 0x0C));
+  }
   Plate plate{};
   if (nameplate) plate.shifted = AP_GameInterpNameplate(ctx, plate.shift);
   // (The layout is drawn with its panes' matrices as the logic left them - the plate's place is
