@@ -50,13 +50,14 @@ struct TextureKey {
     uint32_t tlut_offset;
     uint32_t tlut_format;
     uint32_t data_hash;
+    bool right_eye = false;  // (looks.h: a face sheet painted for the right eye)
 
     bool operator==(const TextureKey& other) const {
         return addr == other.addr && width == other.width &&
                height == other.height && format == other.format &&
                tlut_offset == other.tlut_offset &&
                tlut_format == other.tlut_format &&
-               data_hash == other.data_hash;
+               data_hash == other.data_hash && right_eye == other.right_eye;
     }
 };
 
@@ -69,6 +70,7 @@ struct TextureKeyHash {
         h = h * 31 + k.tlut_offset;
         h = h * 31 + k.tlut_format;
         h = h * 31 + k.data_hash;
+        h = h * 31 + k.right_eye;
         return h;
     }
 };
@@ -77,7 +79,9 @@ class TextureCache {
 public:
     static TextureCache& get();
 
-    GLuint get_texture(CPUContext& ctx, const gx::TexStage& stage);
+    // right_eye: a face sheet's second painting, for the right eye (looks.h HasRightEye); has_right_eye is
+    // set when the texture has one (else left alone)
+    GLuint get_texture(CPUContext& ctx, const gx::TexStage& stage, bool right_eye = false, bool* has_right_eye = nullptr);
 
     // the Dolphin-style name of a stage's texture as it is in memory now (dumps; not cached)
     std::string dolphin_name(CPUContext& ctx, const gx::TexStage& stage);
@@ -115,8 +119,8 @@ private:
     // tex: the decoded game texture; hd: its replacement (hires_textures.h), or -1
     // look: -1 not the player's, -2 a size the player's textures have but not known yet (the game's
     // texture list is still read), else the looks.h generation it was painted for (painted again when that changes)
-    struct Entry { GLuint tex; int hd; int64_t look = -1; };
-    void refresh_look(CPUContext& ctx, const gx::TexStage& stage, Entry& e);
+    struct Entry { GLuint tex; int hd; int64_t look = -1; bool baby = false; bool eye = false; };  // (baby: looks::IsOtherBaby; eye: HasRightEye)
+    void refresh_look(CPUContext& ctx, const gx::TexStage& stage, Entry& e, bool right_eye);
     std::unordered_map<TextureKey, Entry, TextureKeyHash> cache;
     struct EfbTexture { GLuint tex; uint32_t bytes; uint32_t sig; uint64_t checked_gen = 0; };
     std::unordered_map<uint32_t, EfbTexture> efb_textures;

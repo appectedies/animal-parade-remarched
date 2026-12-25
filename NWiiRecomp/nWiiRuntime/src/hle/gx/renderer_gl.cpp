@@ -3167,6 +3167,33 @@ static bool s_skip_draw = false;
 static void SetupDrawState(const GXCommand &cmd);
 static void EmitPrimitive(const GXCommand &cmd);
 
+// A face's right eye (looks.h HasRightEye): a small piece whose texture coordinates run the other way
+// round from the left one's, every triangle of it (so do the right brow's, which looks the same in both
+// paintings; a mouth has both kinds). Such pieces are too small for the mesh cache (DecodeMesh).
+static int s_batch_eyes = -1;       // the open run's textures: one has a right eye's painting, read with this coordinate
+static bool s_batch_right = false;  // ...and is bound
+static int CoordOfMap(int map) {  // the texture coordinate a texture is read with (toon shading's ramp is map 0), or -1
+  for (int i = 0; i < std::max<int>(1, g_state.numTevStages) && i < 16; ++i)
+    if (g_state.tevStages[i].texMap == map) return g_state.tevStages[i].texCoord & 7;
+  return -1;
+}
+static bool Mirrored(const GXCommand &cmd, int coord) {
+  const size_t n = cmd.emitted_n ? cmd.emitted_n : cmd.vertices.size();
+  const size_t per = cmd.prim_type == 0x80 ? 4 : 3;
+  if (cmd.mesh_kind || (cmd.prim_type != 0x90 && cmd.prim_type != 0x80) || n < per || n > 36) return false;
+  auto tc = [&](size_t i) -> const float * {
+    if (!cmd.emitted_n) return cmd.vertices[i].tex[coord];
+    if (cmd.compact_nt >= 0) return reinterpret_cast<const float *>(cmd.emit_dst) + i * (10 + 3 * (size_t)cmd.compact_nt) + 10 + 3 * coord;
+    return cmd.emit_dst[i].tc[coord];
+  };
+  if (cmd.emitted_n && cmd.compact_nt >= 0 && coord >= cmd.compact_nt) return false;
+  for (size_t i = 0; i + per <= n; i += per) {
+    const float *a = tc(i), *b = tc(i + 1), *c = tc(i + 2);
+    if ((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]) >= 0) return false;
+  }
+  return true;
+}
+
 static void DrawPrimitive(const GXCommand &cmd) {
   const auto &v = cmd.vertices;
   const size_t n = cmd.emitted_n ? cmd.emitted_n : v.size();
@@ -4965,8 +4992,13 @@ public:
         }
       } else if (cmd.type == GXCommandType::DrawPrimitive) {
 
+        if (s_batch_open && s_batch_eyes >= 0 && Mirrored(cmd, s_batch_eyes) != s_batch_right) {
+          FlushBatch();
+          s_batch_open = false;
+        }
         if (!s_batch_open && g_ctx_ptr) {
           RTimer rt_tex(s_rt.tex);
+          s_batch_eyes = -1, s_batch_right = false;
           // Look every texture up before binding any: creating a texture on a
           // cache miss binds it to the active unit, which is the previous
           // stage's, so fetching inside the bind loop replaced that stage's
@@ -4976,8 +5008,15 @@ public:
           GLuint texs[8] = {};
           for (int i = 0; i < 8; ++i) {
             const auto &stage = g_state.texStages[i];
-            if (stage.base_addr != 0 && stage.width > 0 && stage.height > 0)
-              texs[i] = nwii::runtime::hle::TextureCache::get().get_texture(*g_ctx_ptr, stage);
+            if (stage.base_addr != 0 && stage.width > 0 && stage.height > 0) {
+              bool eye = false;
+              texs[i] = nwii::runtime::hle::TextureCache::get().get_texture(*g_ctx_ptr, stage, false, &eye);
+              if (const int coord = eye ? CoordOfMap(i) : -1; coord >= 0) {
+                s_batch_eyes = coord;
+                if ((s_batch_right = Mirrored(cmd, coord)))
+                  texs[i] = nwii::runtime::hle::TextureCache::get().get_texture(*g_ctx_ptr, stage, true);
+              }
+            }
           }
           if (g_ftex_on)
             for (int i = 0; i < 8; ++i) {

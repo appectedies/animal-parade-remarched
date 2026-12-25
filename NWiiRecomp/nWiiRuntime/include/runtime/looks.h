@@ -12,6 +12,10 @@
 // (PCCnnn_cmp/tex1_*.png, as Dolphin dumps them) to find the masks on instead of the block-compressed
 // originals.
 //
+// The player's children can have the player's skin, their other parent's, or a mix of the two (the skin only;
+// their hair and eyes are the game's). A child's textures come in one version per possible spouse, so only
+// the ones of the player's own spouse are painted: the villagers' babies wear the others.
+//
 // The colours belong to the loaded save: s000N.sv.look beside the save slot (written when the game saves
 // the slot, read when it loads it; a new game starts without).
 #pragma once
@@ -20,10 +24,16 @@
 
 namespace nwii::runtime::looks {
 
+enum class Kids { Original, Player, Mix, Spouse };  // whose skin the player's children have
+
 struct Colors {
   bool hair_on = false, eyes_on = false, skin_on = false;
   float hair[3] = {0.4f, 0.25f, 0.15f}, eyes[3] = {0.35f, 0.2f, 0.1f};  // RGB 0-1
   float skin[3] = {0.886f, 0.682f, 0.533f};                              // the new skin's main colour
+  Kids kids = Kids::Original;
+  float kids_mix = 0.5f;  // Kids::Mix: 0 the player's skin, 1 the spouse's
+  bool kids_eye = false;  // the Wizard's children: one gold eye, like their father (HasOddEyes)
+  bool Any() const { return hair_on || eyes_on || skin_on || kids != Kids::Original || kids_eye; }
 };
 
 // skin colours for the menu: tone 0 (light) to 1 (deep), warmth -1 (cool, pinker) to 1 (warm, golder);
@@ -37,6 +47,28 @@ const char *LookName(int look);
 
 Colors Get();
 void Set(const Colors &c);  // takes effect at once (the textures are painted again)
+
+// the children's skin: whether the masks for it are there, and the skins as the menu shows them (the
+// cheeks' colours, sRGB 0-1). Tones is false with no save loaded or no masks; spouse_name is empty (and spouse
+// and child aren't set) when the player isn't married.
+bool HasKids();
+struct KidTones {
+  float player[3], spouse[3], child[3];
+  std::string spouse_name;
+};
+bool Tones(const Colors &c, KidTones *out);
+// texture loading: whether a texture is the head of a baby that isn't the player's (the villagers' babies
+// share a few face sheets with the player's), and that one is being drawn now
+bool IsOtherBaby(const std::string &dolphin_name);
+void SawOtherBaby();
+
+// Eyes of two colours. The Wizard's face sheet has a second row of eyes for his right one; his children's
+// has one set, drawn on both sides (the icons of them have his two colours). Their right eye is a
+// piece of its own, so it can be drawn from a second painting of the sheet: Paint and Wants take a texture's
+// name with kRightEye added for that one.
+inline constexpr char kRightEye[] = "#eye";
+bool HasOddEyes();                                   // the player's spouse has them (and the masks know)
+bool HasRightEye(const std::string &dolphin_name);  // this texture has such a second painting now
 
 // the masks: ready, being made (message: what's happening), or failed (message: why)
 enum class Masks { None, Making, Ready, Failed };

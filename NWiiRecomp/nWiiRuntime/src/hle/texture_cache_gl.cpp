@@ -68,16 +68,16 @@ void TextureCache::begin_batch() {
 }
 
 namespace {
-// the sizes of the textures that show the player (looks.h): only these are looked up by name
+// the sizes of the textures that show the player or their children (looks.h): only these are looked up by name
 bool LookSize(uint32_t w, uint32_t h) {
     return (w == 512 && h == 512) || (w == 256 && h == 256) || (w == 48 && h == 48) || (w == 256 && h == 96) ||
-           (w == 288 && h == 88);
+           (w == 256 && h == 512) || (w == 288 && h == 88);
 }
 }  // namespace
 
 // a texture that shows the player, painted again for the current colours (in the same GL texture:
 // another stage of the draw being set up may hold it)
-void TextureCache::refresh_look(CPUContext& ctx, const gx::TexStage& stage, Entry& e) {
+void TextureCache::refresh_look(CPUContext& ctx, const gx::TexStage& stage, Entry& e, bool right_eye) {
     if (e.look == -2 && looks::IsLook("") < 0) return;  // (still unknown)
     const int64_t gen = looks::Generation();
     const std::string name = dolphin_name(ctx, stage);
@@ -86,13 +86,15 @@ void TextureCache::refresh_look(CPUContext& ctx, const gx::TexStage& stage, Entr
         return;
     }
     e.look = gen;
+    e.baby = looks::IsOtherBaby(name);
+    e.eye = looks::HasRightEye(name);
     const uint32_t size = texture_data_size(stage.width, stage.height, stage.format);
     s_win_ptr = gx::FindTextureSnap(stage.base_addr, size);
     s_win_addr = stage.base_addr;
     s_win_len = s_win_ptr ? size : 0;
     Image img = decode_texture(ctx, stage);
     s_win_len = 0;
-    looks::Paint(name, (int)stage.width, (int)stage.height, (uint8_t*)img.data);
+    looks::Paint(right_eye ? name + looks::kRightEye : name, (int)stage.width, (int)stage.height, (uint8_t*)img.data);
     glBindTexture(GL_TEXTURE_2D, e.tex);
     ++nwii_tex_objects_gen;
     glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, stage.width, stage.height, GL_RGBA, GL_UNSIGNED_BYTE, img.data);
@@ -105,6 +107,7 @@ void TextureCache::refresh_look(CPUContext& ctx, const gx::TexStage& stage, Entr
         if (entries && tl_off + entries * 2 > sizeof(gx::g_state.tlutMem))
             entries = tl_off < sizeof(gx::g_state.tlutMem) ? ((uint32_t)sizeof(gx::g_state.tlutMem) - tl_off) / 2 : 0;
         e.hd = hires::Find(stage.width, stage.height, stage.format, data, size, gx::g_state.tlutMem + tl_off, entries);
+        if (right_eye) e.hd = hires::RightEye(e.hd);
     }
 }
 
@@ -193,7 +196,7 @@ std::string TextureCache::dolphin_name(CPUContext& ctx, const gx::TexStage& stag
     return hires::Name(stage.width, stage.height, stage.format, data, size, gx::g_state.tlutMem + tl_off, entries);
 }
 
-GLuint TextureCache::get_texture(CPUContext& ctx, const gx::TexStage& stage) {
+GLuint TextureCache::get_texture(CPUContext& ctx, const gx::TexStage& stage, bool right_eye, bool* has_right_eye) {
     if (GLuint efb = find_efb_texture(stage.base_addr))
         return efb;
     uint32_t size = texture_data_size(stage.width, stage.height, stage.format);
@@ -256,10 +259,12 @@ GLuint TextureCache::get_texture(CPUContext& ctx, const gx::TexStage& stage) {
     }
 
     TextureKey key = {stage.base_addr, stage.width, stage.height,
-                      stage.format, stage.tlut_offset, stage.tlut_format, hash};
+                      stage.format, stage.tlut_offset, stage.tlut_format, hash, right_eye};
     auto it = cache.find(key);
     if (it != cache.end()) {
-        if (it->second.look != -1 && it->second.look != (int64_t)looks::Generation()) refresh_look(ctx, stage, it->second);
+        if (it->second.look != -1 && it->second.look != (int64_t)looks::Generation()) refresh_look(ctx, stage, it->second, right_eye);
+        if (it->second.eye && has_right_eye) *has_right_eye = true;
+        if (it->second.baby) looks::SawOtherBaby();
         last_use[it->second.tex] = ++use_clock;
         if (it->second.hd >= 0)
             if (GLuint hd = hires::Get(it->second.hd)) return hd;
@@ -279,12 +284,14 @@ GLuint TextureCache::get_texture(CPUContext& ctx, const gx::TexStage& stage) {
     s_win_len = 0;
     // the player's textures: painted with the chosen colours (looks.h)
     int64_t look = -1;
+    bool baby = false, eye = false;
     if (LookSize(stage.width, stage.height)) {
         const int64_t gen = looks::Generation();
         const std::string name = dolphin_name(ctx, stage);
         const int known = looks::IsLook(name);
         if (known < 0) look = -2;
-        else if (known) look = gen, looks::Paint(name, (int)stage.width, (int)stage.height, (uint8_t*)img.data);
+        else if (known) look = gen, baby = looks::IsOtherBaby(name), eye = looks::HasRightEye(name),
+                        looks::Paint(right_eye ? name + looks::kRightEye : name, (int)stage.width, (int)stage.height, (uint8_t*)img.data);
     }
     // NWII_TEXDUMP=<hex addr>: save that texture (decoded RGBA) as a PAM next to the run
     if (const char* td = std::getenv("NWII_TEXDUMP")) {
@@ -326,8 +333,10 @@ GLuint TextureCache::get_texture(CPUContext& ctx, const gx::TexStage& stage) {
             entries = tl_off < sizeof(gx::g_state.tlutMem) ? ((uint32_t)sizeof(gx::g_state.tlutMem) - tl_off) / 2 : 0;
         if (palette_entries && !entries) data = nullptr;
         hd = hires::Find(stage.width, stage.height, stage.format, data, size, gx::g_state.tlutMem + tl_off, entries);
+        if (right_eye) hd = hires::RightEye(hd);
     }
-    cache[key] = {tex, hd, look};
+    cache[key] = {tex, hd, look, baby, eye};
+    if (eye && has_right_eye) *has_right_eye = true;
     last_use[tex] = ++use_clock;
     if (hd >= 0)
         if (GLuint t = hires::Get(hd)) return t;

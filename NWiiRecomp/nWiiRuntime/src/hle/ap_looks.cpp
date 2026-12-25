@@ -13,6 +13,7 @@
 #include <spng.h>
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -57,6 +58,7 @@ struct Mask {
   int w = 0, h = 0;
   std::vector<uint8_t> px;  // RGB, loaded when first needed (g_mu)
   bool tried = false;
+  bool child = false;  // one of the children's (apmod/looks_children.py)
 };
 struct Tex {
   std::vector<std::string> readable;  // every name the texture has (identical copies)
@@ -66,6 +68,29 @@ struct Tex {
 std::unordered_map<std::string, Tex> g_tex;  // Dolphin name (lower case) -> (filled once, then read-only)
 std::atomic<bool> g_known{false};
 std::unordered_map<std::string, std::unique_ptr<Mask>> g_mask_files;  // readable name + look -> mask
+
+// ---- the children (apmod/looks_children.py)
+constexpr unsigned kChild = 1u << 4;  // Tex::looks: shows one of the player's children
+struct ChildTex {
+  Mask *mask;
+  int tc;  // whose child: the version of the texture (-1: any)
+};
+struct Spouse {
+  float skin[3];
+  int tc;
+};
+std::unordered_map<std::string, std::unique_ptr<Mask>> g_child_masks;  // mask file -> mask
+std::unordered_map<std::string, ChildTex> g_child_tex;                 // readable name ->
+std::unordered_map<int, Spouse> g_spouses;                             // talk number ->
+struct OddEye {
+  float h, s, v;
+};
+std::unordered_map<int, OddEye> g_odd;  // talk number -> their right eye: its hue, saturation and value over the left's
+float g_player_cheek[4][3], g_player_skin[4][3];                       // per look: the cheek's, the masks' reference
+std::atomic<bool> g_has_kids{false};
+std::atomic<int> g_spouse{-1};           // the player's spouse (world variable 76)
+std::atomic<int64_t> g_other_baby{-1};   // when another baby was last drawn (ms)
+std::atomic<bool> g_other_near{false};
 
 std::string Lower(std::string s) {
   for (char &c : s) c = (char)std::tolower((unsigned char)c);
@@ -96,6 +121,9 @@ unsigned LooksOf(const std::string &name) {
     if (Ends(name, std::string("/menu_FLD_000") + c + "/arc/timg/FLD_000" + c + "_PC"))
       return 1u << (c == 'a' ? 0 : c == 'b' ? 2 : c == 'c' ? 1 : 3);
   if (Ends(name, "/menu_OTHR_001a/arc/timg/OTHR_001_PC")) return 15;
+  if (name.rfind("cg/2d/face_icon/child/icon_CHR_", 0) == 0) return kChild;
+  for (const char *stage : {"BABY", "LITB", "LITG", "BOYA", "BOYB", "GIRLA", "GIRLB"})
+    if (name.rfind(std::string("cg/3d/chr/tex/") + stage + "/", 0) == 0) return kChild;
   return 0;
 }
 
@@ -112,7 +140,7 @@ void KnowTextures() {
           t.readable.push_back(name);
           t.looks |= l;
         }
-      std::cout << "[Looks] " << found.size() << " textures show the player" << std::endl;
+      std::cout << "[Looks] " << found.size() << " textures show the player or their children" << std::endl;
       g_tex = std::move(found);
       g_known = true;
       if (g_masks == (int)Masks::Ready) g_gen++;
@@ -152,7 +180,47 @@ bool ReadIndex(const fs::path &dir) {
       m->eye_s = std::max(0.02f, e.value("eye_s", 0.5f));
       if (e.contains("skin") && e["skin"].is_array() && e["skin"].size() == 3)
         for (int k = 0; k < 3; ++k) m->skin[k] = std::clamp(e["skin"][k].get<float>(), 0.02f, 1.f);
+      if (name.rfind("cg/3d/chr/model/PCC/", 0) == 0)
+        for (int k = 0; k < 4; ++k)
+          if (look == kLookKeys[k]) std::copy(m->skin, m->skin + 3, g_player_skin[k]);
       g_mask_files[name + "|" + look] = std::move(m);
+    }
+  // the children's part (missing from masks made before it was added: their skin stays the game's)
+  g_child_masks.clear(), g_child_tex.clear(), g_spouses.clear(), g_odd.clear();
+  g_has_kids = false;
+  if (j.contains("children") && j["children"].value("version", 0) == 1) try {
+      const auto &c = j["children"];
+      auto rgb = [](const nlohmann::json &v, float *out) {
+        for (int k = 0; k < 3; ++k) out[k] = std::clamp(v.at(k).get<float>(), 0.02f, 1.f);
+      };
+      auto rgb3 = [](const nlohmann::json &v, float *out) {
+        for (int k = 0; k < 3; ++k) out[k] = std::clamp(v.at(k).get<float>(), 0.f, 4.f);
+      };
+      for (auto &[name, e] : c.at("textures").items()) {
+        auto &m = g_child_masks[e.at("mask").get<std::string>()];
+        if (!m) {
+          m = std::make_unique<Mask>();
+          m->child = true;
+          m->file = (dir / e.at("mask").get<std::string>()).string();
+          rgb(e.at("skin"), m->skin);
+        }
+        g_child_tex[name] = {m.get(), e.value("tc", -1)};
+      }
+      for (auto &[k, e] : c.at("spouses").items()) {
+        Spouse s;
+        rgb(e.at("skin"), s.skin), s.tc = e.at("tc").get<int>();
+        g_spouses[std::stoi(k)] = s;
+      }
+      if (c.contains("odd_eyes"))
+        for (auto &[k, e] : c["odd_eyes"].items()) {
+          float v[3];
+          rgb3(e, v);
+          g_odd[std::stoi(k)] = {v[0], v[1], v[2]};
+        }
+      for (int k = 0; k < 4; ++k) rgb(c.at("players").at(kLookKeys[k]), g_player_cheek[k]);
+      g_has_kids = true;
+    } catch (const std::exception &e) {
+      std::cout << "[Looks] the children's masks can't be read: " << e.what() << std::endl;
     }
   return true;
 }
@@ -188,7 +256,7 @@ void MakeMasks() {
     std::ifstream sf(dir / "source.txt");
     std::stringstream ss;
     ss << sf.rdbuf();
-    if (ss.str() == Source() && ReadIndex(dir)) {
+    if (ss.str() == Source() && ReadIndex(dir) && g_has_kids) {
       g_masks = (int)Masks::Ready;
       g_gen++;
       return;
@@ -376,6 +444,11 @@ std::vector<float> ScaledPlane(const Mask &m, int ch, const uint8_t *rgba, int w
     }
   }
   if (w <= m.w) return up;
+  if (m.child) {  // (its edges are as soft as the painted ones: only leaning to the skin, so that no line
+                  // of the old skin stays along the hair)
+    if (ch == 2) for (float &v : up) v = std::min(1.f, v * 1.6f);
+    return up;
+  }
   std::vector<Hsv> c((size_t)w * h);
   std::vector<float> hs, ss, vs;
   for (size_t i = 0; i < c.size(); ++i) {
@@ -421,6 +494,57 @@ Mask *MaskFor(const Tex &t, int look) {
   return nullptr;
 }
 
+// skin: lightness scaled by the new tone's over the old, colour moved by the same amount (blush, lips'
+// edges and shading keep their difference from the skin, a little less of it on a darker tone)
+struct SkinShift {
+  float ref[3], tone[3], l, c;
+  SkinShift(const float *from, const float *to) {
+    ToLab(from, ref), ToLab(to, tone);
+    l = tone[0] / std::max(ref[0], 1.f), c = std::clamp(l, 0.6f, 1.f);
+  }
+  void Apply(float *rgb, float w) const {
+    float lab[3], n[3];
+    ToLab(rgb, lab);
+    lab[0] = std::clamp(lab[0] * l, 0.f, 100.f);
+    lab[1] = tone[1] + (lab[1] - ref[1]) * c, lab[2] = tone[2] + (lab[2] - ref[2]) * c;
+    FromLab(lab, n);
+    for (int k = 0; k < 3; ++k) rgb[k] = rgb[k] * (1 - w) + n[k] * w;
+  }
+};
+
+// g_mu held. The skin on the player's cheek as it's drawn now
+void PlayerTone(const Colors &c, int look, float *out) {
+  std::copy(g_player_cheek[look], g_player_cheek[look] + 3, out);
+  if (c.skin_on) SkinShift(g_player_skin[look], c.skin).Apply(out, 1.f);
+}
+
+// g_mu held. The children's skin; false if they keep the game's
+bool ChildTone(const Colors &c, int look, float *out) {
+  auto s = g_spouses.find(g_spouse);
+  if (!g_has_kids || look < 0 || c.kids == Kids::Original || s == g_spouses.end()) return false;
+  float a[3], b[3], n[3];
+  PlayerTone(c, look, a);
+  const float t = c.kids == Kids::Player ? 0.f : c.kids == Kids::Spouse ? 1.f : std::clamp(c.kids_mix, 0.f, 1.f);
+  ToLab(a, a), ToLab(s->second.skin, b);
+  for (int k = 0; k < 3; ++k) n[k] = a[k] * (1 - t) + b[k] * t;
+  FromLab(n, out);
+  return true;
+}
+
+// g_mu held. A child's texture's mask, if it's one of the player's own children's
+Mask *ChildMask(const Tex &t) {
+  auto s = g_spouses.find(g_spouse);
+  if (s == g_spouses.end()) return nullptr;
+  for (const std::string &r : t.readable) {
+    auto it = g_child_tex.find(r);
+    if (it == g_child_tex.end() || (it->second.tc >= 0 && it->second.tc != s->second.tc)) continue;
+    // a face sheet a villagers' baby wears too, while that baby is in sight: theirs is the one to keep
+    if (g_other_near && r.find("/BABY_facial_") != std::string::npos) return nullptr;
+    return it->second.mask;
+  }
+  return nullptr;
+}
+
 const Tex *Find(const std::string &dolphin_name) {
   if (!g_known) return nullptr;
   auto it = g_tex.find(Lower(dolphin_name));
@@ -447,9 +571,16 @@ bool ParseHex(const std::string &s, float *c) {
 
 }  // namespace
 
+static int64_t NowMs() {
+  return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
 int CurrentLook() {
   // world variable 35: the gender (0 boy, 1 girl); 32: the look (0 A, 1 B)
   const int32_t g = nwii_world_var(35), l = nwii_world_var(32);
+  const int32_t spouse = nwii_world_var(76);
+  if (g_spouse.exchange(spouse) != spouse) g_gen++;
+  if (g_other_near && NowMs() - g_other_baby > 1000) g_other_near = false, g_gen++;
   if (g < 0 || g > 1 || l < 0 || l > 1) return -1;
   const int look = l * 2 + g;
   if (g_look.exchange(look) != look) {
@@ -474,8 +605,81 @@ void Set(const Colors &c) {
     std::lock_guard<std::mutex> lk(g_mu);
     g_colors = c;
   }
-  if (c.hair_on || c.eyes_on || c.skin_on) PrepareMasks();
+  if (c.Any()) PrepareMasks();
   g_gen++;
+}
+
+// g_mu held. The second painting of a child's face sheet, for the right eye: how that eye differs
+static const OddEye *RightEyeOf(const Tex &t) {
+  if (!g_colors.kids_eye || !(t.looks & kChild)) return nullptr;
+  auto o = g_odd.find(g_spouse);
+  if (o == g_odd.end() || !ChildMask(t)) return nullptr;
+  for (const std::string &r : t.readable)
+    if (r.find("_facial_") != std::string::npos) return &o->second;
+  return nullptr;
+}
+
+// a name with kRightEye at its end: taken off
+static bool TakeRightEye(std::string &name) {
+  const size_t n = sizeof kRightEye - 1;
+  if (name.size() < n || name.compare(name.size() - n, n, kRightEye)) return false;
+  name.resize(name.size() - n);
+  return true;
+}
+
+bool HasOddEyes() {
+  if (!HasKids()) return false;
+  std::lock_guard<std::mutex> lk(g_mu);
+  return g_odd.count(g_spouse) > 0;
+}
+
+bool HasRightEye(const std::string &dolphin_name) {
+  if (g_look.load() < 0 || g_masks != (int)Masks::Ready) return false;
+  const Tex *t = Find(dolphin_name);
+  if (!t) return false;
+  std::lock_guard<std::mutex> lk(g_mu);
+  return RightEyeOf(*t) != nullptr;
+}
+
+bool HasKids() { return g_has_kids && g_masks == (int)Masks::Ready; }
+
+bool Tones(const Colors &c, KidTones *out) {
+  static const std::unordered_map<int, const char *> names = {
+      {1, "Renee"}, {2, "Kathy"}, {3, "Maya"}, {4, "Selena"}, {5, "Phoebe"}, {6, "Candace"}, {7, "Anissa"},
+      {8, "Luna"}, {9, "Gill"}, {10, "Jin"}, {11, "Toby"}, {12, "Owen"}, {13, "Luke"}, {14, "Julius"},
+      {15, "Chase"}, {16, "Calvin"}, {52, "Harvest Goddess"}, {59, "Witch Princess"}, {60, "Harvest King"}, {61, "Wizard"}};
+  const int look = g_look.load();
+  if (look < 0 || !HasKids()) return false;
+  std::lock_guard<std::mutex> lk(g_mu);
+  PlayerTone(c, look, out->player);
+  out->spouse_name.clear();
+  if (auto s = g_spouses.find(g_spouse); s != g_spouses.end()) {
+    std::copy(s->second.skin, s->second.skin + 3, out->spouse);
+    ChildTone(c, look, out->child);
+    if (auto n = names.find(s->first); n != names.end()) out->spouse_name = n->second;
+  }
+  return true;
+}
+
+bool IsOtherBaby(const std::string &dolphin_name) {
+  const Tex *t = Find(dolphin_name);
+  if (!t || !(t->looks & kChild) || !HasKids()) return false;
+  std::lock_guard<std::mutex> lk(g_mu);
+  auto s = g_spouses.find(g_spouse);
+  if (s == g_spouses.end()) return false;
+  if (g_colors.kids == Kids::Original) return false;
+  // only for a spouse whose face sheet a villagers' baby wears (Selena, Anissa, and Candace and Luna, who
+  // share one)
+  if (const int k = s->first; k != 4 && k != 7 && k != 6 && k != 8) return false;
+  for (const std::string &r : t->readable)
+    if (auto it = g_child_tex.find(r); it != g_child_tex.end() && r.find("/BABY_head_") != std::string::npos)
+      return it->second.tc != s->second.tc;
+  return false;
+}
+
+void SawOtherBaby() {
+  g_other_baby = NowMs();
+  if (!g_other_near.exchange(true)) g_gen++;
 }
 
 Masks MaskState(std::string *message) {
@@ -500,7 +704,8 @@ std::string EditsFolder() { return EditsDir().string(); }
 void ReloadMasks() {
   {
     std::lock_guard<std::mutex> lk(g_mu);
-    for (auto &[name, m] : g_mask_files) m->px.clear(), m->tried = false, m->w = m->h = 0;
+    for (auto *files : {&g_mask_files, &g_child_masks})
+      for (auto &[name, m] : *files) m->px.clear(), m->tried = false, m->w = m->h = 0;
     g_scaled.clear();
   }
   g_gen++;
@@ -512,30 +717,45 @@ int IsLook(const std::string &dolphin_name) {
   return Find(dolphin_name) ? 1 : 0;
 }
 
-bool Wants(const std::string &dolphin_name) {
+bool Wants(const std::string &texture_name) {
+  std::string dolphin_name = texture_name;
+  if (TakeRightEye(dolphin_name)) return HasRightEye(dolphin_name);
   const int look = g_look.load();
   if (look < 0 || g_masks != (int)Masks::Ready) return false;
   const Tex *t = Find(dolphin_name);
-  if (!t || !(t->looks >> look & 1)) return false;
+  if (!t) return false;
   std::lock_guard<std::mutex> lk(g_mu);
+  float tone[3];
+  if (t->looks & kChild) return ChildTone(g_colors, look, tone) && ChildMask(*t);
+  if (!(t->looks >> look & 1)) return false;
   return (g_colors.hair_on || g_colors.eyes_on || g_colors.skin_on) && MaskFor(*t, look);
 }
 
-bool Paint(const std::string &dolphin_name, int w, int h, uint8_t *rgba) {
+bool Paint(const std::string &texture_name, int w, int h, uint8_t *rgba) {
+  std::string dolphin_name = texture_name;
+  const bool right_eye = TakeRightEye(dolphin_name);
   const int look = g_look.load();
   if (look < 0 || g_masks != (int)Masks::Ready) return false;
   const Tex *t = Find(dolphin_name);
-  if (!t || !(t->looks >> look & 1)) return false;
+  const bool child = t && t->looks & kChild;
+  if (!t || (!child && !(t->looks >> look & 1))) return false;
   Colors col;
   std::vector<float> hair, eyes, skin;
   float hair_v, eye_s, skin_ref[3];
+  OddEye odd{};
   const Mask *m;
   std::string key;
   {
     std::lock_guard<std::mutex> lk(g_mu);
     col = g_colors;
+    if (child) {  // (the same painting, with the skin only)
+      col.hair_on = col.eyes_on = false, col.skin_on = true;
+      if (!ChildTone(g_colors, look, col.skin)) col.skin_on = false;
+      if (right_eye)
+        if (const OddEye *o = RightEyeOf(*t)) odd = *o, col.eyes_on = true;
+    }
     if (!col.hair_on && !col.eyes_on && !col.skin_on) return false;
-    Mask *mm = MaskFor(*t, look);
+    Mask *mm = child ? ChildMask(*t) : MaskFor(*t, look);
     if (!mm || !LoadMask(*mm)) return false;
     m = mm;  // (its pixels don't change once read)
     hair_v = m->hair_v, eye_s = m->eye_s;
@@ -558,25 +778,14 @@ bool Paint(const std::string &dolphin_name, int w, int h, uint8_t *rgba) {
   }
   const Hsv eye = ToHsv(col.eyes[0], col.eyes[1], col.eyes[2]);
   const float vscale = 0.6f + 0.4f * eye.v / 0.6f;
-  // skin: lightness scaled by the new tone's over the old, colour moved by the same amount (blush, lips'
-  // edges and shading keep their difference from the skin, a little less of it on a darker tone)
-  float ref_lab[3], tone_lab[3];
-  ToLab(skin_ref, ref_lab), ToLab(col.skin, tone_lab);
-  const float lscale = tone_lab[0] / std::max(ref_lab[0], 1.f), cscale = std::clamp(lscale, 0.6f, 1.f);
+  const SkinShift shift(skin_ref, col.skin);
   bool changed = false;
   for (size_t i = 0; i < hair.size(); ++i) {
     const float wh = col.hair_on ? hair[i] : 0.f, we = col.eyes_on ? eyes[i] : 0.f, ws = col.skin_on ? skin[i] : 0.f;
     if (wh <= 0.f && we <= 0.f && ws <= 0.f) continue;
     uint8_t *p = rgba + i * 4;
     float c[3] = {p[0] / 255.f, p[1] / 255.f, p[2] / 255.f};
-    if (ws > 0) {
-      float lab[3], n[3];
-      ToLab(c, lab);
-      lab[0] = std::clamp(lab[0] * lscale, 0.f, 100.f);
-      lab[1] = tone_lab[1] + (lab[1] - ref_lab[1]) * cscale, lab[2] = tone_lab[2] + (lab[2] - ref_lab[2]) * cscale;
-      FromLab(lab, n);
-      for (int k = 0; k < 3; ++k) c[k] = c[k] * (1 - ws) + n[k] * ws;
-    }
+    if (ws > 0) shift.Apply(c, ws);
     if (wh > 0) {
       float r = std::max({c[0], c[1], c[2]}) / hair_v;
       if (r > 1) r = 1 + (r - 1) * 0.35f;
@@ -585,7 +794,8 @@ bool Paint(const std::string &dolphin_name, int w, int h, uint8_t *rgba) {
     if (we > 0) {
       const Hsv src = ToHsv(c[0], c[1], c[2]);
       float n[3];
-      FromHsv({eye.h, std::clamp(src.s / eye_s * eye.s, 0.f, 1.f), std::clamp(src.v * vscale, 0.f, 1.f)}, n);
+      if (child) FromHsv({odd.h, std::clamp(src.s * odd.s, 0.f, 1.f), std::clamp(src.v * odd.v, 0.f, 1.f)}, n);
+      else FromHsv({eye.h, std::clamp(src.s / eye_s * eye.s, 0.f, 1.f), std::clamp(src.v * vscale, 0.f, 1.f)}, n);
       for (int k = 0; k < 3; ++k) c[k] = c[k] * (1 - we) + n[k] * we;
     }
     for (int k = 0; k < 3; ++k) p[k] = (uint8_t)std::lround(std::clamp(c[k], 0.f, 1.f) * 255);
@@ -594,12 +804,21 @@ bool Paint(const std::string &dolphin_name, int w, int h, uint8_t *rgba) {
   return changed;
 }
 
+static const char *const kKidsKeys[4] = {"original", "player", "mix", "spouse"};
+static void ParseKids(const std::string &key, const std::string &value, Colors &c) {
+  if (key == "kidsmix") c.kids_mix = std::clamp((float)std::atof(value.c_str()) / 100.f, 0.f, 1.f);
+  if (key == "kidseye") c.kids_eye = value == "1";
+  if (key != "kids") return;
+  for (int k = 0; k < 4; ++k)
+    if (value == kKidsKeys[k]) c.kids = (Kids)k;
+}
+
 void SaveSlot(int slot) {
   if (slot < 0 || slot > 2) return;
   const Colors c = Get();
   std::error_code ec;
   const fs::path file = Companion(slot);
-  if (!c.hair_on && !c.eyes_on && !c.skin_on) {
+  if (!c.Any()) {
     fs::remove(file, ec);
     return;
   }
@@ -608,6 +827,9 @@ void SaveSlot(int slot) {
   if (c.hair_on) out << "hair " << Hex(c.hair) << "\n";
   if (c.eyes_on) out << "eyes " << Hex(c.eyes) << "\n";
   if (c.skin_on) out << "skin " << Hex(c.skin) << "\n";
+  if (c.kids != Kids::Original) out << "kids " << kKidsKeys[(int)c.kids] << "\n";
+  if (c.kids == Kids::Mix) out << "kidsmix " << (int)std::lround(c.kids_mix * 100) << "\n";
+  if (c.kids_eye) out << "kidseye 1\n";
   if (!out) std::cerr << "[Looks] couldn't write " << file.string() << std::endl;
 }
 
@@ -620,9 +842,11 @@ void LoadSlot(int slot) {
       if (key == "hair") c.hair_on = ParseHex(value, c.hair);
       else if (key == "eyes") c.eyes_on = ParseHex(value, c.eyes);
       else if (key == "skin") c.skin_on = ParseHex(value, c.skin);
+      else ParseKids(key, value, c);
     }
   }
-  // NWII_LOOKS="hair=#RRGGBB,eyes=#RRGGBB,skin=#RRGGBB": these colours for any save loaded (tests)
+  // NWII_LOOKS="hair=#RRGGBB,eyes=#RRGGBB,skin=#RRGGBB,
+  // kids=player|mix|spouse,kidsmix=50,kidseye=1": these colours for any save loaded (tests)
   if (const char *env = std::getenv("NWII_LOOKS")) {
     std::stringstream ss(env);
     std::string part;
@@ -630,11 +854,13 @@ void LoadSlot(int slot) {
       if (part.rfind("hair=", 0) == 0) c.hair_on = ParseHex(part.substr(5), c.hair);
       if (part.rfind("eyes=", 0) == 0) c.eyes_on = ParseHex(part.substr(5), c.eyes);
       if (part.rfind("skin=", 0) == 0) c.skin_on = ParseHex(part.substr(5), c.skin);
+      if (const size_t eq = part.find('='); eq != std::string::npos) ParseKids(part.substr(0, eq), part.substr(eq + 1), c);
     }
   }
-  if (c.hair_on || c.eyes_on || c.skin_on)
+  if (c.Any())
     std::cout << "[Looks] slot " << slot + 1 << ":" << (c.hair_on ? " hair " + Hex(c.hair) : "")
-              << (c.eyes_on ? " eyes " + Hex(c.eyes) : "") << (c.skin_on ? " skin " + Hex(c.skin) : "") << std::endl;
+              << (c.eyes_on ? " eyes " + Hex(c.eyes) : "") << (c.skin_on ? " skin " + Hex(c.skin) : "")
+              << (c.kids != Kids::Original ? std::string(" children ") + kKidsKeys[(int)c.kids] : "") << (c.kids_eye ? " one gold eye" : "") << std::endl;
   Set(c);
 }
 

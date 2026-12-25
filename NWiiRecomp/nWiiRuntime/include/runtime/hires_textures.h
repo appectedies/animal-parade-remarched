@@ -39,6 +39,9 @@ bool Any();
 int Find(uint32_t w, uint32_t h, uint32_t format, const uint8_t* data, uint32_t size,
          const uint8_t* tlut, uint32_t tlut_entries);
 
+// The same replacement painted for a face's right eye (looks.h kRightEye); -1 for -1 or one that can't be painted
+int RightEye(int id);
+
 // GL thread: the replacement's texture, or 0 while it is still loading (the first call starts it)
 GLuint Get(int id);
 

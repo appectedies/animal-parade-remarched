@@ -1392,6 +1392,47 @@ struct Screen {
     return changed;
   }
 
+  // the children's skin (looks::Kids)
+  bool ChildrenSection(looks::Colors &c) {
+    Heading("Children's skin");
+    if (looks::MaskState() == looks::Masks::Ready && !looks::HasKids()) {
+      Hint("This needs newer masks: update the mod builder (or copy its looks-masks folder here again).");
+      return false;
+    }
+    bool changed = false;
+    static const char *const names[4] = {"Original", "Like you", "Mix of both parents", "Like your spouse"};
+    for (int k = 0; k < 4; ++k) {
+      if (k) ImGui::SameLine();
+      if (ImGui::RadioButton(names[k], (int)c.kids == k)) c.kids = (looks::Kids)k, changed = true;
+    }
+    if (looks::HasOddEyes()) changed |= ImGui::Checkbox("One gold eye, like the Wizard", &c.kids_eye);
+    if (c.kids == looks::Kids::Original) return changed;
+    if (c.kids == looks::Kids::Mix) {
+      ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x * 0.45f);
+      changed |= ImGui::SliderFloat("Mix (you - your spouse)", &c.kids_mix, 0.f, 1.f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+    }
+    looks::KidTones t;
+    if (looks::Tones(c, &t)) {
+      const float sw = ImGui::GetFrameHeight() * 1.3f;
+      auto show = [&](const char *id, const char *label, const float *rgb) {
+        ImGui::ColorButton(id, ImVec4(rgb[0], rgb[1], rgb[2], 1), ImGuiColorEditFlags_NoAlpha | ImGuiColorEditFlags_NoTooltip, ImVec2(sw, sw));
+        ImGui::SameLine();
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted(label);
+      };
+      if (t.spouse_name.empty()) {
+        Hint("You aren't married yet: this waits until you have a child.");
+      } else {
+        show("##you", "You", t.player);
+        ImGui::SameLine(0, sw);
+        show("##child", "Your children", t.child);
+        ImGui::SameLine(0, sw);
+        show("##spouse", t.spouse_name.c_str(), t.spouse);
+      }
+    }
+    return changed;
+  }
+
   void CharacterTab() {
     const int look = looks::CurrentLook();
     Heading("Your character");
@@ -1423,6 +1464,9 @@ struct Screen {
     ImGui::PopID();
     ImGui::PushID("skin");
     changed |= SkinSection(c);
+    ImGui::PopID();
+    ImGui::PushID("kids");
+    changed |= ChildrenSection(c);
     ImGui::PopID();
     if (changed) looks::Set(c);
     ImGui::Spacing();

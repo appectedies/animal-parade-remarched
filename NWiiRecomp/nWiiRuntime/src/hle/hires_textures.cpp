@@ -84,6 +84,9 @@ struct Job {
   int id;
   std::string path, cache;  // cache: "" = no compressed copy
   bool paint = false;       // the player's colours painted on (looks.h): from the PNG, not kept compressed
+  // (the workers don't read g_entries: it can grow, RightEye)
+  uint8_t cut = 0;
+  std::string name;
 };
 
 std::vector<Entry> g_entries;
@@ -465,25 +468,26 @@ void Worker() {
     }
     Image img{job.id};
     const auto ld0 = std::chrono::steady_clock::now();
+    const std::string stem = job.cache;
     job.cache = CacheFile(job.cache, job.path);
     if (compress) {
       // the cache's copy: replaces the uncompressed texture in this run too
-      if (DecodePng(job.path, img, g_entries[job.id].cut)) {
+      if (DecodePng(job.path, img, job.cut)) {
         img = CompressBc7(img.levels[0]);
         img.id = job.id, img.upgrade = true;
         if (!WriteDds(job.cache, img)) std::cout << "[HiresTex] can't write " << job.cache << std::endl;
       }
     } else if (job.paint) {
-      if (!DecodeToPaint(job.path, img, g_entries[job.id].cut)) std::cout << "[HiresTex] can't read " << job.path << std::endl;
-      else looks::Paint(g_entries[job.id].name, img.levels[0].w, img.levels[0].h, img.levels[0].data.data()), MakeMips(img);
+      if (!DecodeToPaint(job.path, img, job.cut)) std::cout << "[HiresTex] can't read " << job.path << std::endl;
+      else looks::Paint(job.name, img.levels[0].w, img.levels[0].h, img.levels[0].data.data()), MakeMips(img);
     } else if (IsDds(job.path)) {
       if (!ReadDds(job.path, img)) std::cout << "[HiresTex] can't read " << job.path << " (BC1/BC2/BC3/BC7 DDS only)" << std::endl;
     } else if (job.cache.empty() || !ReadDds(job.cache, img)) {
-      if (!DecodePng(job.path, img, g_entries[job.id].cut)) std::cout << "[HiresTex] can't read " << job.path << std::endl;
+      if (!DecodePng(job.path, img, job.cut)) std::cout << "[HiresTex] can't read " << job.path << std::endl;
       else MakeMips(img);
       if (!img.levels.empty() && !job.cache.empty()) {
         std::lock_guard<std::mutex> lk(*g_mu);
-        g_compress.push_back({job.id, job.path, g_entries[job.id].cache});
+        g_compress.push_back({job.id, job.path, stem, false, job.cut});
         ++g_pending;
       }
     }
@@ -902,6 +906,18 @@ int Find(uint32_t w, uint32_t h, uint32_t format, const uint8_t *data, uint32_t 
   return g_entries[it->second].state == State::Failed ? -1 : it->second;
 }
 
+int RightEye(int id) {
+  if (id < 0) return -1;
+  static std::unordered_map<int, int> made;
+  if (auto it = made.find(id); it != made.end()) return it->second;
+  if (IsDds(g_entries[id].path) && !PaintableDds(g_entries[id])) return made[id] = -1;
+  Entry e;
+  e.path = g_entries[id].path, e.pack = g_entries[id].pack, e.cut = g_entries[id].cut;
+  e.name = g_entries[id].name + looks::kRightEye;
+  g_entries.push_back(std::move(e));
+  return made[id] = (int)g_entries.size() - 1;
+}
+
 GLuint Get(int id) {
   Entry &e = g_entries[id];
   e.last_use = g_clock;
@@ -920,7 +936,7 @@ GLuint Get(int id) {
     e.state = State::Loading;
     {
       std::lock_guard<std::mutex> lk(*g_mu);
-      g_load.push_back({id, e.path, "", true});
+      g_load.push_back({id, e.path, "", true, e.cut, e.name});
     }
     ++g_pending;
     g_cv->notify_one();
@@ -939,7 +955,7 @@ GLuint Get(int id) {
         StartThreads();
         {
           std::lock_guard<std::mutex> lk(*g_mu);
-          g_compress.push_back({id, e.path, cache});
+          g_compress.push_back({id, e.path, cache, false, e.cut});
         }
         ++g_pending;
         g_cv->notify_one();
@@ -954,7 +970,7 @@ GLuint Get(int id) {
   e.state = State::Loading;
   {
     std::lock_guard<std::mutex> lk(*g_mu);
-    g_load.push_back({id, e.path, cache});
+    g_load.push_back({id, e.path, cache, false, e.cut});
   }
   ++g_pending;
   g_cv->notify_one();
