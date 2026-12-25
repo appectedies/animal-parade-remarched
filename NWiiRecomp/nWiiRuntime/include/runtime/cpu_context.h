@@ -835,3 +835,12 @@ void note_null_call(uint32_t site, uint32_t lr);
 extern "C" bool nwii_call_indirect(nwii::runtime::CPUContext &ctx);
 // The same for a jump through ctr (bctr), with nesting capped; false = left to the dispatcher.
 extern "C" bool nwii_jump_indirect(nwii::runtime::CPUContext &ctx);
+// A jump to a known function's start that ends the one it's in; past the cap, left to the dispatcher.
+// (in a function of its own: the callers' shape, and so their speed profile, stays as it was)
+extern "C" int nwii_jump_depth;
+static inline void nwii_tail(nwii::runtime::CPUContext &ctx, void (*f)(nwii::runtime::CPUContext &)) {
+  if (nwii_jump_depth >= 64) return;
+  ++nwii_jump_depth;
+  f(ctx);
+  --nwii_jump_depth;
+}

@@ -333,7 +333,7 @@ std::vector<std::string> Recompiler::generate_cpp(uint32_t entry_point) {
     out << "};\n\n";
 
     out << "struct DispatchEntry { uint32_t addr; void (*f)(CPUContext&); uint8_t hle; };\n";
-    out << "static int g_jump_depth = 0;  // nesting of nwii_jump_indirect (reset by the dispatcher)\n";
+    out << "extern \"C\" { int nwii_jump_depth = 0; }  // nesting of nwii_jump_indirect, nwii_tail (reset by the dispatcher)\n";
     out << "extern const DispatchEntry g_dispatch_entries[];\n";
     out << "extern const size_t g_dispatch_count;\n\n";
     struct DispatchRec { uint32_t addr; std::string fn; bool hle; bool start = false; };
@@ -371,7 +371,7 @@ std::vector<std::string> Recompiler::generate_cpp(uint32_t entry_point) {
            "          continue;\n"
            "      }\n";
     out << "      {\n";
-    out << "        g_jump_depth = 0;\n";
+    out << "        nwii_jump_depth = 0;\n";
     out << "        process_pending_callbacks(ctx);\n";
     out << "        if (ctx.pc == 0xFFFFFFFC) {\n";
     out << "            if (!ctx.backup_stack.empty()) {\n";
@@ -546,6 +546,8 @@ std::vector<std::string> Recompiler::generate_cpp(uint32_t entry_point) {
         ++n_starts;
       }
     out << "    {0, nullptr, 0}\n};\n";
+    // (optimised, unlike the rest of this file: every virtual call in the game goes through it)
+    out << "#if defined(__clang__)\n#pragma clang optimize on\n#elif defined(__GNUC__)\n#pragma GCC optimize (\"O2\")\n#endif\n";
     out << "extern \"C\" bool nwii_call_indirect(CPUContext& ctx) {\n"
            "    using DispFn = void (*)(CPUContext&);\n"
            "    static DispFn *tbl = nullptr;\n"
@@ -569,10 +571,10 @@ std::vector<std::string> Recompiler::generate_cpp(uint32_t entry_point) {
            "    return true;\n"
            "}\n"
            "extern \"C\" bool nwii_jump_indirect(CPUContext& ctx) {\n"
-           "    if (g_jump_depth >= 64) return false;\n"
-           "    ++g_jump_depth;\n"
+           "    if (nwii_jump_depth >= 64) return false;\n"
+           "    ++nwii_jump_depth;\n"
            "    const bool ok = nwii_call_indirect(ctx);\n"
-           "    --g_jump_depth;\n"
+           "    --nwii_jump_depth;\n"
            "    return ok;\n"
            "}\n";
     out.close();
@@ -1643,8 +1645,15 @@ void Recompiler::emit_instruction(std::ostream &out,
           }
         }
         if (is_mapped) {
-          out << "    ctx.pc = 0x" << std::hex << std::uppercase << target
-              << std::dec << "; return;\n";
+          // a function that ends by jumping to another one runs it natively, then returns: left to
+          // the dispatcher, every caller above came back through it as well (17000 dispatches a
+          // tick on the farm, ~6% of the game thread). Nesting is capped, as for bctr
+          const bool hle = symbols_ && symbols_->has_symbol(target) && is_hle_function(symbols_->get_symbol(target));
+          out << "    ctx.pc = 0x" << std::hex << std::uppercase << target << std::dec;
+          if (hle)
+            out << "; nwii_jump_indirect(ctx); return;\n";
+          else
+            out << "; nwii_tail(ctx, " << target_name << "); return;\n";
         } else {
           out << "    ctx.pc = 0x" << std::hex << target << std::dec
               << "; return;\n";

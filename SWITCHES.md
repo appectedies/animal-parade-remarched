@@ -12,10 +12,10 @@ one feature off to find a fault. Those marked **(README)** are described for pla
 
 ## nWiiRecomp/src
 
-- `NWII_ALLENTRIES` - 1 when translating: every instruction, as before. _(recompiler.cpp:1129)_
-- `NWII_INSTEACH` - 1 when translating: one per instruction, as before. _(recompiler.cpp:1181)_
-- `NWII_NOHOOKS` - 1 when translating: no checks (nor tracing). _(recompiler.cpp:1102)_
-- `NWII_NORESTRICT` - 1 when translating: the old form. _(recompiler.cpp:1066)_
+- `NWII_ALLENTRIES` - 1 when translating: every instruction, as before. _(recompiler.cpp:1131)_
+- `NWII_INSTEACH` - 1 when translating: one per instruction, as before. _(recompiler.cpp:1183)_
+- `NWII_NOHOOKS` - 1 when translating: no checks (nor tracing). _(recompiler.cpp:1104)_
+- `NWII_NORESTRICT` - 1 when translating: the old form. _(recompiler.cpp:1068)_
 
 ## src/core
 
