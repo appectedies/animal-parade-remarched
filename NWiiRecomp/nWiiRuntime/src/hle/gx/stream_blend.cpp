@@ -134,6 +134,12 @@ int XfKind(uint32_t reg) {
     if (reg >= 0x101A && reg <= 0x1025) return 1;
     return 0;
 }
+// A widescreen tag (CP 0xF0, hle/ap_widescreen.cpp) of a piece narrowed about its own place in the
+// world - a nameplate, its name: kind 1, not "still" - whose low 16 bits, that place, move with it.
+// (It had to agree: the place stayed the first picture's, so across the screen a plate went only
+// 3/4 of its way in the in-between pictures and jumped the rest at each tick. Up and down, nothing
+// is narrowed.)
+bool PlaceTag(const uint8_t* p) { return p[0] == 0x08 && p[1] == 0xF0 && (p[2] & 0xBF) == 1; }
 bool TevColour(uint8_t reg) { return reg >= 0xE0 && reg <= 0xE7; }
 
 // Is y the same command as x, but for values that may differ?
@@ -151,6 +157,8 @@ bool Same(const Cursor& x, const Cursor& y) {
     case 0x61:
         // (bit 23: a constant colour or a register one)
         return TevColour(a[1]) ? a[1] == b[1] && !((a[2] ^ b[2]) & 0x80) : !std::memcmp(a, b, 5);
+    case 0x08:
+        return !std::memcmp(a, b, PlaceTag(a) ? 4 : x.len);
     default:
         return a[0] >= 0x80 ? !std::memcmp(a, b, 3) : !std::memcmp(a, b, x.len);
     }
@@ -268,6 +276,8 @@ struct BlendWalk {
             }
         } else if (a[0] == 0x61) {
             put(oa + 2, ob + 2, 1, B::Tev);
+        } else if (a[0] == 0x08) {
+            put(oa + 4, ob + 4, 1, B::S16);  // (a PlaceTag's place)
         } else if (a[0] >= 0x80) {
             const Layout& l = x.Vertex(a[0] & 7);
             const uint32_t count = a[1] << 8 | a[2];
