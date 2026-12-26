@@ -10,7 +10,7 @@
 # DEPS=<a _deps folder of an earlier kit build> uses the libraries' sources there instead of fetching.
 # The kit is optimised with kit-build/pgo.profdata when it's there, as in tools/make-release.sh
 # (KIT_PROFILE=<file> another, KIT_PROFILE= none).
-# Also needs rsvg-convert and ImageMagick (the icon) and zip. Run from the repository's top folder.
+# Also needs ImageMagick (the icon) and zip. Run from the repository's top folder.
 set -e
 usage="usage: tools/make-release-win.sh ZIG_DIR ZIG_WIN_DIR VERSION WIT_WIN_DIR WIT_SOURCE"
 zig=$(cd "${1:?$usage}" && pwd)
@@ -44,9 +44,8 @@ KIT_PROFILE=$profile sh tools/build-win.sh "$zig" nwiirecomp AnimalParade > kit-
 # (the stand-in program has no game code, so its link fails by design: only its objects are kept)
 python3 tools/kit/collect.py kit-build/win/cmake "release/kit-win-$ver" ${profile:+"$profile"}
 
-echo "== the starter (with the icon: tools/release/icon.svg as a .ico)"
-rsvg-convert -w 256 -h 256 tools/release/icon.svg -o kit-build/win/icon-256.png
-magick kit-build/win/icon-256.png -define icon:auto-resize=256,64,48,32,16 kit-build/win/starter.ico
+echo "== the starter (with the icon: tools/release/icon.png as a .ico)"
+magick tools/release/icon.png -strip -define icon:auto-resize=256,64,48,32,16 kit-build/win/starter.ico
 cp tools/release/windows/starter.rc kit-build/win/starter.rc
 "$zig/zig" cc -target x86_64-windows-gnu -O2 -municode -Wl,--subsystem,windows \
   tools/release/windows/starter.c kit-build/win/starter.rc -o kit-build/win/starter.exe

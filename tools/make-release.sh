@@ -6,7 +6,7 @@
 # WIT_DIR the unpacked official wit download (wit-v*-x86_64), WIT_SOURCE its source archive (.txz),
 # which is copied beside the tarball to be released with it (wit is GPL: its source goes along).
 # With APPIMAGE_RUNTIME (the type-2 runtime), the same folder is also packed as an AppImage
-# (tools/release/make-appimage.sh: needs mksquashfs and rsvg-convert).
+# (tools/release/make-appimage.sh: needs mksquashfs and ImageMagick).
 #
 # The kit is built with profile-guided optimisation when there is a profile: kit-build/pgo.profdata
 # (tools/kit/pgo-train.sh makes it), or KIT_PROFILE=FILE; KIT_PROFILE= (empty) builds without one.
@@ -29,7 +29,7 @@ runtime=$5
   { echo "WHEELS=<a folder with the numpy and Pillow wheels> is needed"; exit 1; }
 if [ -n "$runtime" ]; then
   [ -f "$runtime" ] || { echo "$runtime doesn't exist"; exit 1; }
-  for t in mksquashfs rsvg-convert; do command -v $t > /dev/null || { echo "the AppImage needs $t"; exit 1; }; done
+  for t in mksquashfs magick; do command -v $t > /dev/null || { echo "the AppImage needs $t"; exit 1; }; done
 fi
 name=AnimalParadeRemarched-v$ver-Linux-x64
 out=release/$name
