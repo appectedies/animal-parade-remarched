@@ -256,7 +256,7 @@ void nwii_timeline_start(int64_t base) {
 double nwii_tick_ns() { return kTickNs; }
 
 static void PresentLoop(SDL_Window *window, SDL_GLContext pctx) {
-  constexpr size_t kRingKeep = 13;  // (pictures waiting at most: the renderer keeps 16, renderer_gl.cpp kDisplayRing)
+  constexpr size_t kRingKeep = 13;  // (pictures waiting at most: the renderer keeps 20, renderer_gl.cpp kDisplayRing)
   SDL_GL_MakeCurrent(window, pctx);
   SDL_GL_SetSwapInterval(1);
   extern uint64_t nwii_pictures_published();
@@ -280,7 +280,7 @@ static void PresentLoop(SDL_Window *window, SDL_GLContext pctx) {
   auto log_at = std::chrono::steady_clock::now();
   static const bool tlog = std::getenv("NWII_TIMEDLOG") != nullptr;
   uint64_t seen = 0;
-  int64_t cur = -1;
+  int64_t cur = -1, gone = -1;  // (the picture up; the last one found gone)
   const auto t0 = std::chrono::steady_clock::now();
   auto shown_at = t0;
   while (!s_present_stop) {
@@ -374,14 +374,24 @@ static void PresentLoop(SDL_Window *window, SDL_GLContext pctx) {
     }
     int dw = 0, dh = 0;
     SDL_GL_GetDrawableSize(window, &dw, &dh);
+    GLuint tex = 0;
+    GLsync fence = nullptr;
+    unsigned w = 0, h = 0;
+    const bool have = cur >= 0 && nwii_picture((uint64_t)cur, &tex, &fence, &w, &h);
+    if (cur >= 0 && !have) {
+      // The picture up is gone: the game was held (an outfit loading), the timeline moved later, and
+      // the renderer used its place again before the next one was due. What the window shows stays
+      // (a swap here showed a black picture)
+      if (tlog && cur != gone) std::printf("[TIMED] picture %lld gone while up, %zu waiting\n", (long long)cur, waiting.size());
+      gone = cur;
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+      continue;
+    }
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     glViewport(0, 0, dw, dh);
     glClearColor(0, 0, 0, 1);
     glClear(GL_COLOR_BUFFER_BIT);
-    GLuint tex = 0;
-    GLsync fence = nullptr;
-    unsigned w = 0, h = 0;
-    if (cur >= 0 && dw > 0 && dh > 0 && nwii_picture((uint64_t)cur, &tex, &fence, &w, &h)) {
+    if (have && dw > 0 && dh > 0) {
       if (fence) glWaitSync(fence, 0, GL_TIMEOUT_IGNORED);
       glBindFramebuffer(GL_READ_FRAMEBUFFER, read_fbo);
       glFramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, tex, 0);
