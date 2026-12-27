@@ -31,8 +31,21 @@ def load_model(path):
     return images, [names[k] if k < len(names) and names[k] else str(k) for k in range(len(images))]
 
 
+def game_size(w, h, original=None):
+    """The size to give a w x h picture so the game's own texture format takes it (powers of two up to
+    1024): as it is when it fits, else the original texture's shape, just big enough to keep the detail."""
+    if (w, h) == original or all(v in (8, 16, 32, 64, 128, 256, 512, 1024) for v in (w, h)):
+        return w, h
+    ow, oh = original or (8, 8)
+    while (ow < w or oh < h) and max(ow, oh) * 2 <= 1024:
+        ow, oh = ow * 2, oh * 2
+    return ow, oh
+
+
 class TexturePanel(QWidget):
     changed = Signal()
+    built = False          # the PNGs are built into game files (Dolphin too): sizes must be powers of two
+    export_prefix = ""     # put before exported files' names
 
     def __init__(self, parent=None, first_column="Texture"):
         super().__init__(parent)
@@ -74,13 +87,14 @@ class TexturePanel(QWidget):
         lay.addLayout(side)
 
     # ---- contents
-    def set_model(self, images, names, textures, folder, labels=None):
-        """images/names: the game model's textures; textures: {name: PNG path in the mod's folder}."""
+    def set_model(self, images, names, textures, folder, labels=None, start=None):
+        """images/names: the game model's textures; textures: {name: PNG path in the mod's folder};
+        start: the texture to select."""
         self.images, self.names = images, names
         self.textures = dict(textures or {})
         self.folder = Path(folder)
         self.labels = labels or {}
-        self._fill()
+        self._fill(start)
 
     def value(self):
         return dict(self.textures)
@@ -133,7 +147,7 @@ class TexturePanel(QWidget):
             return
         from PIL import Image
         safe = self.names[k].replace(":", "_").replace("/", "_")
-        path, _ = QFileDialog.getSaveFileName(self, "Export texture", str(self.folder / f"{safe}.png"),
+        path, _ = QFileDialog.getSaveFileName(self, "Export texture", str(self.folder / f"{self.export_prefix}{safe}.png"),
                                               "PNG images (*.png)")
         if path:
             Image.fromarray(self.images[k], "RGBA").save(path)
@@ -158,6 +172,10 @@ class TexturePanel(QWidget):
         if not path:
             return
         p = Path(path).resolve()
+        if self.built:
+            p = self._sized(p, self.images[k])
+            if p is None:
+                return
         try:
             rel = p.relative_to(self.folder.resolve())
         except ValueError:   # keep the mod's files together: copy it into the mod's folder
@@ -170,6 +188,26 @@ class TexturePanel(QWidget):
         self.textures[self.names[k]] = rel.as_posix()
         self._fill(k)
         self.changed.emit()
+
+    def _sized(self, p, original):
+        """p, or a resized copy in the mod's folder when the game can't take its size; None: don't use it."""
+        from PIL import Image
+        try:
+            with Image.open(p) as im:
+                im = im.convert("RGBA")
+        except OSError:
+            QMessageBox.warning(self, "Not an image", f"{p.name} couldn't be read as an image.")
+            return None
+        size = game_size(*im.size, None if original is None else (original.shape[1], original.shape[0]))
+        if im.size == size:
+            return p
+        out = self.folder / f"{p.stem}_{size[0]}x{size[1]}.png"
+        if QMessageBox.question(self, "Resize it?", f"{p.name} is {im.width}x{im.height}. The game needs widths and "
+                                f"heights of 8, 16, 32, 64, 128, 256, 512 or 1024.\n\nUse a copy resized to "
+                                f"{size[0]}x{size[1]} ({out.name})? Your picture stays as it is.") != QMessageBox.Yes:
+            return None
+        im.resize(size, Image.LANCZOS).save(out)
+        return out.resolve()
 
     def _reset(self):
         k = self.current()

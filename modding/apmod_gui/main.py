@@ -40,12 +40,12 @@ PORT_ONLY = {"talk_rules", "seed_mixes", "texture_pack", "script"}
 EDITABLE_HERE = {"items", "shops", "recipes", "recipe_pages", "recipe_dishes", "crops", "forage_tables",
                  "forage_spots", "mines", "identify", "messages", "talk_chances", "talk_expressions", "talk_how_often",
                  "talk_rules", "seed_mixes", "texture_pack", "schedules", "settings", "fishing",
-                 "furniture", "furniture_models", "house_themes", "clothes", "textures",
+                 "item_models", "furniture", "furniture_models", "house_themes", "clothes", "textures",
                  "accessories", "accessory_models"}
 META = {"name", "description", "enabled", "priority", "author", "version"}
 # the sections each editor reads and writes (an editor whose sections use mod settings is read-only)
 EDITOR_SECTIONS = {
-    "items": ("items",), "shops": ("shops",), "recipes": ("recipes", "recipe_groups", "recipe_pages", "recipe_dishes"),
+    "items": ("items", "item_models"), "shops": ("shops",), "recipes": ("recipes", "recipe_groups", "recipe_pages", "recipe_dishes"),
     "crops": ("crops", "seed_mixes"), "forage": ("forage_tables", "forage_spots"), "fishing": ("fishing",),
     "furniture": ("furniture", "furniture_models"), "house_themes": ("house_themes",),
     "clothes": ("clothes", "textures", "accessories", "accessory_models"), "mines": ("mines",),

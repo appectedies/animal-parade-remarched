@@ -41,8 +41,11 @@ config.toml (and the folder chosen in the game's Mods tab); **Settings** changes
   stamina, category and earnings row, and each villager's gift value, with the reaction it gives
   (love, like, neutral, dislike, hate). Villager names come from your game's people table. "Make a copy
   of another item" turns a slot into a copy (`copy_from`: model, icon and gift values included).
+  **"Change look…"** gives the item its own look, in Dolphin and in the port: pick the item it's shaped
+  like, export the marked texture, paint over it and use your PNG (one of another size is resized to what
+  the game takes, if you agree). Only this item changes; the one it was copied from stays as it is.
   "Show advanced fields" shows the crop link, model reference and the undecoded fields. Saving
-  writes `"items"`, only what differs from the game (or from the copied item).
+  writes `"items"`, only what differs from the game (or from the copied item), and `"item_models"`.
 - **Shops:** pick a shop and change prices, seasons, names and descriptions, remove entries, or add
   items (copying another entry's unlock conditions). Changed entries are highlighted. "Same changes
   for the phone order" writes them to the phone-order copies of the shop too. Saving writes the

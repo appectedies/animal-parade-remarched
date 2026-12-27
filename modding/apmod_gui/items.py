@@ -1,6 +1,6 @@
 """Item editor: names, descriptions, prices, stamina, category and gift values, as the mod leaves
 them; saving writes the mod's "items" entries (only what differs from the disc, or from the item a
-new one copies with "copy_from")."""
+new one copies with "copy_from") and "item_models" (items with their own look)."""
 
 import copy
 
@@ -12,6 +12,8 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog,
                                QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget, QScrollArea)
 
 from apmod import patch, item_dat
+from .item_look import ItemModels, LookDialog, model_name
+from .model_textures import to_pixmap
 from .widgets import ItemPicker
 
 NAME_MAX = item_dat.NAME // 2 - 1          # 31 characters
@@ -36,8 +38,9 @@ def is_free(item):
 class State:
     """The item table as the mod leaves it, plus which items it copies from which."""
 
-    def __init__(self, base_doc, mod_items, mod_name="mod"):
+    def __init__(self, base_doc, mod_items, mod_name="mod", models=None):
         self.base = base_doc
+        self.models = copy.deepcopy(models or {})
         self.doc = copy.deepcopy(base_doc)
         patch.apply_items(self.doc, mod_items or {}, mod_name)
         self.copy_from = {int(k): int(v["copy_from"]) for k, v in (mod_items or {}).items()
@@ -58,7 +61,28 @@ class State:
     def set_gift(self, i, villager, value):
         item_dat.set_gifts(self.doc, i, {villager: value})
 
+    # ---- looks ("item_models")
+    def users(self, name):
+        return [it["id"] for it in self.doc["items"] if it.get("model") == name]
+
+    def set_look(self, i, ref, spec, name):
+        """Item i shows model-table entry ref, or its own model (spec, under that name)."""
+        it = self.doc["items"][i]
+        if spec is None:
+            self.drop_look(i)
+        else:
+            it["model"] = name
+            self.models[name] = spec
+        it["model_ref"] = ref
+
+    def drop_look(self, i):
+        """Item i without its own model, which goes too when no other item uses it (its PNGs stay)."""
+        name = self.doc["items"][i].pop("model", None)
+        if name is not None and not self.users(name):
+            self.models.pop(name, None)
+
     def make_copy(self, i, src):
+        self.drop_look(i)
         base = copy.deepcopy(self.base["items"][src])
         base["id"] = i
         base.pop("_name_slot", None)
@@ -68,6 +92,7 @@ class State:
         self.copy_from[i] = src
 
     def undo(self, i):
+        self.drop_look(i)
         self.doc["items"][i] = copy.deepcopy(self.base["items"][i])
         item_dat.set_gifts(self.doc, i, item_dat.gifts(self.base, i))
         self.copy_from.pop(i, None)
@@ -115,6 +140,7 @@ class ItemEditor(QWidget):
         self.state = State(self.base, {})
         self._dirty = self._loading = False
         self.villagers = data.villagers()
+        self.item_models = ItemModels(data.files, self.base)
 
         # category labels with examples from the game's own items
         self.cat_examples = {}
@@ -189,6 +215,20 @@ class ItemEditor(QWidget):
         form.addRow("Stamina", self.d_stamina)
         form.addRow("Category", self.d_cat)
         form.addRow("Earnings", self.d_earn)
+        look = QHBoxLayout()
+        self.d_look = QLabel()
+        self.d_look.setFixedSize(52, 52)
+        self.d_look.setAlignment(Qt.AlignCenter)
+        self.d_look.setStyleSheet("background: #808080;")
+        self.d_look_text = QLabel()
+        self.d_look_text.setWordWrap(True)
+        self.b_look = QPushButton("Change look…")
+        self.b_look.setToolTip("Give this item its own texture (or another item's shape)")
+        self.b_look.clicked.connect(self._look)
+        look.addWidget(self.d_look)
+        look.addWidget(self.d_look_text, 1)
+        look.addWidget(self.b_look)
+        form.addRow("Look", look)
         self.adv_toggle = QCheckBox("Show advanced fields")
         adv = QWidget()
         af = QFormLayout(adv)
@@ -293,7 +333,7 @@ class ItemEditor(QWidget):
         self.error = ""
         items = (mod.doc.get("items") if mod else None) or {}
         try:
-            self.state = State(self.base, items, mod.name if mod else "mod")
+            self.state = State(self.base, items, mod.name if mod else "mod", mod.doc.get("item_models") if mod else None)
         except (patch.PatchError, ValueError) as e:
             self.state, self.error = State(self.base, {}), str(e)
         others = [m.name for m in all_mods if m is not mod and m.enabled and m.doc.get("items")]
@@ -363,7 +403,7 @@ class ItemEditor(QWidget):
             src = self.state.copy_from.get(i)
             head = f"<b>Item {i}</b>"
             if src is not None:
-                head += f" — a copy of {self.data.item_name(src)} ({src}): shows its model and icon"
+                head += f" — a copy of {self.data.item_name(src)} ({src})"
             elif is_free(self.base["items"][i]):
                 head += " — a free slot. Use \"Make a copy of another item\" to start a new item from one."
             self.d_head.setText(head)
@@ -380,12 +420,65 @@ class ItemEditor(QWidget):
             self.d_earn.setCurrentIndex(self.d_earn.findData(it["earnings"]))
             for f, sp in self.d_adv.items():
                 sp.setValue(it[f])
+            self._show_look(i)
             gifts = self.state.gifts(i)
             for r, (n, _) in enumerate(sorted(self.villagers.items())):
                 self.gift_spins[n].setValue(gifts[n])
                 self._gift_cell(r, gifts[n])
             self.b_undo.setEnabled(bool(self.state.changed(i)))
         self._loading = False
+
+    def _show_look(self, i):
+        """The texture the item shows, small, and whose it is."""
+        it = self.state.doc["items"][i]
+        name = it.get("model")
+        spec = self.state.models.get(name)
+        path, level = self.item_models.entry(it["model_ref"])
+        img, text = None, "The game's"
+        try:
+            if spec is not None:
+                own = self.item_models.path(str(spec.get("copy_from", "")))
+                path = own if own.is_file() else path
+            images, names = self.item_models.load(path) if path else ([], [])
+            if level < len(images):
+                img = images[level]
+                png = (spec or {}).get("textures", {}).get(names[level]) or (spec or {}).get("textures", {}).get(str(level))
+                if png:
+                    from apmod.model_write import load_png
+                    text, img = f"Its own: {png}", None
+                    img = load_png(self.mod.folder / png)
+                elif spec is not None:
+                    text = "Its own model"
+        except OSError:
+            text += " (missing)"
+        except ValueError:
+            text = "(couldn't read its model)"
+        if name is not None and spec is None:
+            text = f"The model \"{name}\", which this mod doesn't have"
+        elif spec is None and it["model_ref"] != self.state.reference(i)[0]["model_ref"]:
+            text = "Another item's"
+        self.d_look.clear()
+        if img is not None:
+            self.d_look.setPixmap(to_pixmap(img, 48))
+        self.d_look_text.setText(text)
+
+    def _look(self):
+        i = self.current()
+        if i is None or self.mod is None:
+            return
+        dlg = LookDialog(self, i)
+        if dlg.exec() != QDialog.Accepted:
+            return
+        ref, spec = dlg.result_look()
+        it = self.state.doc["items"][i]
+        old = (it["model_ref"], it.get("model"), self.state.models.get(it.get("model")))
+        name = it.get("model")
+        if spec is not None and name not in self.state.models:
+            name = model_name(self.mod.folder, it, self.state.models)
+        self.state.set_look(i, ref, spec, name)
+        if old != (ref, it.get("model"), self.state.models.get(it.get("model"))):
+            self._changed(i)
+        self._row_picked()
 
     def _gift_cell(self, r, v):
         tier = item_dat.gift_tier(v)
@@ -415,6 +508,8 @@ class ItemEditor(QWidget):
             return
         self.state.doc["items"][i][field] = value
         self.state.doc["items"][i].pop(f"_{field}_slot", None)
+        if field == "model_ref":
+            self._show_look(i)
         self._changed(i)
 
     def _gift(self, n, v):
@@ -505,6 +600,10 @@ class ItemEditor(QWidget):
             self.mod.doc["items"] = out
         else:
             self.mod.doc.pop("items", None)
+        if self.state.models:
+            self.mod.doc["item_models"] = copy.deepcopy(self.state.models)
+        else:
+            self.mod.doc.pop("item_models", None)
         self.mod.save()
         self._set_dirty(False)
         return True
