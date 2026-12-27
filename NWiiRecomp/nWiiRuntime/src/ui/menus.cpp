@@ -1573,6 +1573,13 @@ struct Screen {
   }
 
   void ControlsTab() {
+    {
+      static const char *const kinds[] = {"The game's own (Wii)", "Your keys or controller", "Your keys or Xbox buttons",
+                                          "Your keys or PlayStation buttons", "Your keys or Nintendo buttons",
+                                          "Your keys or Steam Deck buttons"};
+      ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x * 0.45f);
+      if (ImGui::Combo("Button pictures in the game", &settings::Get().button_pictures, kinds, 6)) settings::Save();
+    }
     const float half = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) / 2;
     for (int d = 0; d < 2; ++d) {
       if (d) ImGui::SameLine();

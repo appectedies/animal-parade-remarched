@@ -52,6 +52,7 @@ add_library(nwiiruntime STATIC
     src/hle/ap_kpad.cpp
     src/hle/ap_menumouse.cpp
     src/hle/ap_transitions.cpp
+    src/hle/ap_prompts.cpp
     src/hle/ap_clothes.cpp
     src/hle/ap_looks.cpp
     src/hle/ax_dsp.cpp

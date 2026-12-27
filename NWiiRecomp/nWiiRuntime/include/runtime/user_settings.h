@@ -22,6 +22,7 @@
 //   [photos]    save = false (the camera's pictures not saved as PNGs), folder = "<where they go>",
 //               camera_boost = true/false (the camera's view drawn at twice the resolution)
 //   [mods]      folder = "<the mods folder>" (in place of config.toml's)
+//   [controls]  button_pictures = "auto" (the game's button pictures shown as the player's; prompts.h)
 //   [controls.keyboard], [controls.controller]   changed buttons (controls.h)
 #pragma once
 #include <string>
@@ -49,6 +50,9 @@ struct User {
   int camera_boost = -1;    // the camera's view at twice the resolution: 1 on, 0 off, -1 the default (CameraBoost)
   bool quick_fade = false;  // map changes: the music's fade-out before loading shortened (ap_transitions.cpp)
   int area_card = 0;        // map changes: the place's name card 0 as the game shows it, 1 briefly, 2 not at all
+  // the game's button pictures ([controls] button_pictures): 0 its own, 1 the player's keys or controller
+  // buttons ("auto"), 2-5 the same with the controller taken for an "xbox", "playstation", "nintendo", "deck"
+  int button_pictures = 0;
   bool skip_opening = false;  // the wrist strap warning and the logos before the title left out (ap_transitions.cpp)
   std::vector<std::string> packs;  // config.toml's texture packs (Config's list is emptied when off)
 };
@@ -79,6 +83,7 @@ bool HidePrompts();
 bool ShowFps();
 bool QuickFade();  // (bools/ints the menu sets; read by the game thread's hooks)
 int AreaCard();
+int ButtonPictures();  // (NWII_PROMPTS=0-5)
 bool SkipOpening();  // (NWII_SKIPOPENING=0/1)
 float HudScale();
 // Anti-aliasing samples the game started with (0 = off; NWII_MSAA overrides the setting)

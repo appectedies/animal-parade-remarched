@@ -34,6 +34,7 @@
 #include "input/input_manager.h"
 #include <SDL.h>
 #include "runtime/controls.h"
+#include "runtime/prompts.h"
 #include <atomic>
 #include <cmath>
 #include <cstring>
@@ -229,6 +230,23 @@ class ApKpadSource : public input::IInputSource {
 public:
     void update(input::GameCubePadState*, input::WiimoteState*) override {
         Channel ch[4];
+        // NWII_TESTPAD=<vendor>:<product> (hex): a controller that isn't there, with that USB id (tests:
+        // which buttons are shown for which kind)
+        static const bool test_pad = [] {
+            unsigned v = 0, p = 0;
+            const char* e = std::getenv("NWII_TESTPAD");
+#if SDL_VERSION_ATLEAST(2, 24, 0)
+            if (e && std::sscanf(e, "%x:%x", &v, &p) == 2) {
+                SDL_VirtualJoystickDesc d{};
+                d.version = SDL_VIRTUAL_JOYSTICK_DESC_VERSION, d.type = SDL_JOYSTICK_TYPE_GAMECONTROLLER;
+                d.naxes = SDL_CONTROLLER_AXIS_MAX, d.nbuttons = SDL_CONTROLLER_BUTTON_MAX;
+                d.vendor_id = (Uint16)v, d.product_id = (Uint16)p, d.name = "Test controller";
+                if (SDL_JoystickAttachVirtualEx(&d) < 0) std::printf("[INPUT] no test controller: %s\n", SDL_GetError());
+            }
+#endif
+            return e != nullptr;
+        }();
+        (void)test_pad;
         const Uint8* k = SDL_GetKeyboardState(nullptr);
         int mx = 0, my = 0;
         uint32_t mouse = SDL_GetMouseState(&mx, &my);
@@ -294,6 +312,7 @@ public:
         SDL_GameController* pad = nullptr;
         for (int i = 0; i < SDL_NumJoysticks() && !pad; ++i)
             if (SDL_IsGameController(i)) pad = open_pad(i);
+        prompts::Update(pad);  // (the button pictures)
 
         if (pad) {
             Channel& c = ch[0];

@@ -8,6 +8,7 @@
 #include "runtime/texture_cache_gl.h"
 #include "runtime/hires_textures.h"
 #include "runtime/looks.h"
+#include "runtime/prompts.h"
 #include "runtime/cpu_context.h"
 namespace nwii::runtime { extern MMU* g_mmu; }
 void nwii_forget_tex_mode(GLuint tex);  // gx/renderer_gl.cpp
@@ -266,6 +267,8 @@ GLuint TextureCache::get_texture(CPUContext& ctx, const gx::TexStage& stage, boo
         if (it->second.eye && has_right_eye) *has_right_eye = true;
         if (it->second.baby) looks::SawOtherBaby();
         last_use[it->second.tex] = ++use_clock;
+        if (it->second.prompt >= 0)
+            if (GLuint t = prompts::Get(it->second.prompt)) return t;
         if (it->second.hd >= 0)
             if (GLuint hd = hires::Get(it->second.hd)) return hd;
         return it->second.tex;
@@ -293,6 +296,10 @@ GLuint TextureCache::get_texture(CPUContext& ctx, const gx::TexStage& stage, boo
         else if (known) look = gen, baby = looks::IsOtherBaby(name), eye = looks::HasRightEye(name),
                         looks::Paint(right_eye ? name + looks::kRightEye : name, (int)stage.width, (int)stage.height, (uint8_t*)img.data);
     }
+    // the game's button pictures: drawn as the player's own (prompts.h)
+    int prompt = -1;
+    if (prompts::SheetSize(stage.width, stage.height))
+        if ((prompt = prompts::SheetOf(dolphin_name(ctx, stage))) >= 0) prompts::Keep(prompt, (const uint8_t*)img.data);
     // NWII_TEXDUMP=<hex addr>: save that texture (decoded RGBA) as a PAM next to the run
     if (const char* td = std::getenv("NWII_TEXDUMP")) {
         // comma-separated list allowed; each address is dumped once
@@ -335,9 +342,11 @@ GLuint TextureCache::get_texture(CPUContext& ctx, const gx::TexStage& stage, boo
         hd = hires::Find(stage.width, stage.height, stage.format, data, size, gx::g_state.tlutMem + tl_off, entries);
         if (right_eye) hd = hires::RightEye(hd);
     }
-    cache[key] = {tex, hd, look, baby, eye};
+    cache[key] = {tex, hd, look, baby, eye, prompt};
     if (eye && has_right_eye) *has_right_eye = true;
     last_use[tex] = ++use_clock;
+    if (prompt >= 0)
+        if (GLuint t = prompts::Get(prompt)) return t;
     if (hd >= 0)
         if (GLuint t = hires::Get(hd)) return t;
     return tex;

@@ -119,7 +119,7 @@ private:
     // tex: the decoded game texture; hd: its replacement (hires_textures.h), or -1
     // look: -1 not the player's, -2 a size the player's textures have but not known yet (the game's
     // texture list is still read), else the looks.h generation it was painted for (painted again when that changes)
-    struct Entry { GLuint tex; int hd; int64_t look = -1; bool baby = false; bool eye = false; };  // (baby: looks::IsOtherBaby; eye: HasRightEye)
+    struct Entry { GLuint tex; int hd; int64_t look = -1; bool baby = false; bool eye = false; int prompt = -1; };  // (baby: looks::IsOtherBaby; eye: HasRightEye; prompt: prompts::SheetOf)
     void refresh_look(CPUContext& ctx, const gx::TexStage& stage, Entry& e, bool right_eye);
     std::unordered_map<TextureKey, Entry, TextureKeyHash> cache;
     struct EfbTexture { GLuint tex; uint32_t bytes; uint32_t sig; uint64_t checked_gen = 0; };

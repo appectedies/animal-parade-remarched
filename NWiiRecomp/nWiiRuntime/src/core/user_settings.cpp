@@ -26,6 +26,8 @@ struct Base {
   std::string mods_folder;
 } g_base;
 
+// ([controls] button_pictures, by number)
+const char *const kButtonPictures[] = {"game", "auto", "xbox", "playstation", "nintendo", "deck"};
 std::string InterpName(bool on, bool always) { return !on ? "off" : always ? "always" : "auto"; }
 
 }  // namespace
@@ -78,6 +80,9 @@ void Load() {
     if (auto h = t["graphics"]["hud_size"].value<int64_t>()) g_user.hud_size = std::clamp((int)*h, 50, 100);
     if (auto d = t["mods"]["folder"].value<std::string>()) g_user.mods_dir = *d;
     if (const toml::table *c = t["controls"].as_table()) controls::Load(*c);
+    if (auto b = t["controls"]["button_pictures"].value<std::string>())
+      for (int i = 0; i < 6; ++i)
+        if (*b == kButtonPictures[i]) g_user.button_pictures = i;
   } catch (const toml::parse_error &e) {
     std::cerr << "[Settings] " << path << ": " << e << std::endl;
   }
@@ -130,6 +135,10 @@ bool ShowFps() {
 }
 bool QuickFade() { return g_user.quick_fade; }
 int AreaCard() { return g_user.area_card; }
+int ButtonPictures() {
+  static const char *e = std::getenv("NWII_PROMPTS");
+  return e ? std::clamp(std::atoi(e), 0, 5) : g_user.button_pictures;  // (an int the menu sets)
+}
 bool SkipOpening() {
   static const char *e = std::getenv("NWII_SKIPOPENING");
   return e ? std::atoi(e) != 0 : g_user.skip_opening;
@@ -156,6 +165,7 @@ bool Save() {
   const Config &c = Config::get();
   toml::table t, game, gfx, tex, launcher, audio, photos, mods, ctl;
   controls::Save(ctl);
+  if (g_user.button_pictures) ctl.insert("button_pictures", kButtonPictures[std::clamp(g_user.button_pictures, 0, 5)]);
   // (RecompLauncher shows these settings on the game's page, read from this file: all of them are written
   // for it, as what one left out stands for differs between a Steam Deck and a PC)
   const bool all = std::getenv("RECOMPLAUNCHER_DATA") != nullptr;

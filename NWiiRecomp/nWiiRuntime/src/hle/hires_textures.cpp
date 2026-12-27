@@ -1009,6 +1009,7 @@ void Pump() {
 }
 
 bool IsHires(GLuint tex) { return g_hires_tex.count(tex) != 0; }
+void MarkHires(GLuint tex) { g_hires_tex.insert(tex); }
 
 const std::string &CacheDir() { return g_cache_dir; }
 

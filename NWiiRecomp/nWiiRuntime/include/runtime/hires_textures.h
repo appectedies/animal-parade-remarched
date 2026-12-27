@@ -59,6 +59,8 @@ std::string ReadableOf(const std::string& dolphin_name);
 
 // whether tex is a replacement (it has mipmaps)
 bool IsHires(GLuint tex);
+// GL thread: tex, made elsewhere, is one too (prompts.h)
+void MarkHires(GLuint tex);
 
 // the texture cache's folder ("" = none; ReadableNames keeps its list there)
 const std::string &CacheDir();
