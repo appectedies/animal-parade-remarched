@@ -3,13 +3,14 @@ entries (only the fields that differ from the disc). Ingredients are groups ("an
 lists of items, which apmod.py turns into new groups."""
 
 import copy
+import html
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QBrush, QColor
 from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog, QDialogButtonBox,
                                QFormLayout, QGroupBox, QPlainTextEdit, QHBoxLayout, QHeaderView, QInputDialog, QLabel, QLineEdit,
                                QListWidget, QListWidgetItem, QMessageBox, QPushButton, QSpinBox,
-                               QSplitter, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
+                               QScrollArea, QSplitter, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
 from apmod import patch
 from .gamedata import UTENSILS
@@ -158,6 +159,8 @@ class RecipeEditor(QWidget):
         self.b_ing_down = QPushButton("↓")
         for b in (self.b_ing_item, self.b_ing_group, self.b_ing_edit, self.b_ing_del, self.b_ing_up, self.b_ing_down):
             ib.addWidget(b)
+        for b in (self.b_ing_up, self.b_ing_down):
+            b.setFixedWidth(36)
         ib.addStretch(1)
         # (not connected directly: clicked's "checked" value would arrive as replace_row)
         self.b_ing_item.clicked.connect(lambda: self._ing_add_items())
@@ -185,8 +188,14 @@ class RecipeEditor(QWidget):
 
         split = QSplitter(Qt.Vertical)
         split.addWidget(self.table)
-        split.addWidget(det)
-        split.setStretchFactor(0, 3)
+        scroll = QScrollArea()   # (in a small window the page's fields would be squeezed into each other)
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QScrollArea.NoFrame)
+        scroll.setWidget(det)
+        split.addWidget(scroll)
+        split.setStretchFactor(0, 2)
+        split.setStretchFactor(1, 3)
+        split.setSizes([200, 300])
         lay = QVBoxLayout(self)
         lay.addLayout(top)
         lay.addWidget(split, 1)
@@ -500,7 +509,7 @@ def _build_page_box(self):
     self.p_utensil = QLineEdit()
     self.p_utensil.setMaxLength(pagemod.LINE_MAX)
     self.p_lines = QPlainTextEdit()
-    self.p_lines.setFixedHeight(110)
+    self.p_lines.setFixedHeight(80)
     self.p_lines.setToolTip(f"One ingredient per line, up to {pagemod.MAX_LINES} lines of {pagemod.LINE_MAX} characters")
     form.addRow("Number", self.p_number)
     form.addRow("Title", self.p_title)
@@ -516,9 +525,11 @@ def _build_page_box(self):
         row.addWidget(b)
     row.addStretch(1)
     lay.addLayout(row)
-    lay.addWidget(QLabel("Cooking these also teaches it (other quality tiers):"))
+    self.p_teach = QLabel()
+    self.p_teach.setWordWrap(True)
+    lay.addWidget(self.p_teach)
     self.p_dishes = QListWidget()
-    self.p_dishes.setFixedHeight(70)
+    self.p_dishes.setFixedHeight(56)
     lay.addWidget(self.p_dishes)
     row = QHBoxLayout()
     self.b_dish_add = QPushButton("Add dish…")
@@ -576,6 +587,7 @@ def _show_page(self):
             w.clear()
         self.p_lines.clear()
         self.p_dishes.clear()
+        self.p_teach.clear()
         self.p_hint.clear()
         self._loading = loading
         return
@@ -595,6 +607,9 @@ def _show_page(self):
         self.p_lines.clear()
         self.p_status.setText("<b>No page.</b> Without one this recipe isn't listed in the utensil's "
                               "recipe book and cooking it teaches nothing. Add one:")
+    self.p_teach.setText((f"Cooking <b>{html.escape(self.data.item_name(page['dish']))}</b> already teaches this recipe. "
+                          "Add only others, like its higher-quality versions:") if has else
+                         "Other dishes that teach it too:")
     self.p_dishes.clear()
     for dish, mine in self.pages.dishes_for(n, r["dish"]):
         it = QListWidgetItem(f"{dish}  {self.data.item_name(dish)}" + ("  (this mod)" if mine else ""))
@@ -726,7 +741,23 @@ def _dish_add(self):
     f.addRow(bb)
     if dlg.exec() != QDialog.Accepted or pick.item_id() is None:
         return
-    self.pages.add_dish(pick.item_id(), n)
+    dish, name = pick.item_id(), self.data.item_name(pick.item_id())
+    if dish == page["dish"]:
+        QMessageBox.information(self, "Already teaches it", f"{name} is this page's own dish: cooking it already teaches "
+                                "the recipe, so there's nothing to add.\n\nThis list is for other dishes that should "
+                                "teach it too, such as higher-quality versions.")
+        return
+    other = self.pages.taught().get(dish)
+    if other == n:
+        QMessageBox.information(self, "Already teaches it", f"Cooking {name} already teaches this recipe.")
+        return
+    if other is not None:
+        old = self.pages.page(other)[0]
+        if QMessageBox.question(self, "Teaches another recipe", f"Cooking {name} teaches recipe {other}"
+                                + (f" ({old['title']})" if old else "") + " now. A dish can teach only one recipe.\n\n"
+                                f"Make it teach recipe {n} ({page['title']}) instead?") != QMessageBox.Yes:
+            return
+    self.pages.add_dish(dish, n)
     self._show_page()
     self._set_dirty(True)
 

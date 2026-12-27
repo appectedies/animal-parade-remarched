@@ -59,7 +59,7 @@ config.toml (and the folder chosen in the game's Mods tab); **Settings** changes
   table of which dish teaches which recipe): title, subtitle, utensil and ingredient lines. Editing a
   game page makes the mod replace it; a recipe without a page gets "Add a page", filled in from the
   dish and ingredients (ingredient groups take the names the game's pages use, like "Fish"). Other
-  quality tiers can be set to teach the same recipe. Saving writes `"recipe_pages"` and
+  quality tiers can be set to teach the same recipe (the page's own dish always does). Saving writes `"recipe_pages"` and
   `"recipe_dishes"`. To sell the recipe, add its number on a shop's Recipes tab.
 - **Crops:** every crop row: type, season, regrowing, the four harvest items, days per growth
   stage (one row for every growth speed, or five) and field models per stage. "Make a new crop
