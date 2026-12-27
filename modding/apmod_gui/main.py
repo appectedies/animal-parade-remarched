@@ -8,7 +8,7 @@ import zipfile
 from pathlib import Path
 
 from PySide6.QtCore import Qt, QProcess, QProcessEnvironment, QUrl, QTimer
-from PySide6.QtGui import QAction, QDesktopServices, QKeySequence, QFontDatabase, QColor, QBrush, QTextCursor
+from PySide6.QtGui import QAction, QDesktopServices, QKeySequence, QFontDatabase, QColor, QBrush, QIcon, QPixmap, QTextCursor
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QDialog, QDialogButtonBox,
                                QFileDialog, QFormLayout, QHBoxLayout, QHeaderView, QLabel, QLineEdit,
                                QMainWindow, QMenu, QMessageBox, QPlainTextEdit, QPushButton, QScrollArea, QSpinBox, QSplitter,
@@ -775,9 +775,24 @@ class MainWindow(QMainWindow):
         self.reload()
 
 
+def window_icon():
+    """The program's icon in the usual sizes (each made smoothly from the big picture)."""
+    icon, big = QIcon(), QPixmap(str(Path(__file__).with_name("icon.png")))
+    if not big.isNull():
+        for size in (16, 24, 32, 48, 64, 128, 256):
+            icon.addPixmap(big.scaled(size, size, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+    return icon
+
+
 def main():
+    if sys.platform == "win32":   # (else the taskbar counts the window as Python's, with Python's icon)
+        import ctypes
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("appectedies.AnimalParadeModManager")
     app = QApplication(sys.argv)
     app.setApplicationName("Animal Parade Mod Manager")
+    if envmod.STANDALONE:
+        app.setDesktopFileName("animal-parade-mod-manager")   # (its .desktop file, when it's installed)
+    app.setWindowIcon(window_icon())
     w = MainWindow()
     w.show()
     return app.exec()
