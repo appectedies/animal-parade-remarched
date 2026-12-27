@@ -114,6 +114,23 @@ class FurniturePicker(ItemPicker):
                 self.setItemText(r, f"{i}  {self.data.furniture_name(i)}")
 
 
+class SoldPicker(ItemPicker):
+    """ItemPicker over one kind of thing shops sell (gamedata.SOLD): items, furniture, clothes, recipes..."""
+
+    def __init__(self, data, kind, parent=None):
+        super().__init__(data, parent, shared=True)
+        self.set_kind(kind)
+
+    def set_kind(self, kind):
+        m = QStandardItemModel(self)
+        for i in self.data.sold_numbers(kind):
+            row = QStandardItem(f"{i}  {self.data.sold_name(kind, i)}")
+            row.setData(i, Qt.UserRole)
+            m.appendRow(row)
+        self.setModel(m)
+        self.completer().setModel(m)
+
+
 class SeasonBoxes(QWidget):
     changed = Signal()
 

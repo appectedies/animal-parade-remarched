@@ -11,8 +11,8 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog,
                                QTableWidgetItem, QVBoxLayout, QWidget)
 
 from apmod import patch
-from .gamedata import FURNITURE_SHOPS
-from .widgets import FurniturePicker, ItemPicker, SeasonBoxes, SEASONS
+from .gamedata import ITEM, SOLD, sold_kind
+from .widgets import SeasonBoxes, SEASONS, SoldPicker
 
 FIELDS = ["name", "description", "price", "seasons", "lead", "unk", "conditions"]
 NEW_FIELDS = ["id", "name", "description", "price", "tab", "seasons"]
@@ -126,20 +126,38 @@ def rules_for_mirror(rows, mirror_stock):
     return rules_from_rows(mirrored, mirror_stock)
 
 
+def kinds_by_tab(rows):
+    """{tab: {kind: "unk"}}: what each tab sells, commonest first, with the "unk" its entries use
+    (kind + 0x100 for things you can own once). The disc's entries decide where there are any."""
+    count = {}
+    for r in [r for r in rows if r.base is not None] or rows:
+        e = r.base or r.entry
+        kinds = count.setdefault(e["tab"], {})
+        kinds[e["unk"]] = kinds.get(e["unk"], 0) + 1
+    out = {}
+    for tab, unks in count.items():
+        for unk in sorted(unks, key=lambda u: -unks[u]):
+            out.setdefault(tab, {}).setdefault(unk & 0xFF, unk)
+    return out
+
+
 # ---- the editor
 
 class AddDialog(QDialog):
-    def __init__(self, data, tabs, template_row, tab_label, parent=None, furniture=False):
+    def __init__(self, data, rows, template_row, tab_label, parent=None):
         super().__init__(parent)
         self.setWindowTitle("Add to the shop")
         form = QFormLayout(self)
-        self.item = FurniturePicker(data) if furniture else ItemPicker(data)
-        self.item.setMinimumWidth(320)
-        form.addRow("Sells", self.item)
+        self.kinds = kinds_by_tab(rows)
         self.tab = QComboBox()
-        for t in tabs:
+        for t in sorted({r.entry["tab"] for r in rows}) or [0]:
             self.tab.addItem(tab_label(t), t)
         form.addRow("Tab", self.tab)
+        self.kind = QComboBox()
+        form.addRow("Kind", self.kind)
+        self.item = SoldPicker(data, ITEM)
+        self.item.setMinimumWidth(320)
+        form.addRow("Sells", self.item)
         self.price = QSpinBox()
         self.price.setRange(0, 9_999_999)
         self.price.setSuffix(" G")
@@ -154,16 +172,35 @@ class AddDialog(QDialog):
             self.copy.setText("(select a row first to copy its unlock conditions)")
             self.copy.setEnabled(False)
         form.addRow("", self.copy)
-        note = QLabel("This shop sells furniture: the number is a piece of furniture (the Furniture tab)."
-                      if furniture else
-                      "For seeds and goods the number is an item. On tabs that sell buildings, plots, "
-                      "costumes or recipes it means that thing's number instead (see the README).")
-        note.setWordWrap(True)
-        form.addRow(note)
         bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
         bb.accepted.connect(self.accept)
         bb.rejected.connect(self.reject)
         form.addRow(bb)
+        self.tab.currentIndexChanged.connect(self._tab_picked)
+        self.kind.currentIndexChanged.connect(self._kind_picked)
+        self._tab_picked()
+        if template_row is not None:
+            self.kind.setCurrentIndex(max(0, self.kind.findData(sold_kind(template_row.entry))))
+
+    def _tab_picked(self):
+        """A tab offers the kinds of thing it already sells."""
+        before = self.kind.currentData()
+        self.kind.blockSignals(True)
+        self.kind.clear()
+        for k in self.kinds.get(self.tab.currentData()) or {ITEM: ITEM}:
+            self.kind.addItem(SOLD.get(k, f"kind {k}").capitalize(), k)
+        self.kind.setCurrentIndex(max(0, self.kind.findData(before)))
+        self.kind.blockSignals(False)
+        self.kind.setEnabled(self.kind.count() > 1)
+        if self.kind.currentData() != before:
+            self._kind_picked()
+
+    def _kind_picked(self):
+        self.item.set_kind(self.kind.currentData())
+
+    def unk(self):
+        kind = self.kind.currentData()
+        return self.kinds.get(self.tab.currentData(), {}).get(kind, kind)
 
 
 class ShopEditor(QWidget):
@@ -365,11 +402,9 @@ class ShopEditor(QWidget):
             self.d_seasons.set_value(e["seasons"])
             self.d_desc.setPlainText(e["description"])
             kind = "added by this mod" if r.base is None else ("removed by this mod" if r.removed else "from the game")
-            if self.shop_no in FURNITURE_SHOPS:
-                item = f" — furniture {e['id']} is {self.data.furniture_name(e['id'])}"
-            else:
-                item = f" — item {e['id']} is {self.data.item_name(e['id'])}" if e["tab"] == 0 or self.shop_no != 4 or e["tab"] < 4 else ""
-            self.d_info.setText(f"{self.data.tab_label(self.shop_no, e['tab'])}, number {e['id']}{item}; {kind}.")
+            k = sold_kind(e)
+            self.d_info.setText(f"{self.data.tab_label(self.shop_no, e['tab'])}, {SOLD.get(k, f'kind {k}')} number "
+                                f"{e['id']}: {self.data.sold_name(k, e['id'])}; {kind}.")
         self._loading = False
 
     def _edit(self, field, value):
@@ -385,25 +420,21 @@ class ShopEditor(QWidget):
 
     def _add(self):
         i, r = self.current()
-        tabs = sorted({x.entry["tab"] for x in self.rows}) or [0]
-        dlg = AddDialog(self.data, tabs, r if r is not None and not r.removed else None,
-                        lambda t: self.data.tab_label(self.shop_no, t), self,
-                        furniture=self.shop_no in FURNITURE_SHOPS)
+        self.data.read_mod_text(self.all_mods, self.mod)    # things made in other tabs since
+        dlg = AddDialog(self.data, self.rows, r if r is not None and not r.removed else None,
+                        lambda t: self.data.tab_label(self.shop_no, t), self)
         if dlg.exec() != QDialog.Accepted or dlg.item.item_id() is None:
             return
-        iid, tab = dlg.item.item_id(), dlg.tab.currentData()
-        if any(x.key == (iid, tab) and not x.removed for x in self.rows):
+        iid, tab, unk = dlg.item.item_id(), dlg.tab.currentData(), dlg.unk()
+        if any(x.key == (iid, tab) and sold_kind(x.entry) == unk & 0xFF and not x.removed for x in self.rows):
             QMessageBox.information(self, "Already there", "That tab already sells this. Edit the existing entry instead.")
             return
-        if self.shop_no in FURNITURE_SHOPS:
-            it = {"name": self.data.furniture_name(iid), "description": self.data.furniture[iid]["description"]}
-        else:
-            it = self.data.items[iid]
+        name, desc = self.data.sold_text(unk & 0xFF, iid)
         use_tpl = dlg.copy.isChecked() and r is not None
         e = copy.deepcopy(r.entry) if use_tpl else {"lead": 0, "unk": 0, "conditions": [-1, 0] * 4 + [-1] * 4}
         for k in [k for k in e if k.startswith("_")]:
             del e[k]
-        e.update(id=iid, tab=tab, name=it["name"], description=it["description"], price=dlg.price.value(),
+        e.update(id=iid, tab=tab, name=name, description=desc, price=dlg.price.value(), unk=unk,
                  seasons=list(SEASONS))
         if e.get("lead") == patch.FIRST_ENTRY_LEAD:
             e["lead"] = 0

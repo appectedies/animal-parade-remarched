@@ -49,9 +49,9 @@ config.toml (and the folder chosen in the game's Mods tab); **Settings** changes
 - **Shops:** pick a shop and change prices, seasons, names and descriptions, remove entries, or add
   items (copying another entry's unlock conditions). Changed entries are highlighted. "Same changes
   for the phone order" writes them to the phone-order copies of the shop too. Saving writes the
-  `"shops"` rules (edit / remove / add by id and tab), only what differs from the game. In the
-  carpenter's furniture shop (013) and its phone order (056) the numbers are furniture, so "Add"
-  picks a piece of furniture there.
+  `"shops"` rules (edit / remove / add by id and tab), only what differs from the game. The numbers
+  are items in some shops and furniture, clothes, recipes, land, buildings, animals or books in others;
+  each entry says which, and "Add" offers what the chosen tab sells.
 - **Recipes:** every recipe and the free slots for new ones; change the dish, utensil, ingredients
   (an ingredient group such as "any fish", or a list of items) and the minimum count. Saving writes
   `"recipes"`, only the fields that differ.
@@ -1153,8 +1153,10 @@ recipe rows replace them, so the file keeps its size. Identical in every languag
 ### `param_la/<lang>/<gender>/shop/shop_item/SHOP_ITEM_###.dat`
 A 24-byte header, 10 shopkeeper lines, then 384-byte stock entries. Each entry has name, description,
 `price`, `tab`, `seasons` (bitmask 1/2/4/8), `id` and 12 `conditions` (unlock requirements, not decoded).
-What `id` refers to depends on the tab: an item for seeds and goods, but a costume, plot, building
-or recipe on those shops' tabs.
+What `id` refers to is the low byte of `unk`: 0 an item, 1 land, 2 a building, 3 furniture, 4 an animal,
+5 animal feed (an item), 6 a book, 7 clothes (the `clothes` record), 8 a recipe (its recipe-page number).
+`unk` has 0x100 added for things you can own only once (furniture 259, clothes 263, recipes 264).
+`copy_from` brings the right `unk` along; an entry added without it needs its own.
 
 | shops | what |
 |---|---|

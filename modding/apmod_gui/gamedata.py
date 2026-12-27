@@ -6,7 +6,7 @@ from functools import lru_cache
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from apmod import item_dat, shop_dat, cook_dat, patch, mod_settings, prp_dat, costume_dat  # noqa: E402
+from apmod import item_dat, shop_dat, cook_dat, patch, mod_settings, prp_dat, costume_dat, book_dat  # noqa: E402
 
 LANG_ROOT = "param_la/eng/female"   # the copy shown in the editors (mods apply to every copy)
 
@@ -20,7 +20,15 @@ SHOP_NAMES = {
 # Marimba Farm's tabs as the README lists them; other shops show tab numbers.
 TAB_NAMES = {4: {0: "Seeds", 1: "Saplings", 2: "Fertilizer/feed", 3: "Crops", 4: "Recipes"}}
 UNUSED_SHOPS = set(range(18, 30)) | {45, 46, 52, 53, 55} | set(range(61, 66))
-FURNITURE_SHOPS = {13, 56}   # the carpenter's furniture and its phone order: entries are furniture numbers
+# What a shop entry sells: the low byte of its "unk". Its "id" is a number in that table.
+ITEM, LAND, BUILDING, FURNITURE, ANIMAL, FEED, BOOK, CLOTHES, RECIPE = range(9)
+SOLD = {ITEM: "item", LAND: "land", BUILDING: "building", FURNITURE: "furniture", ANIMAL: "animal",
+        FEED: "feed", BOOK: "book", CLOTHES: "clothes", RECIPE: "recipe"}
+MOD_SECTIONS = {ITEM: "items", FURNITURE: "furniture", CLOTHES: "clothes"}
+
+
+def sold_kind(entry):
+    return entry.get("unk", 0) & 0xFF
 
 
 class GameData:
@@ -38,10 +46,13 @@ class GameData:
         self._furniture_doc = None
         self._clothes_doc = self._clothes_looks = None
         self.furniture_renamed = {}
+        self.mod_text = {}  # {kind: {number: (name, description or None)}} from the mods
+        self._sold = None
 
     def set_mods(self, mods, current=None):
         """Show items under the names mods give them (lower priority first, so later ones win)."""
         self.renamed, self.furniture_renamed = {}, {}
+        self.read_mod_text(mods, current)
         for m in mods:
             if (m.enabled or m is current) and not m.error:
                 doc = mod_settings.apply(m.doc, m.folder)   # (names can use the mod's settings)
@@ -51,6 +62,59 @@ class GameData:
                 for k, v in (doc.get("furniture") or {}).items():
                     if isinstance(v, dict) and v.get("name"):
                         self.furniture_renamed[int(k)] = v["name"]
+
+    def read_mod_text(self, mods, current=None):
+        """The names and descriptions the saved mods give to what shops sell."""
+        self.mod_text = {k: {} for k in SOLD}
+        for m in mods:
+            if (m.enabled or m is current) and not m.error:
+                doc = mod_settings.apply(m.doc, m.folder)
+                for kind, section in MOD_SECTIONS.items():
+                    for k, v in (doc.get(section) or {}).items():
+                        if isinstance(v, dict) and v.get("name"):
+                            self.mod_text[kind][int(k)] = (v["name"], v.get("description"))
+                for p in doc.get("recipe_pages") or []:
+                    if p.get("title") and "number" in p:
+                        self.mod_text[RECIPE][p["number"]] = (p["title"], p.get("subtitle"))
+
+    # ---- what shops sell
+    def _sold_tables(self):
+        """{kind: {number: (name, description)}} on the disc: the game's table of that kind. Land,
+        buildings, animals, feed and books: what some shop sells, in its words."""
+        if self._sold is None:
+            t = {k: {} for k in SOLD}
+            t[ITEM] = {i: (e["name"], e["description"]) for i, e in enumerate(self.items)}
+            t[FURNITURE] = {i: (e["name"], e["description"]) for i, e in enumerate(self.furniture)}
+            t[CLOTHES] = {e["index"]: (e["name"], e["description"]) for e in self.clothes_doc()["clothes"]}
+            book = book_dat.parse((self.root / "menu/book.dat").read_bytes())
+            t[RECIPE] = {p["number"]: (p["title"], p["subtitle"]) for b in book["books"]
+                         if b["kind"] == book_dat.RECIPE_KIND for p in b["pages"]}
+            for no in self.shop_numbers():
+                if no not in UNUSED_SHOPS:
+                    for e in self.shop(no)["stock"]:
+                        t.setdefault(sold_kind(e), {}).setdefault(e["id"], (e["name"], e["description"]))
+            self._sold = t
+        return self._sold
+
+    def sold_numbers(self, kind):
+        return sorted(set(self._sold_tables().get(kind, {})) | set(self.mod_text.get(kind, {})))
+
+    def sold_text(self, kind, i):
+        """(name, description) for a new shop entry."""
+        name, desc = self._sold_tables().get(kind, {}).get(i, ("", ""))
+        mod_name, mod_desc = self.mod_text.get(kind, {}).get(i, (None, None))
+        if kind == ITEM:
+            mod_name = self.renamed.get(i, mod_name)
+        elif kind == FURNITURE:
+            mod_name = self.furniture_renamed.get(i, mod_name)
+        return mod_name or name, desc if mod_desc is None else mod_desc
+
+    def sold_name(self, kind, i):
+        name = self.sold_text(kind, i)[0].replace("\n", " ").strip() or f"(no name, {i})"
+        clothes = self.clothes_doc()["clothes"]
+        if kind == CLOTHES and 0 <= i < len(clothes) and clothes[i]["who"] > 0:
+            name += f" ({costume_dat.WHO[clothes[i]['who']]})"   # many come once for each
+        return name
 
     def item_name(self, i):
         if i in self.renamed:
