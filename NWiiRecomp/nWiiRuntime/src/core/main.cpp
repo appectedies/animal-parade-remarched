@@ -565,6 +565,8 @@ int main(int argc, char **argv) {
   GLuint xfb_tex = 0;
 
   if (!headless) {
+    // (the window's class on Linux: the .desktop file's name, which the desktop matches windows by)
+    SDL_setenv("SDL_VIDEO_X11_WMCLASS", "animal-parade-remarched", 0);
     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_GAMECONTROLLER) < 0) {
       std::cerr << "SDL_Init failed: " << SDL_GetError() << "\n";
       return 1;
@@ -635,7 +637,7 @@ int main(int argc, char **argv) {
         }
       }
     }
-    window = SDL_CreateWindow("NWiiRecomp", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
+    window = SDL_CreateWindow("Animal Parade Remarched", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
                               win_w, win_h, window_flags);
     if (!window) {
       std::cerr << "SDL_CreateWindow failed: " << SDL_GetError() << "\n";
@@ -643,6 +645,8 @@ int main(int argc, char **argv) {
     }
 
     
+    extern void SetWindowIcon(SDL_Window *);  // (ui/window_icon.cpp)
+    SetWindowIcon(window);
     extern void GX_SetWindow(void *);
     GX_SetWindow(window);
     if (use_gl) {
@@ -1097,7 +1101,7 @@ int main(int argc, char **argv) {
     SDL_Window *render_window = nullptr;
     SDL_GLContext present_ctx = nullptr;
     if (!headless && gl_ctx && nwii_game_interp() && !std::getenv("NWII_NOPRESENTTHREAD")) {
-      render_window = SDL_CreateWindow("NWiiRecomp (render)", 0, 0, 16, 16, SDL_WINDOW_OPENGL | SDL_WINDOW_HIDDEN);
+      render_window = SDL_CreateWindow("Animal Parade Remarched (render)", 0, 0, 16, 16, SDL_WINDOW_OPENGL | SDL_WINDOW_HIDDEN);
       SDL_GL_SetAttribute(SDL_GL_SHARE_WITH_CURRENT_CONTEXT, 1);
       present_ctx = render_window ? SDL_GL_CreateContext(window) : nullptr;  // (current here now)
       if (present_ctx && SDL_GL_MakeCurrent(render_window, gl_ctx) == 0) {

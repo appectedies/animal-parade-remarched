@@ -41,6 +41,7 @@ add_library(nwiiruntime STATIC
     src/core/user_settings.cpp
     src/core/controls.cpp
     src/ui/menus.cpp
+    src/ui/window_icon.cpp
     src/input/input_manager.cpp
     src/input/sources/mouse_keyboard_source.cpp
     src/input/sources/gamepad_source.cpp
