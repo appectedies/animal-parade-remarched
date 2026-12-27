@@ -6,7 +6,8 @@
 //
 //   [game]      dir = "<the extracted disc: sys/, files/>",
 //               quick_fade = true (map changes: the music fades out quicker, so less waiting in black),
-//               area_name_card = "short" / "off" (map changes: the place's name card shown briefly, or not)
+//               area_name_card = "short" / "off" (map changes: the place's name card shown briefly, or not),
+//               skip_opening = true (no wrist strap warning or company logos before the title screen)
 //   [graphics]  internal_resolution, fullscreen, frame_interpolation ("auto", "always", "off"), widescreen,
 //               msaa = 0/2/4/8 (anti-aliasing: smooth edges, the alpha-tested ones too),
 //               grass_fix = false (fuzzy grass hides what's behind it even where faint, as on the Wii),
@@ -48,6 +49,7 @@ struct User {
   int camera_boost = -1;    // the camera's view at twice the resolution: 1 on, 0 off, -1 the default (CameraBoost)
   bool quick_fade = false;  // map changes: the music's fade-out before loading shortened (ap_transitions.cpp)
   int area_card = 0;        // map changes: the place's name card 0 as the game shows it, 1 briefly, 2 not at all
+  bool skip_opening = false;  // the wrist strap warning and the logos before the title left out (ap_transitions.cpp)
   std::vector<std::string> packs;  // config.toml's texture packs (Config's list is emptied when off)
 };
 
@@ -77,6 +79,7 @@ bool HidePrompts();
 bool ShowFps();
 bool QuickFade();  // (bools/ints the menu sets; read by the game thread's hooks)
 int AreaCard();
+bool SkipOpening();  // (NWII_SKIPOPENING=0/1)
 float HudScale();
 // Anti-aliasing samples the game started with (0 = off; NWII_MSAA overrides the setting)
 int Msaa();

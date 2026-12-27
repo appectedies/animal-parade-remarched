@@ -60,6 +60,7 @@ void Load() {
     if (auto d = t["game"]["dir"].value<std::string>()) g_user.game_dir = *d;
     if (auto q = t["game"]["quick_fade"].value<bool>()) g_user.quick_fade = *q;
     if (auto a = t["game"]["area_name_card"].value<std::string>()) g_user.area_card = *a == "off" ? 2 : *a == "short" ? 1 : 0;
+    if (auto s = t["game"]["skip_opening"].value<bool>()) g_user.skip_opening = *s;
     if (auto e = t["textures"]["enabled"].value<bool>()) g_user.textures_on = *e;
     if (auto s = t["launcher"]["skip_start_screen"].value<bool>()) g_user.skip_start_screen = *s;
     if (auto u = t["launcher"]["check_updates"].value<bool>()) g_user.check_updates = *u ? 1 : 0;
@@ -129,6 +130,10 @@ bool ShowFps() {
 }
 bool QuickFade() { return g_user.quick_fade; }
 int AreaCard() { return g_user.area_card; }
+bool SkipOpening() {
+  static const char *e = std::getenv("NWII_SKIPOPENING");
+  return e ? std::atoi(e) != 0 : g_user.skip_opening;
+}
 float HudScale() { return std::clamp(g_user.hud_size, 50, 100) / 100.f; }  // (an int the menu's slider sets)
 bool CameraBoost() {
   const int v = g_camera_boost.load();
@@ -157,6 +162,7 @@ bool Save() {
   if (!g_user.game_dir.empty()) game.insert("dir", g_user.game_dir);
   if (g_user.quick_fade) game.insert("quick_fade", true);
   if (g_user.area_card) game.insert("area_name_card", g_user.area_card == 2 ? "off" : "short");
+  if (g_user.skip_opening) game.insert("skip_opening", true);
   if (all || c.internal_resolution != g_base.internal_resolution) gfx.insert("internal_resolution", c.internal_resolution);
   if (all || c.fullscreen != g_base.fullscreen) gfx.insert("fullscreen", c.fullscreen);
   if (all || c.frame_interpolation != g_base.interp || c.frame_interpolation_always != g_base.interp_always)

@@ -97,6 +97,7 @@ in the game to keep them.
   pictures itself, which is much lighter above 60. It's new and off by default; try it if your
   display runs at 120 or more.
 - **A frame rate counter** (Interface tab).
+- **Skip the opening screens** (Game tab): no wrist strap warning or company logos before the title.
 - **Widescreen (16:9)**, up to 8x internal resolution, anti-aliasing, and a HUD that can be made smaller.
 - **HD texture packs** in Dolphin's format (none is included).
 - **Camera:** a free camera, a viewfinder you can hide, and photos saved as PNG files.

@@ -20,12 +20,12 @@ one feature off to find a fault. Those marked **(README)** are described for pla
 ## src/core
 
 - `NWII_AUDIOLOG` - 1: audio DMA blocks and how many were lost to a late service (every 5 s) _(main.cpp:452, hw_dsp.cpp:122)_
-- `NWII_CAMBOOST` - 0 (the Steam Deck's launcher) _(user_settings.cpp:136)_
+- `NWII_CAMBOOST` - 0 (the Steam Deck's launcher) _(user_settings.cpp:141)_
 - `NWII_DISPLAYHZ` - testing: pretend this rate _(main.cpp:125, menus.cpp:430)_
 - `NWII_DWMFLUSH` - 0: the plain swap in a window too (to compare). The log counts what the compositor lost and repeated. _(main.cpp:165)_
 - `NWII_F8AT` - <s>: one F8 press (frame dump) at s seconds (tests) _(main.cpp:1160)_
 - `NWII_FAKEVSYNC` - <hz> (testing offscreen, where the swap does not wait): wait for the next refresh of an imaginary display after each swap, as vsync would _(main.cpp:98)_
-- `NWII_HEADLESS` - 1 before starting the game, so a slow CPU, e.g. a Steam Deck's, doesn't compress them while the game plays.) Once none are left, a done_<state> file in the cache says so for this set of PNGs (paths, sizes, times), so the next count needn't read them all. _(main.cpp:558, mods.cpp:52, menus.cpp:1815)_
+- `NWII_HEADLESS` - 1 before starting the game, so a slow CPU, e.g. a Steam Deck's, doesn't compress them while the game plays.) Once none are left, a done_<state> file in the cache says so for this set of PNGs (paths, sizes, times), so the next count needn't read them all. _(main.cpp:558, mods.cpp:52, menus.cpp:1818)_
 - `NWII_HITCHCAP` - 1, or =<ms> for the threshold): the last seconds are kept all the time - finished frames, what each present showed, events (file reads, shader compiles, HD textures loaded, late game ticks) and CPU samples - and when a picture stays on screen for longer than [system] hitch_ms (60) and 2.5 times the usual, they are saved, with 2 s after it, into perf-captures/hitch-<date-time>/: frames.txt, presents.txt (as an F9 capture, times in seconds from the window's start; the hitch at hitch.txt's time), _(prof.cpp:251)_
 - `NWII_HOOKLOG` - 1: how often each hooked function ran and how often a hook took it over (every 10 s) _(script.cpp:529)_
 - `NWII_HOSTVBLANK` - 1 restores that. _(main.cpp:1508)_
@@ -36,10 +36,10 @@ one feature off to find a fault. Those marked **(README)** are described for pla
 - `NWII_MODDUMP` - <folder>: also write the rebuilt files there _(mods.cpp:197)_
 - `NWII_MODS` - 0 turns mods off) and gives its file replacements to the virtual disc. Call before VirtualDisc::init. _(mods.cpp:161, hires_textures.cpp:786)_
 - `NWII_MODS_CHECK` - 1 (the release's launcher, with NWII_HEADLESS=1): builds the mods if they changed, then prints whether their code changes are the ones this build was translated with ("[Mods] code patches: same" or "differ") and ends the run - a launcher translates the game again when they differ _(mods.cpp:227)_
-- `NWII_MSAA` - ): the EFB's samples - 0 when off, or when the graphics card can't (multisampled textures that many, GL_ARB_sample_shading for the alpha test's coverage). Read once, on the GL thread. _(user_settings.cpp:115)_
-- `NWII_NOGRASSFIX` - 1 turns it off) _(user_settings.cpp:122)_
+- `NWII_MSAA` - ): the EFB's samples - 0 when off, or when the graphics card can't (multisampled textures that many, GL_ARB_sample_shading for the alpha test's coverage). Read once, on the GL thread. _(user_settings.cpp:116)_
+- `NWII_NOGRASSFIX` - 1 turns it off) _(user_settings.cpp:123)_
 - `NWII_NOPRESENTTHREAD` - 1 keeps the window in the main loop. _(main.cpp:1103)_
-- `NWII_NOTIMED` - 1: as before (60 pictures a second, each shown as it comes). _(main.cpp:244, menus.cpp:978)_
+- `NWII_NOTIMED` - 1: as before (60 pictures a second, each shown as it comes). _(main.cpp:244, menus.cpp:981)_
 - `NWII_NOVSYNCLOCK` - 1 turns it off. _(main.cpp:114)_
 - `NWII_PEEK` - addr,words[;addr,words...] _(main.cpp:1010, ios.cpp:1129)_
 - `NWII_PERFAT` - <s>: start the F9 performance capture at that many seconds (scripted tests); _(main.cpp:1196)_
@@ -53,7 +53,8 @@ one feature off to find a fault. Those marked **(README)** are described for pla
 - `NWII_SAMPLE` - Any debug variable read below turns it off. _(main.cpp:1003, gx.cpp:438, ios.cpp:936)_
 - `NWII_SCREENSHOT` - (no description) _(main.cpp:1466)_
 - `NWII_SHOWEFB` - (no description) _(main.cpp:1367)_
-- `NWII_SHOWFPS` - 0/1) _(user_settings.cpp:127)_
+- `NWII_SHOWFPS` - 0/1) _(user_settings.cpp:128)_
+- `NWII_SKIPOPENING` - 0/1). The game's scenes are a table at 0x803FB6D8 (start, update, draw, end; the running one's number at 0x8060D090): 0 the wrist strap warning (0x80250384, up to ~22 s if nobody presses A), 1-2 setting up and loading, 3 the two logos (0x8024F614, ~9 s), 4 the save's check, 5 the title. Each keeps its step at 0x8060D034; at step 0, before it has made anything, both go on to their own last steps: the strap to 4 (frees what it made: nothing), the logos to 2 (waits until the fade to black their start asked for _(user_settings.cpp:134)_
 - `NWII_TIMEDLOG` - refreshes timed; off by over a third of one; the same picture again) _(main.cpp:281)_
 - `NWII_TRACE_CALLS` - 1: every function's flag is set, so each call reaches nwii_run_hook, which traces it (the translated code checks only this table on entry) _(os_hle_stubs.cpp:28, script.cpp:27)_
 - `NWII_TRACE_MTX44` - 1: r3 is a 4x4 matrix (GXSetProjection); print its scale/offset terms. _(os_hle_stubs.cpp:130)_
@@ -319,17 +320,17 @@ one feature off to find a fault. Those marked **(README)** are described for pla
 
 ## src/ui
 
-- `NWII_ANYDOL` - 1 skips the check. (Checked once per file state: the folder browser asks about many folders.) _(menus.cpp:1792)_
-- `NWII_FPSSHOT` - <file.ppm>[:<n>]: a picture of the window with the counter at its nth drawing (tests; 1200) _(menus.cpp:1965)_
-- `NWII_MENUOPENAT` - <seconds>: the menu opens that long after the game started (tests, with NWII_MENUSHOT) _(menus.cpp:1978)_
-- `NWII_MENUSHOT` - <file.ppm>: a picture of the window with the menu (tests; NWII_UITAB=<n>: that tab) _(menus.cpp:2034)_
-- `NWII_START` - 1/0 decides instead _(menus.cpp:1814)_
-- `NWII_UIEXTRACT` - <disc image>: extract it at once) _(menus.cpp:1836)_
-- `NWII_UIPLAY` - 1: Play instead of quitting - also without a picture, once the game folder is ready; _(menus.cpp:1834)_
-- `NWII_UISCROLL` - <0..1>: the page scrolled that far (tests: NWII_UISHOT pictures of a long page's end) _(menus.cpp:1719)_
+- `NWII_ANYDOL` - 1 skips the check. (Checked once per file state: the folder browser asks about many folders.) _(menus.cpp:1795)_
+- `NWII_FPSSHOT` - <file.ppm>[:<n>]: a picture of the window with the counter at its nth drawing (tests; 1200) _(menus.cpp:1968)_
+- `NWII_MENUOPENAT` - <seconds>: the menu opens that long after the game started (tests, with NWII_MENUSHOT) _(menus.cpp:1981)_
+- `NWII_MENUSHOT` - <file.ppm>: a picture of the window with the menu (tests; NWII_UITAB=<n>: that tab) _(menus.cpp:2037)_
+- `NWII_START` - 1/0 decides instead _(menus.cpp:1817)_
+- `NWII_UIEXTRACT` - <disc image>: extract it at once) _(menus.cpp:1839)_
+- `NWII_UIPLAY` - 1: Play instead of quitting - also without a picture, once the game folder is ready; _(menus.cpp:1837)_
+- `NWII_UISCROLL` - <0..1>: the page scrolled that far (tests: NWII_UISHOT pictures of a long page's end) _(menus.cpp:1722)_
 - `NWII_UISETTINGS` - 1: every mod's settings shown open (tests: NWII_UISHOT pictures) _(menus.cpp:97)_
-- `NWII_UISHOT` - <file.ppm>: save a picture of it after a few frames and quit (NWII_UITAB=<n>: that tab; _(menus.cpp:1833)_
-- `NWII_UITAB` - <n>: that tab) _(menus.cpp:1835, menus.cpp:2037)_
+- `NWII_UISHOT` - <file.ppm>: save a picture of it after a few frames and quit (NWII_UITAB=<n>: that tab; _(menus.cpp:1836)_
+- `NWII_UITAB` - <n>: that tab) _(menus.cpp:1838, menus.cpp:2040)_
 - `NWII_UPDATE_REPO` - <owner/name>: where releases are published on GitHub (set by the release's launcher) _(menus.cpp:453)_
 - `NWII_WIT` - , next to the program (wit, tools/wit, or an unpacked wit-*/bin/wit), else on PATH (wit.exe on Windows) _(menus.cpp:194)_
 

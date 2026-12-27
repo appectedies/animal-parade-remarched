@@ -101,3 +101,31 @@ const bool s_card_hooked = [] {
   return true;
 }();
 }  // namespace
+
+// The opening screens left out (the player's setting [game] skip_opening; NWII_SKIPOPENING=0/1). The
+// game's scenes are a table at 0x803FB6D8 (start, update, draw, end; the running one's number at
+// 0x8060D090): 0 the wrist strap warning (0x80250384, up to ~22 s if nobody presses A), 1-2 setting up
+// and loading, 3 the two logos (0x8024F614, ~9 s), 4 the save's check, 5 the title. Each keeps its step
+// at 0x8060D034; at step 0, before it has made anything, both go on to their own last steps: the strap
+// to 4 (frees what it made: nothing), the logos to 2 (waits until the fade to black their start asked for
+// is over - the save's check fades in, which does nothing while another fade runs). What still shows for
+// a moment is the game's loading picture (scene 2), as it does between the strap and the logos.
+namespace {
+constexpr uint32_t kSceneStep = 0x8060D034, kLogo = 0x8060D0B8;  // (kLogo: the logo shown, 0 none)
+bool SkipStrap(nwii::runtime::CPUContext &ctx) {
+  if (settings::SkipOpening() && ctx.mmu.read32(kSceneStep) == 0) ctx.mmu.write32(kSceneStep, 4);
+  return false;  // (the game's own step runs)
+}
+bool SkipLogos(nwii::runtime::CPUContext &ctx) {
+  if (settings::SkipOpening() && ctx.mmu.read32(kSceneStep) == 0) ctx.mmu.write32(kSceneStep, 2);
+  return false;
+}
+// the logos' end frees the last one without looking whether there is one
+bool LogosEnd(nwii::runtime::CPUContext &ctx) { return ctx.mmu.read32(kLogo) == 0; }
+const bool s_opening_hooked = [] {
+  nwii_native_hook(0x80250384, SkipStrap);
+  nwii_native_hook(0x8024F614, SkipLogos);
+  nwii_native_hook(0x8024F7B4, LogosEnd);
+  return true;
+}();
+}  // namespace

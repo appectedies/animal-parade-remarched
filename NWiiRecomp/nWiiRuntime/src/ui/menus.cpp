@@ -644,6 +644,9 @@ struct Screen {
       settings::Save();
     }
     Hint("Without it the game starts straight away; the in-game menu (F1, or click the right stick) has the same settings.");
+    if (ImGui::Checkbox("Skip the opening screens", &u.skip_opening)) settings::Save();
+    Hint("The wrist strap warning and the company logos aren't shown when the game starts: it goes straight to "
+         "checking your save, then the title screen.");
     UpdatesSetting();
   }
 
