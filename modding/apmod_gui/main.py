@@ -4,10 +4,11 @@ import os
 import re
 import shutil
 import sys
+import traceback
 import zipfile
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QProcess, QProcessEnvironment, QUrl, QTimer
+from PySide6.QtCore import Qt, QProcess, QProcessEnvironment, QThread, QUrl, QTimer
 from PySide6.QtGui import QAction, QDesktopServices, QKeySequence, QFontDatabase, QColor, QBrush, QIcon, QPixmap, QTextCursor
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QDialog, QDialogButtonBox,
                                QFileDialog, QFormLayout, QHBoxLayout, QHeaderView, QLabel, QLineEdit,
@@ -784,6 +785,23 @@ def window_icon():
     return icon
 
 
+def show_error(kind, error, trace):
+    """Unexpected errors in a button's or a list's code: shown, or it looks as if nothing happened."""
+    sys.__excepthook__(kind, error, trace)
+    app = QApplication.instance()
+    if app is None or QThread.currentThread() != app.thread() or getattr(show_error, "open", False):
+        return
+    show_error.open = True
+    try:
+        box = QMessageBox(QMessageBox.Warning, "Something went wrong", "That didn't work because of a mistake in the Mod "
+                          "Manager. What you've changed so far is still here, and you can save it.\n\n"
+                          f"{kind.__name__}: {error}", QMessageBox.Ok, app.activeWindow())
+        box.setDetailedText("".join(traceback.format_exception(kind, error, trace)))
+        box.exec()
+    finally:
+        show_error.open = False
+
+
 def main():
     if sys.platform == "win32":   # (else the taskbar counts the window as Python's, with Python's icon)
         import ctypes
@@ -793,6 +811,7 @@ def main():
     if envmod.STANDALONE:
         app.setDesktopFileName("animal-parade-mod-manager")   # (its .desktop file, when it's installed)
     app.setWindowIcon(window_icon())
+    sys.excepthook = show_error
     w = MainWindow()
     w.show()
     return app.exec()

@@ -68,6 +68,20 @@ def group_for_items(doc, items):
     return len(doc["groups"]) - 1
 
 
+def min_for(current, before, after):
+    """"At least" when the number of ingredients changes: a recipe that needs all of them still does."""
+    return after if before == 0 or current >= before else min(current, after)
+
+
+def shared_name(names):
+    """What a group's items are called without their quality ("Decent Rice", "Good Rice"... -> "Rice"), or ""."""
+    words = [n.split() for n in names]
+    k = 0
+    while words and all(len(w) > k for w in words) and len({w[-1 - k] for w in words}) == 1:
+        k += 1
+    return " ".join(words[0][len(words[0]) - k:]) if k else ""
+
+
 # ---- the editor
 
 class RecipeEditor(QWidget):
@@ -145,8 +159,9 @@ class RecipeEditor(QWidget):
         for b in (self.b_ing_item, self.b_ing_group, self.b_ing_edit, self.b_ing_del, self.b_ing_up, self.b_ing_down):
             ib.addWidget(b)
         ib.addStretch(1)
-        self.b_ing_item.clicked.connect(self._ing_add_items)
-        self.b_ing_group.clicked.connect(self._ing_add_group)
+        # (not connected directly: clicked's "checked" value would arrive as replace_row)
+        self.b_ing_item.clicked.connect(lambda: self._ing_add_items())
+        self.b_ing_group.clicked.connect(lambda: self._ing_add_group())
         self.b_ing_edit.clicked.connect(self._ing_change)
         self.b_ing_del.clicked.connect(self._ing_remove)
         self.b_ing_up.clicked.connect(lambda: self._ing_move(-1))
@@ -332,6 +347,7 @@ class RecipeEditor(QWidget):
         if len(ings) > 6:
             QMessageBox.information(self, "Too many", "A recipe can have up to 6 ingredients.")
             return
+        r["min_ingredients"] = min_for(r["min_ingredients"], len(r["ingredients"]), len(ings))
         r["ingredients"] = ings
         self._after_edit(r)
 
@@ -644,7 +660,8 @@ def _ingredient_lines(self, r):
     out = []
     for g in r["ingredients"][:pagemod.MAX_LINES]:
         members = self.doc["groups"][g]
-        text = self.group_text.get(g) or (self.data.item_name(members[0]) if members else "?")
+        text = (self.group_text.get(g) or shared_name([self.data.item_name(m) for m in members])
+                or (self.data.item_name(members[0]) if members else "?"))
         out.append(text[:pagemod.LINE_MAX])
     return out
 
