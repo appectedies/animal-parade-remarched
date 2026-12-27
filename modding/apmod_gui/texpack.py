@@ -75,7 +75,7 @@ class Indexer(QObject):
             self.done.emit(index)
         except InterruptedError:
             pass   # the window is closing
-        except Exception as e:   # shown in the tab
+        except (Exception, SystemExit) as e:   # shown in the tab (an exit from this thread would crash the program)
             self.failed.emit(str(e))
 
 

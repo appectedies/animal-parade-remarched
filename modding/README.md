@@ -247,7 +247,7 @@ folder = "/path/to/animal-parade-mods/mods"
     the port has recorded), the effects' emitters (`apmod/breff.py`: matches every effect texture
     the port has recorded), and otherwise the image's own header (a guess, used for the other 2D
     folders and the TV pictures).
-  - These need the `xxhash` Python module (`pip install xxhash`). The naming rules are in
+  - They run a little faster with the `xxhash` Python module, but don't need it. The naming rules are in
     `apmod/texnames.py` and the port's `texture_names.cpp`, which give identical lists (21742 names).
 - **Texture cache:** the first time a PNG texture (from a pack or a mod) is used, a compressed BC7
   copy is made in the background and kept in `~/.cache/nwii-animal-parade/textures` (`[textures]

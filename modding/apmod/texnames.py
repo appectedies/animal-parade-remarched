@@ -29,15 +29,71 @@ from . import model, tpl, u8
 KINDS = {".tpl", ".arc", ".cmp", ".pbin", ".dpt", ".drm", ".dob", ".tex", ".ptex", ".brfna", ".brfnt", ".breft"}
 
 
-def _xxh64(data):
+_P1, _P2, _P3, _P4, _P5 = (0x9E3779B185EBCA87, 0xC2B2AE3D27D4EB4F, 0x165667B19E3779F9,
+                           0x85EBCA77C2B2AE63, 0x27D4EB2F165667C5)
+
+
+def _xxh64_same_length(datas):
+    """XXH64 (seed 0) of byte strings that all have one length, side by side with numpy"""
+    import numpy as np
+    n, size = len(datas), len(datas[0])
+    p1, p2, p3, p4, p5 = (np.uint64(p) for p in (_P1, _P2, _P3, _P4, _P5))
+
+    def rot(x, r):
+        return x << np.uint64(r) | x >> np.uint64(64 - r)
+
+    buf = np.frombuffer(b"".join(datas), np.uint8).reshape(n, size)
+    pos = size // 32 * 32
+    if pos:
+        lanes = np.ascontiguousarray(np.ascontiguousarray(buf[:, :pos]).view("<u8").reshape(n, -1, 4).transpose(1, 2, 0))
+        v = np.array([(_P1 + _P2) % 2**64, _P2, 0, -_P1 % 2**64], np.uint64)[:, None].repeat(n, 1)
+        for stripe in lanes:
+            v = rot(v + stripe * p2, 31) * p1
+        h = rot(v[0], 1) + rot(v[1], 7) + rot(v[2], 12) + rot(v[3], 18)
+        for lane in v:
+            h = (h ^ rot(lane * p2, 31) * p1) * p1 + p4
+    else:
+        h = np.full(n, _P5, np.uint64)
+    h = h + np.uint64(size)
+    while pos + 8 <= size:
+        k = np.ascontiguousarray(buf[:, pos:pos + 8]).view("<u8")[:, 0]
+        h = rot(h ^ rot(k * p2, 31) * p1, 27) * p1 + p4
+        pos += 8
+    if pos + 4 <= size:
+        k = np.ascontiguousarray(buf[:, pos:pos + 4]).view("<u4")[:, 0].astype(np.uint64)
+        h = rot(h ^ k * p1, 23) * p2 + p3
+        pos += 4
+    for i in range(pos, size):
+        h = rot(h ^ buf[:, i].astype(np.uint64) * p5, 11) * p1
+    h = (h ^ h >> np.uint64(33)) * p2
+    h = (h ^ h >> np.uint64(29)) * p3
+    h ^= h >> np.uint64(32)
+    return [f"{int(x):016x}" for x in h]
+
+
+def _xxh64_many(datas, stopped=lambda: False):
+    """{data: its XXH64}: with the xxhash module when it's installed, else with numpy (the releases
+    don't bring xxhash)"""
+    datas = set(datas)
     try:
         import xxhash
     except ImportError:
-        raise SystemExit("this needs the xxhash module: pip install xxhash")
-    return xxhash.xxh64(data, seed=0).hexdigest()
+        pass
+    else:
+        return {d: xxhash.xxh64(d, seed=0).hexdigest() for d in datas}
+    by_size = {}
+    for d in datas:
+        by_size.setdefault(len(d), []).append(d)
+    out = {}
+    for same in by_size.values():
+        if stopped():
+            raise InterruptedError
+        out.update(zip(same, _xxh64_same_length(same)))
+    return out
 
 
-def dolphin_name(fmt, w, h, data, pal):
+def _hashed(fmt, data, pal):
+    """What a texture's Dolphin name hashes: its data and, with a palette, the entries it uses"""
     if fmt in tpl.PALETTED and pal is not None:
         if fmt == 8:
             idx = [v for b in data for v in (b >> 4, b & 15)]
@@ -47,8 +103,14 @@ def dolphin_name(fmt, w, h, data, pal):
             idx = [(data[i] << 8 | data[i + 1]) & 0x3FFF for i in range(0, len(data) - 1, 2)]
         lo, hi = (min(idx), max(idx)) if idx else (0, 0)
         p = bytes(pal) + bytes(max(0, 2 * (hi + 1) - len(pal)))
-        return f"{w}x{h}_{_xxh64(data)}_{_xxh64(p[2 * lo:2 * (hi + 1)])}_{fmt}"
-    return f"{w}x{h}_{_xxh64(data)}_{fmt}"
+        return [bytes(data), p[2 * lo:2 * (hi + 1)]]
+    return [bytes(data)]
+
+
+def dolphin_name(fmt, w, h, data, pal):
+    parts = _hashed(fmt, data, pal)
+    known = _xxh64_many(parts)
+    return "_".join([f"{w}x{h}", *(known[p] for p in parts), str(fmt)])
 
 
 # readable name -> (wrap S, wrap T) from its TPL image header (0 clamp, 1 repeat, 2 mirror); the game
@@ -270,10 +332,14 @@ def _rank(name):
 def by_dolphin_name(files_root, stopped=lambda: False):
     """{Dolphin name: (best readable name, [all its readable names], texture)}; stopped() is asked on
     the way: True gives up (InterruptedError)"""
-    groups = {}
+    found = []
     for name, tex in textures(files_root):
         if stopped():
             raise InterruptedError
-        fmt, w, h, data, pal, _ = tex
-        groups.setdefault(dolphin_name(fmt, w, h, data, pal), (tex, []))[1].append(name)
+        found.append((name, tex, _hashed(tex[0], tex[3], tex[4])))
+    known = _xxh64_many((p for _, _, parts in found for p in parts), stopped)
+    groups = {}
+    for name, tex, parts in found:
+        key = "_".join([f"{tex[1]}x{tex[2]}", *(known[p] for p in parts), str(tex[0])])
+        groups.setdefault(key, (tex, []))[1].append(name)
     return {k: (min(v[1], key=_rank), sorted(v[1]), v[0]) for k, v in groups.items()}
