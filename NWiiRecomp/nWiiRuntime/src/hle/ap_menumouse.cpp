@@ -27,7 +27,7 @@
 // The mouse wheel: in such a menu each notch moves the highlight a row (up or down: lists scroll) -
 // or, in a menu with page arrows whose rows all show (the rucksack), turns the page (down = the next);
 // in the field it is the quick tool switch (shown with the D-pad's down, tools stepped with its
-// left and right): the first notch shows it, each one after steps a tool (down = the next), and a
+// left and right): the first notch shows it, each one after turns it a tool (down = the next), and a
 // switch the wheel showed is put away after 1.5 s without one. The game keeps the field's open
 // screen in 0x8050C2D0 (set by 0x801241DC: -1 none, 16 the tool switch, others the rucksack, map...).
 //
@@ -135,7 +135,17 @@ float s_wheel_stick = 0;      // or its stick (menus)
 bool s_switch_ours = false;   // the wheel showed the tool switch
 int s_switch_idle = 0;        // reads since its last notch
 int s_switch_wait = 0;        // reads waiting for the switch to show
+int s_switch_closing = 0;     // reads left in which notches wait for a switch the wheel put away
+int s_switch_tries = 0;       // reads its direction has been pressed for without a turn
+bool s_switch_held = false;   // the wheel holds a direction (last read)
 constexpr int kToolSwitch = 16;
+// The tool switch's ring, the object 0x805A7B28 (updated by 0x8017EF2C, moved by 0x8017F6A8)
+constexpr uint32_t kRing = 0x805A7B28;
+constexpr uint32_t kRingOffset = kRing + 0x50;  // how far it has turned towards the next slot
+constexpr uint32_t kRingSpeed = kRing + 0x60;   // (a second)
+constexpr uint32_t kRingSlot = kRing + 0x64;    // how far that slot is (12, more past empty ones)
+constexpr uint32_t kRingState = kRing + 0x70;   // -1 none, 0 opening, 1 closing, 2 still, 3 turning on (right), 4 back
+constexpr int kRingStill = 2, kRingOn = 3, kRingBack = 4;
 constexpr uint32_t kDown = 0x0004, kRight = 0x0002, kLeft = 0x0001;
 
 // ---- Direct selection: the game's menu cursor
@@ -449,7 +459,7 @@ namespace {
 // The wheel's part of a read: a press under way, or the next notch's; true while it presses
 // pages: the menu shows page arrows and its rows don't scroll (the rucksack: its 3 rows all shown)
 // - there the wheel turns the pages (down = the next, as the right arrow) instead of stepping rows
-bool Wheel(int kind, int field_mode, bool pages, uint32_t &hold, float &stick_y) {
+bool Wheel(int kind, int field_mode, int ring, bool pages, uint32_t &hold, float &stick_y) {
   if (s_wheel_press > 0) {  // (pressed kPush reads, then resting as long)
     if (s_wheel_press > kRest + 1) hold |= s_wheel_buttons, stick_y = s_wheel_stick != 0 ? s_wheel_stick : stick_y;
     --s_wheel_press;
@@ -478,32 +488,56 @@ bool Wheel(int kind, int field_mode, bool pages, uint32_t &hold, float &stick_y)
     return true;
   }
   if (field_mode == kToolSwitch) {
+    // A slot a notch (counted off as each turn starts: RingTurn). The ring takes a press only while
+    // it stands still, and one held until a turn's end goes straight on to the next slot: so the
+    // direction is held while there are notches for it. (Pressed every fourth read instead, as in
+    // menus, every other notch came in mid-turn and was lost, and the ring stopped at each slot; so
+    // did the ones made while it opened.)
     s_switch_wait = 0;
+    const int turn = pending > 0 ? kRingBack : kRingOn;
+    const bool held = s_switch_held;
+    s_switch_held = false;
+    // (put away - which chooses the tool: the ring flashes it, goes, and it is taken out, for most of
+    // a second; the notches wait until then, and show the ring again)
+    if (s_switch_closing > 0 && --s_switch_closing > 0) return false;
     if (pending) {
-      s_wheel -= pending > 0 ? 1 : -1, s_switch_idle = 0;
-      press(pending > 0 ? kLeft : kRight, 0);
-      if (Log()) std::printf("[MENUMOUSE] wheel: tool %s\n", pending > 0 ? "back" : "on");
+      s_switch_idle = 0;
+      if (ring == kRingStill) {
+        if (++s_switch_tries > 12) {  // (it doesn't turn: nothing to turn to)
+          s_wheel = 0, s_switch_tries = 0;
+          return false;
+        }
+        s_switch_held = !held;  // (a new press: let go first)
+      } else {
+        s_switch_tries = 0;
+        s_switch_held = ring == turn;
+      }
+      if (s_switch_held) hold |= pending > 0 ? kLeft : kRight;
       return true;
     }
-    if (s_switch_ours && ++s_switch_idle > 45) {  // (1.5 s without a notch: put it away)
-      s_switch_ours = false;
+    s_switch_tries = 0;
+    if (s_switch_ours && ring == kRingStill && ++s_switch_idle > 45) {  // (1.5 s without a notch: put it away)
+      s_switch_ours = false, s_switch_closing = 60;
       press(kDown, 0);
       return true;
     }
     return false;
   }
-  s_switch_ours = s_switch_ours && field_mode == kToolSwitch;
+  s_switch_ours = false, s_switch_held = false, s_switch_tries = 0;
+  if (s_switch_closing > 0) --s_switch_closing;
   if (!pending) return false;
   if (field_mode != -1) {  // (another screen of the field's: not for the wheel)
-    s_wheel = 0;
+    // (but the switch on its way out, which passes through one: the notches show it again)
+    if (s_switch_closing == 0) s_wheel = 0;
     return false;
   }
   if (s_switch_wait > 0) {  // (shown? the notches wait for it a moment)
     if (--s_switch_wait == 0) s_wheel = 0;
     return false;
   }
+  s_wheel -= pending > 0 ? 1 : -1;  // (the first notch shows it)
   press(kDown, 0);
-  s_switch_ours = true, s_switch_idle = 0, s_switch_wait = 30;
+  s_switch_ours = true, s_switch_idle = 0, s_switch_wait = 30, s_switch_closing = 0;
   if (Log()) std::printf("[MENUMOUSE] wheel: tool switch shown\n");
   return true;
 }
@@ -1867,6 +1901,8 @@ void MenuMouse(nwii::runtime::CPUContext &ctx, int field_mode, bool valid, float
     lx = valid ? px : 2.f, ly = valid ? py : 2.f;
     if (zoom_reads > 0) {
       hold |= zoom_button, --zoom_reads;
+    } else if (s_switch_closing > 0) {
+      --s_switch_closing;  // (a tool just chosen being taken out passes for the camera: Wheel's notches)
     } else if (const int w = s_wheel.exchange(0)) {
       zoom_button = w > 0 ? 0x4000u : 0x2000u, zoom_reads = 4;  // (C in, Z out: a notch is a short press)
       hold |= zoom_button;
@@ -1901,7 +1937,7 @@ void MenuMouse(nwii::runtime::CPUContext &ctx, int field_mode, bool valid, float
       return;
     }
   }
-  if (Wheel(kind, field_mode, pages, hold, stick_y)) {
+  if (Wheel(kind, field_mode, (int32_t)ctx.mmu.read32(kRingState), pages, hold, stick_y)) {
     // (Choose Your Character: the stick, not the D-pad)
     if (pages && s_arrow_stick && (hold & 3u)) stick_x = (hold & 2u) ? 1.f : -1.f, hold &= ~3u;
     s_engaged = false, s_axis = -1;  // (the wheel moved the highlight: the mouse steers again when it moves)
@@ -2318,6 +2354,48 @@ bool PlotBall(nwii::runtime::CPUContext &ctx) {
   return false;  // (the game's test itself runs)
 }
 const bool s_plots_hooked = (nwii_native_hook(0x800648D0, PlotBall), true);
+}  // namespace
+
+// The tool switch's ring, each tick: 0x8017F6A8 (r3 the ring, f1 the tick's seconds) moves it, then
+// places its slots with 0x80180894. A slot is 4 1/2 ticks away: a turn ends partway through a tick,
+// and with the direction held the next one started from the slot itself - the rest of that tick
+// was dropped, so a ring kept turning (D-pad or wheel) slowed at every slot, plain to see with
+// in-between pictures. What was left over goes into the next turn (NWII_RINGSTEADY=0: as it was).
+// The wheel's notches are counted off here, one for each slot it set out for; with several waiting
+// the ring turns half as fast again, so it doesn't go on long after the hand has stopped.
+namespace {
+struct RingWas { int state = -1; float offset = 0, speed = 0, slot = 0, dt = 0; } s_ring_was;
+bool RingMove(nwii::runtime::CPUContext &ctx) {
+  if (ctx.gpr[3] != kRing) return false;
+  s_ring_was = {(int32_t)ctx.mmu.read32(kRingState), F(ctx, kRingOffset), F(ctx, kRingSpeed), F(ctx, kRingSlot), (float)ctx.fpr[1]};
+  return false;
+}
+bool RingTurn(nwii::runtime::CPUContext &ctx) {
+  if (ctx.gpr[3] != kRing || ctx.lr != 0x8017FBE4u) return false;
+  static const bool steady = [] { const char *e = std::getenv("NWII_RINGSTEADY"); return !e || std::atoi(e) != 0; }();
+  const RingWas &was = s_ring_was;
+  const int state = (int32_t)ctx.mmu.read32(kRingState);
+  if ((state != kRingOn && state != kRingBack) || F(ctx, kRingOffset) != 0.f) return false;
+  // (a turn has just started: from rest, or on from the last)
+  if (was.state != kRingStill && was.state != state) return false;
+  float speed = F(ctx, kRingSpeed);
+  const float slot = F(ctx, kRingSlot);
+  const int pending = s_wheel.load();
+  if (s_switch_held && pending && (pending > 0) == (state == kRingBack)) {
+    s_wheel -= pending > 0 ? 1 : -1;
+    if (std::abs(pending) > 2 && slot < 13.f) SetF(ctx, kRingSpeed, speed *= 1.5f);
+    if (Log()) std::printf("[MENUMOUSE] wheel: tool %s\n", pending > 0 ? "back" : "on");
+  }
+  if (steady && was.state == state && was.speed > 0.f) {
+    const float over = (std::fabs(was.offset) + was.speed * was.dt - was.slot) / was.speed;  // (seconds)
+    if (over > 0.f && over <= was.dt) {
+      const float on = std::min(over * speed, 0.9f * slot);
+      SetF(ctx, kRingOffset, state == kRingBack ? on : -on);
+    }
+  }
+  return false;
+}
+const bool s_ring_hooked = (nwii_native_hook(0x8017F6A8, RingMove), nwii_native_hook(0x80180894, RingTurn), true);
 }  // namespace
 
 // NWII_CONELOG=1: the cone-culling routine 0x8023AB14's parameters (r4: 5 floats), when they change

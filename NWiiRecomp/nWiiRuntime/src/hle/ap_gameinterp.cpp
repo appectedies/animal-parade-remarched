@@ -655,33 +655,43 @@ void PrepareInBetween(CPUContext &ctx) {
       std::vector<std::array<float, 12>> was_m(a0.size());
       // (a model placed several times - the quick tool ring's slot frames are one sprite drawn at
       // each slot - pairs with the nearest of last tick's placements of it: keeping only one of them
-      // paired the first frame with another slot's and left the rest unsmoothed)
+      // paired the first frame with another slot's and left the rest unsmoothed. The closest pairs
+      // are made first: in list order, a slot coming in at the ring's end took its neighbour's
+      // place, that one the next's..., and for a tick every frame slid back a slot under its icon)
       std::unordered_map<uint32_t, std::vector<size_t>> by_model;
       for (size_t j = 0; j < a0.size(); ++j) {
         ReadM(ctx, ctx.mmu.read32(a0[j].first + kNodeData), was_m[j].data(), 12);
         if (a0[j].second) by_model[a0[j].second].push_back(j);
       }
       std::vector<bool> taken(a0.size(), false);
+      struct Near { float d; uint32_t k, j; };
+      static std::vector<Near> near;
+      static std::vector<size_t> pair;  // (each of b0's: its place in a0, or a0.size())
+      near.clear(), pair.assign(b0.size(), a0.size());
+      for (size_t k = 0; k < b0.size(); ++k) {
+        if (!b0[k].second) continue;
+        auto it = by_model.find(b0[k].second);
+        if (it == by_model.end() || it->second.size() < 2) continue;
+        float now[12];
+        ReadM(ctx, ctx.mmu.read32(b0[k].first + kNodeData), now, 12);
+        for (const size_t j : it->second) {
+          const float dx = was_m[j][3] - now[3], dy = was_m[j][7] - now[7], dz = was_m[j][11] - now[11];
+          const float d = dx * dx + dy * dy + dz * dz;
+          if (d < 50.f * 50.f) near.push_back({d, (uint32_t)k, (uint32_t)j});
+        }
+      }
+      std::sort(near.begin(), near.end(), [](const Near &x, const Near &y) { return x.d != y.d ? x.d < y.d : x.k != y.k ? x.k < y.k : x.j < y.j; });
+      for (const Near &c : near)
+        if (pair[c.k] == a0.size() && !taken[c.j]) pair[c.k] = c.j, taken[c.j] = true;
       for (size_t k = 0; k < b0.size(); ++k) {
         const uint32_t at = ctx.mmu.read32(b0[k].first + kNodeData);
         float now[12], mid[12];
         ReadM(ctx, at, now, 12);
-        size_t best = a0.size();
-        if (b0[k].second) {
+        size_t best = pair[k];
+        if (best != a0.size()) {
+        } else if (b0[k].second) {
           auto it = by_model.find(b0[k].second);
-          if (it != by_model.end()) {
-            if (it->second.size() == 1) {
-              if (!taken[it->second[0]]) best = it->second[0];
-            } else {
-              float bd = 50.f * 50.f;
-              for (const size_t j : it->second) {
-                if (taken[j]) continue;
-                const float dx = was_m[j][3] - now[3], dy = was_m[j][7] - now[7], dz = was_m[j][11] - now[11];
-                const float d = dx * dx + dy * dy + dz * dz;
-                if (d < bd) bd = d, best = j;
-              }
-            }
-          }
+          if (it != by_model.end() && it->second.size() == 1 && !taken[it->second[0]]) best = it->second[0];
         } else {
           float bd = 50.f * 50.f;
           for (size_t j = 0; j < a0.size(); ++j) {
