@@ -249,8 +249,8 @@ PySide6). Mods never contain game files: anything made from the game is made on 
 
 - **NWiiRecomp** by Volodymyr Vovchok (BlackLine Interactive). The port is built on it and shared
   under its licence: **non-commercial use only**, keeping the credit and licence notice.
-- **Made with AI:** most of this port's own code, its mod tools, the new dialogue in its mods and the icon
-  were made by [Claude](https://claude.com/claude-code), Anthropic's AI model.
+- **Made with AI:** most of this port's own code, its mod tools and the new dialogue in its mods were made
+  by [Claude](https://claude.com/claude-code), Anthropic's AI model. The icon was drawn by appectedies.
 - The mod tools in `modding/` are MIT-licensed.
 - Releases include **Wiimms ISO Tools'** `wit` by Dirk Clemens (Wiimm), unmodified, under the GNU GPL
   v2 or later. It's a separate program the setup runs to read disc images; its source is published
