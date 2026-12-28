@@ -687,7 +687,7 @@ def cmd_build(args):
                 if rel in m.get("textures", {}):
                     from apmod import model_write
                     print(f"{m['name']}: textures for {rel}")
-                    data = model_write.import_textures(data, {k: model_write.load_png(m["dir"] / v)
+                    data = model_write.import_textures(data, {k: model_write.load_texture(files, m["dir"], v)
                                                               for k, v in m["textures"][rel].items()})
             for m in mods:
                 if rel in m.get("model_names", {}):
@@ -905,10 +905,9 @@ def build_crop_models(crp_root, mods, emit):
                 where = (archive, len(docs[archive]["models"]) - 1)
             elif not where:
                 raise ValueError(f"{m['name']}: crop model {number} doesn't exist; give \"copy_from\" to make it")
-            for f in [spec.get("model")] + list(spec.get("textures", {}).values()):
-                if f and not (m["dir"] / f).exists():
-                    raise ValueError(f"{m['name']}: missing {m['dir'] / f} (if the mod has a make_*.py script, "
-                                     "run it first: it makes these files from your copy of the game)")
+            for f in model_write.missing_files(m["dir"], spec):
+                raise ValueError(f"{m['name']}: missing {f} (if the mod has a make_*.py script, "
+                                 "run it first: it makes these files from your copy of the game)")
             entry = docs[where[0]]["models"][where[1]]
             data = entry["data"]
             if "model" in spec:
@@ -916,7 +915,7 @@ def build_crop_models(crp_root, mods, emit):
                 data, _ = gltf_import.import_meshes(data, m["dir"] / spec["model"])
             if "textures" in spec:
                 print(f"{m['name']}: crop model {number}: textures")
-                data = model_write.import_textures(data, {k: model_write.load_png(m["dir"] / v)
+                data = model_write.import_textures(data, {k: model_write.load_texture(files, m["dir"], v)
                                                           for k, v in spec["textures"].items()})
             if "copy_from" in spec:
                 data = crop_archive.renumber(data, spec["copy_from"], number)
@@ -1225,17 +1224,16 @@ def build_item_models(files, mods, emit):
             if group not in groups or not path.exists():
                 raise ValueError(f"{m['name']}: item model {name!r}: copy_from must name a file in cg/3d/itm, "
                                  f"e.g. FRM024 (got {src!r})")
-            for f in [spec.get("model")] + list(spec.get("textures", {}).values()):
-                if f and not (m["dir"] / f).exists():
-                    raise ValueError(f"{m['name']}: missing {m['dir'] / f} (if the mod has a make_*.py script, "
-                                     "run it first: it makes these files from your copy of the game)")
+            for f in model_write.missing_files(m["dir"], spec):
+                raise ValueError(f"{m['name']}: missing {f} (if the mod has a make_*.py script, "
+                                 "run it first: it makes these files from your copy of the game)")
             data = path.read_bytes()
             if "model" in spec:
                 print(f"{m['name']}: item model {name}: importing {spec['model']}")
                 data, _ = gltf_import.import_meshes(data, m["dir"] / spec["model"])
             if "textures" in spec:
                 print(f"{m['name']}: item model {name}: textures")
-                data = model_write.import_textures(data, {k: model_write.load_png(m["dir"] / v)
+                data = model_write.import_textures(data, {k: model_write.load_texture(files, m["dir"], v)
                                                           for k, v in spec["textures"].items()})
             if not spare:
                 raise ValueError("out of spare files for item models")
@@ -1279,17 +1277,16 @@ def build_furniture_models(files, mods, emit, first_spare):
             if path is None or not path.exists():
                 raise ValueError(f"{m['name']}: furniture model {name!r}: copy_from must be a furniture number or a "
                                  f"model in cg/3d/prp, e.g. PRP063 (got {src!r})")
-            for f in [spec.get("model")] + list(spec.get("textures", {}).values()):
-                if f and not (m["dir"] / f).exists():
-                    raise ValueError(f"{m['name']}: missing {m['dir'] / f} (if the mod has a make_*.py script, "
-                                     "run it first: it makes these files from your copy of the game)")
+            for f in model_write.missing_files(m["dir"], spec):
+                raise ValueError(f"{m['name']}: missing {f} (if the mod has a make_*.py script, "
+                                 "run it first: it makes these files from your copy of the game)")
             data = path.read_bytes()
             if "model" in spec:
                 print(f"{m['name']}: furniture model {name}: importing {spec['model']}")
                 data, _ = gltf_import.import_meshes(data, m["dir"] / spec["model"])
             if "textures" in spec:
                 print(f"{m['name']}: furniture model {name}: textures")
-                data = model_write.import_textures(data, {k: model_write.load_png(m["dir"] / v)
+                data = model_write.import_textures(data, {k: model_write.load_texture(files, m["dir"], v)
                                                           for k, v in spec["textures"].items()})
             if not spare:
                 raise ValueError("out of spare files for furniture models")
@@ -1326,17 +1323,16 @@ def build_accessory_models(files, mods, emit, first_spare):
             if path is None or not path.exists():
                 raise ValueError(f"{m['name']}: accessory model {name!r}: copy_from must be an accessory number or a "
                                  f"model in cg/3d/atc, e.g. ATC070 (got {src!r})")
-            for f in [spec.get("model")] + list(spec.get("textures", {}).values()):
-                if f and not (m["dir"] / f).exists():
-                    raise ValueError(f"{m['name']}: missing {m['dir'] / f} (if the mod has a make_*.py script, "
-                                     "run it first: it makes these files from your copy of the game)")
+            for f in model_write.missing_files(m["dir"], spec):
+                raise ValueError(f"{m['name']}: missing {f} (if the mod has a make_*.py script, "
+                                 "run it first: it makes these files from your copy of the game)")
             data = path.read_bytes()
             if "model" in spec:
                 print(f"{m['name']}: accessory model {name}: importing {spec['model']}")
                 data, _ = gltf_import.import_meshes(data, m["dir"] / spec["model"])
             if "textures" in spec:
                 print(f"{m['name']}: accessory model {name}: textures")
-                data = model_write.import_textures(data, {k: model_write.load_png(m["dir"] / v)
+                data = model_write.import_textures(data, {k: model_write.load_texture(files, m["dir"], v)
                                                           for k, v in spec["textures"].items()})
             if not spare:
                 raise ValueError("out of spare files for accessory models")

@@ -444,9 +444,9 @@ class ItemEditor(QWidget):
                 img = images[level]
                 png = (spec or {}).get("textures", {}).get(names[level]) or (spec or {}).get("textures", {}).get(str(level))
                 if png:
-                    from apmod.model_write import load_png
+                    from apmod.model_write import load_texture
                     text, img = f"Its own: {png}", None
-                    img = load_png(self.mod.folder / png)
+                    img = load_texture(self.item_models.files, self.mod.folder, png)
                 elif spec is not None:
                     text = "Its own model"
         except OSError:

@@ -645,6 +645,16 @@ ATC model with new textures (or a `.glb` shape) into a spare file, like `furnitu
  "shops": {"14": {"add": [{"copy_from": {"id": 156, "tab": 1}, "id": 470, "name": "Green Straw Hat", "price": 10}]}}
 ```
 
+A texture can also come from another model of the player's own copy of the game, so a mod can reuse the game's
+art without holding a copy of it: `"game:<file>#<texture name or number>"` in place of a PNG, in any
+section that takes `textures` and is built (`item_models`, `furniture_models`, `accessory_models`, `crop_models`,
+and `textures` itself in Dolphin; in the port, `textures` and `crop_models` are read by the game and take PNGs only).
+For example, a ring that takes the look of the matching item:
+
+```json
+ "accessory_models": {"cut_ring": {"copy_from": "ATC026", "textures": {"2": "game:cg/3d/itm/ACC/ACC026.cmp#2"}}}
+```
+
 (An accessory entry is `model`, `attach` point, `variant` = texture within the model, `flag`.) New
 **player outfits** aren't possible yet: each body's model table (`ChDL_Pc.cd0`) has exactly 27 outfit
 slots, all used. A test added a Green Straw Hat for the male and female player, sold
@@ -1167,7 +1177,7 @@ What `id` refers to is the low byte of `unk`: 0 an item, 1 land, 2 a building, 3
 | 006 | general goods (kitchen tools…) |
 | 007 / 008 | restaurant / bar |
 | 009 | blacksmith (tool upgrades) |
-| 010–011 | jeweler |
+| 010–011 | jeweler: 010 sells the items (to give or ship), 011 the same pieces as clothes records (to wear); by phone 054 |
 | 012–013 | carpenter: buildings / furniture |
 | 014, 041 | clothing |
 | 015 | fish |

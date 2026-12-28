@@ -335,6 +335,8 @@ class MainWindow(QMainWindow):
                                  f"({e})\n\nSet it in Settings.")
             self.tabs.addTab(self.missing, "Editors")
             return
+        from .model_textures import TexturePanel
+        TexturePanel.files = Path(self.env.game_files)
         from .shops import ShopEditor
         from .recipes import RecipeEditor
         from .items import ItemEditor

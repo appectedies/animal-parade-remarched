@@ -15,6 +15,7 @@ Skinned (character) meshes aren't supported yet: their skin tables would also ne
 """
 import math
 import struct
+from pathlib import Path
 
 from . import model as M
 
@@ -227,3 +228,30 @@ def load_png(path):
     import numpy as np
     from PIL import Image
     return np.asarray(Image.open(path).convert("RGBA"))
+
+
+GAME_TEXTURE = "game:"   # "game:cg/3d/itm/ACC/ACC026.cmp#2" = texture 2 of that file of the player's own game
+
+
+def load_texture(files, folder, source):
+    """The picture a "textures" entry names: a PNG in the mod's folder, or a texture of another model of
+    the game ("game:<file>#<texture name or number>"), so a mod can reuse the game's own art without
+    holding a copy of it."""
+    if not str(source).startswith(GAME_TEXTURE):
+        return load_png(Path(folder) / source)
+    rel, _, key = source[len(GAME_TEXTURE):].partition("#")
+    path = (Path(files) / rel).resolve()
+    if not path.is_relative_to(Path(files).resolve()) or not path.is_file():
+        raise ValueError(f"{source}: no {rel} in the game's files")
+    m = M.load(path.read_bytes())
+    names = m.get("texture_names") or []
+    k = int(key or 0) if (key or "0").isdigit() else (names.index(key) if key in names else None)
+    if k is None or k >= len(m["textures"]) or m["textures"][k] is None:
+        raise ValueError(f"{source}: {rel} has no texture {key!r}")
+    return m["textures"][k]
+
+
+def missing_files(folder, spec):
+    """The files a copied model's entry ("model", "textures") names that aren't in the mod's folder."""
+    named = [spec.get("model")] + [v for v in spec.get("textures", {}).values() if not str(v).startswith(GAME_TEXTURE)]
+    return [Path(folder) / f for f in named if f and not (Path(folder) / f).exists()]

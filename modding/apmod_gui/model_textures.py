@@ -44,6 +44,7 @@ def game_size(w, h, original=None):
 
 class TexturePanel(QWidget):
     changed = Signal()
+    files = Path(".")      # the game's files (set when they load): where "game:…" textures come from
     built = False          # the PNGs are built into game files (Dolphin too): sizes must be powers of two
     export_prefix = ""     # put before exported files' names
 
@@ -131,10 +132,10 @@ class TexturePanel(QWidget):
         img = self.images[k]
         png = self.textures.get(self.names[k])
         if png:
-            from apmod.model_write import load_png
+            from apmod.model_write import load_texture
             try:
-                img = load_png(self.folder / png)
-            except OSError:
+                img = load_texture(self.files, self.folder, png)
+            except (OSError, ValueError):
                 self.preview.setText(f"missing:\n{png}")
                 return
         if img is not None:
