@@ -35,6 +35,19 @@ def is_free(item):
 
 # ---- logic (no Qt)
 
+def shown(i, it, free, changed, cat, only, text):
+    """Whether item i is listed. cat: a category, "free" or None (all); only: just the mod's own items.
+    Free slots have no name to search for, only their number or the words "free slot"; no mod owns
+    them, so `only` doesn't apply when they're what was asked for."""
+    t = text.strip().lower()
+    if free:
+        found = t == str(i) or (len(t) > 2 and t in "(free slot)")
+        return (cat == "free" and (not t or found)) or (cat is None and not only and found)
+    if cat not in (None, it["category"]) or (only and not changed):
+        return False
+    return not t or t == str(i) or t in it["name"].lower() or t in it["description"].lower()
+
+
 class State:
     """The item table as the mod leaves it, plus which items it copies from which."""
 
@@ -316,6 +329,9 @@ class ItemEditor(QWidget):
         split.setStretchFactor(1, 3)
         lay = QVBoxLayout(self)
         lay.addLayout(top)
+        self.hint = QLabel()
+        self.hint.setWordWrap(True)
+        lay.addWidget(self.hint)
         lay.addWidget(split, 1)
         self.note = QLabel()
         self.note.setWordWrap(True)
@@ -375,19 +391,25 @@ class ItemEditor(QWidget):
             self.table.setItem(i, c, cell)
 
     def _apply_filter(self):
-        t = self.filter.text().lower()
+        t = self.filter.text()
         cat = self.cat_filter.currentData()
+        self.only_changed.setEnabled(cat != "free")   # (no mod owns a free slot)
         only = self.only_changed.isChecked()
+        n = 0
         for i, it in enumerate(self.state.doc["items"]):
-            free = is_free(it) and not self.state.changed(i)
-            show = (cat is None and not free) or (cat == "free" and free) or (cat == it["category"] and not free)
-            if cat is None and free and not t:
-                show = False
-            if show and only:
-                show = bool(self.state.changed(i))
-            if show and t:
-                show = t == str(i) or t in it["name"].lower() or t in it["description"].lower()
+            changed = bool(self.state.changed(i))
+            show = shown(i, it, is_free(it) and not changed, changed, cat, only, t)
             self.table.setRowHidden(i, not show)
+            n += show
+        if n == 0 and cat == "free":
+            hint = "No free slot matches the search. They have no names yet: clear the search box to see them all."
+        elif n == 0:
+            hint = "Nothing matches. Clear the search box, untick \"Only this mod's\" or pick another category."
+        elif cat == "free":
+            hint = "Pick a slot, then \"Make a copy of another item\" to start your new item."
+        else:
+            hint = "To make a new item, pick \"Free slots (for new items)\" in the category list above."
+        self.hint.setText(hint)
 
     # ---- editing
     def current(self):
