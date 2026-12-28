@@ -268,7 +268,7 @@ GLuint TextureCache::get_texture(CPUContext& ctx, const gx::TexStage& stage, boo
         if (it->second.baby) looks::SawOtherBaby();
         last_use[it->second.tex] = ++use_clock;
         if (it->second.prompt >= 0)
-            if (GLuint t = prompts::Get(it->second.prompt)) return t;
+            if (GLuint t = prompts::Get(it->second.prompt, it->second.hd)) return t;
         if (it->second.hd >= 0)
             if (GLuint hd = hires::Get(it->second.hd)) return hd;
         return it->second.tex;
@@ -346,7 +346,7 @@ GLuint TextureCache::get_texture(CPUContext& ctx, const gx::TexStage& stage, boo
     if (eye && has_right_eye) *has_right_eye = true;
     last_use[tex] = ++use_clock;
     if (prompt >= 0)
-        if (GLuint t = prompts::Get(prompt)) return t;
+        if (GLuint t = prompts::Get(prompt, hd)) return t;
     if (hd >= 0)
         if (GLuint t = hires::Get(hd)) return t;
     return tex;

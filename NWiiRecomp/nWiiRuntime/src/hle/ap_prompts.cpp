@@ -411,9 +411,11 @@ void Draw(Canvas &c, const std::string &icon, int style) {
 
 // ---- the sheets on the card (GL thread)
 
-constexpr int kScale = 6;
+constexpr int kScale = 6;  // (more for a texture pack finer than that)
 struct Made {
   std::vector<uint8_t> own;  // the game's picture
+  std::vector<uint8_t> pack; // the player's texture pack's, once it is loaded
+  int pack_w = 0, pack_h = 0, pack_id = -1;
   GLuint tex = 0;
   uint32_t gen = 0;
 };
@@ -422,13 +424,13 @@ std::vector<Made> &All() {
   return m;
 }
 
-// the game's picture kScale times the size, smoothly, colours weighted by their opacity
-void Enlarge(const std::vector<uint8_t> &src, int w, int h, Canvas &out) {
-  out.w = w * kScale, out.h = h * kScale;
+// a picture made out.w x out.h, smoothly, colours weighted by their opacity
+void Resize(const std::vector<uint8_t> &src, int w, int h, Canvas &out) {
+  const float step_x = (float)w / out.w, step_y = (float)h / out.h;
   out.px.assign((size_t)out.w * out.h * 4, 0);
   for (int y = 0; y < out.h; ++y)
     for (int x = 0; x < out.w; ++x) {
-      const float sx = (x + 0.5f) / kScale - 0.5f, sy = (y + 0.5f) / kScale - 0.5f;
+      const float sx = (x + 0.5f) * step_x - 0.5f, sy = (y + 0.5f) * step_y - 0.5f;
       const int ix = (int)std::floor(sx), iy = (int)std::floor(sy);
       float sum[4] = {};
       for (int k = 0; k < 4; ++k) {
@@ -488,11 +490,28 @@ void Keep(int sheet, const uint8_t *rgba) {
   if (m.own.empty()) m.own.assign(rgba, rgba + (size_t)Sheets()[sheet].w * Sheets()[sheet].h * 4);
 }
 
-GLuint Get(int sheet) {
+GLuint Get(int sheet, int hires_id) {
   if (!settings::ButtonPictures()) return 0;
   const uint32_t gen = g_gen.load();
   Made &m = All()[sheet];
   if (!gen || m.own.empty()) return 0;
+  // what stays of the sheet (sticks, the cross, the words around a button) is the texture pack's, if it has
+  // the sheet; the game's own until the pack's is loaded
+  if (hires_id != m.pack_id) {
+    const GLuint tex = hires_id >= 0 ? hle::hires::Get(hires_id) : 0;
+    if (tex || hires_id < 0) {
+      m.pack.clear(), m.pack_id = hires_id, m.gen = 0;
+      if (tex) {
+        ++hle::nwii_tex_objects_gen;
+        glBindTexture(GL_TEXTURE_2D, tex);
+        glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_WIDTH, &m.pack_w);
+        glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_HEIGHT, &m.pack_h);
+        m.pack.resize((size_t)m.pack_w * m.pack_h * 4);
+        glPixelStorei(GL_PACK_ALIGNMENT, 4);
+        glGetTexImage(GL_TEXTURE_2D, 0, GL_RGBA, GL_UNSIGNED_BYTE, m.pack.data());
+      }
+    }
+  }
   if (m.tex && m.gen == gen) return m.tex;
   State s;
   {
@@ -501,9 +520,13 @@ GLuint Get(int sheet) {
   }
   const Sheet &sh = Sheets()[sheet];
   Canvas c;
-  Enlarge(m.own, sh.w, sh.h, c);
+  const bool pack = !m.pack.empty();
+  const int scale = pack ? std::clamp((m.pack_w + sh.w - 1) / sh.w, kScale, 12) : kScale;
+  c.w = sh.w * scale, c.h = sh.h * scale;
+  if (pack) Resize(m.pack, m.pack_w, m.pack_h, c);
+  else Resize(m.own, sh.w, sh.h, c);
   for (const Cell &cell : sh.cells)
-    if (!s.icon[cell.role].empty()) c.Begin(cell, kScale), Draw(c, s.icon[cell.role], s.style);
+    if (!s.icon[cell.role].empty()) c.Begin(cell, scale), Draw(c, s.icon[cell.role], s.style);
   if (const char *dir = std::getenv("NWII_PROMPTDUMP"))  // <folder>: each sheet as drawn (tests)
     if (FILE *f = std::fopen((std::string(dir) + "/" + sh.name + ".pam").c_str(), "wb")) {
       std::fprintf(f, "P7\nWIDTH %d\nHEIGHT %d\nDEPTH 4\nMAXVAL 255\nTUPLTYPE RGB_ALPHA\nENDHDR\n", c.w, c.h);

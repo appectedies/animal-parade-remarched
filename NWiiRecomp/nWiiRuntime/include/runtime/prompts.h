@@ -21,7 +21,8 @@ bool SheetSize(uint32_t w, uint32_t h);
 int SheetOf(const std::string &dolphin_name);
 // GL thread: the game's own picture of a sheet (RGBA)
 void Keep(int sheet, const uint8_t *rgba);
-// GL thread: the sheet with the player's buttons, or 0 while the game's own is wanted
-GLuint Get(int sheet);
+// GL thread: the sheet with the player's buttons, or 0 while the game's own is wanted. hires_id: the
+// texture pack's version of it (hires::Find), which the rest of the sheet is taken from; -1 none
+GLuint Get(int sheet, int hires_id);
 
 }  // namespace nwii::runtime::prompts

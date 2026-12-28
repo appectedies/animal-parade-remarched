@@ -2040,12 +2040,14 @@ void OverlayDraw(SDL_Window *window) {
   glBindFramebuffer(GL_FRAMEBUFFER, 0);
   glViewport(0, 0, dw, dh);
   ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
-  // NWII_MENUSHOT=<file.ppm>: a picture of the window with the menu (tests; NWII_UITAB=<n>: that tab)
+  // NWII_MENUSHOT=<file.ppm>: a picture of the window with the menu (tests; NWII_UITAB=<n>: that tab;
+  // NWII_MENUSHOTAT=<n>: its nth drawing, 20)
   static const char *shot = std::getenv("NWII_MENUSHOT");
   static int frames = 0;
   if (shot && ++frames == 1)
     if (const char *t = std::getenv("NWII_UITAB")) g_menu->tab = std::clamp(std::atoi(t), 0, 5);
-  if (shot && frames == 20) SavePicture(window, shot);
+  static const int shot_at = std::getenv("NWII_MENUSHOTAT") ? std::atoi(std::getenv("NWII_MENUSHOTAT")) : 20;
+  if (shot && frames == shot_at) SavePicture(window, shot);
 }
 
 double OverlayHold(bool (*running)(void *), void *arg) {

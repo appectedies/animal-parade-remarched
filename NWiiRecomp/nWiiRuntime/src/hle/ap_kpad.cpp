@@ -35,6 +35,7 @@
 #include <SDL.h>
 #include "runtime/controls.h"
 #include "runtime/prompts.h"
+#include <array>
 #include <atomic>
 #include <cmath>
 #include <cstring>
@@ -232,21 +233,57 @@ public:
         Channel ch[4];
         // NWII_TESTPAD=<vendor>:<product> (hex): a controller that isn't there, with that USB id (tests:
         // which buttons are shown for which kind)
-        static const bool test_pad = [] {
+        // (NWII_TESTPADOFF=<off s>:<on s>: unplugged at that time and plugged in again)
+        static const auto attach = [] {
+#if SDL_VERSION_ATLEAST(2, 24, 0)
             unsigned v = 0, p = 0;
             const char* e = std::getenv("NWII_TESTPAD");
+            if (!e || std::sscanf(e, "%x:%x", &v, &p) != 2) return;
+            SDL_VirtualJoystickDesc d{};
+            d.version = SDL_VIRTUAL_JOYSTICK_DESC_VERSION, d.type = SDL_JOYSTICK_TYPE_GAMECONTROLLER;
+            d.naxes = SDL_CONTROLLER_AXIS_MAX, d.nbuttons = SDL_CONTROLLER_BUTTON_MAX;
+            d.vendor_id = (Uint16)v, d.product_id = (Uint16)p, d.name = "Test controller";
+            if (SDL_JoystickAttachVirtualEx(&d) < 0) std::printf("[INPUT] no test controller: %s\n", SDL_GetError());
+#endif
+        };
+        static int test_pad = (attach(), 0);  // (1 unplugged, 2 plugged in again)
 #if SDL_VERSION_ATLEAST(2, 24, 0)
-            if (e && std::sscanf(e, "%x:%x", &v, &p) == 2) {
-                SDL_VirtualJoystickDesc d{};
-                d.version = SDL_VIRTUAL_JOYSTICK_DESC_VERSION, d.type = SDL_JOYSTICK_TYPE_GAMECONTROLLER;
-                d.naxes = SDL_CONTROLLER_AXIS_MAX, d.nbuttons = SDL_CONTROLLER_BUTTON_MAX;
-                d.vendor_id = (Uint16)v, d.product_id = (Uint16)p, d.name = "Test controller";
-                if (SDL_JoystickAttachVirtualEx(&d) < 0) std::printf("[INPUT] no test controller: %s\n", SDL_GetError());
+        if (static const char* e = std::getenv("NWII_TESTPADOFF"); e && test_pad < 2) {
+            static double off = 1e9, on = 1e9;
+            static const int n = std::sscanf(e, "%lf:%lf", &off, &on);
+            (void)n;
+            const double t = SDL_GetTicks() / 1000.0;
+            if (test_pad == 0 && t >= off && SDL_JoystickIsVirtual(0)) SDL_JoystickDetachVirtual(0), test_pad = 1;
+            if (test_pad == 1 && t >= on) attach(), test_pad = 2;
+        }
+#endif
+        // NWII_TESTPADPRESS="12:start,14.5:a/2": that controller's buttons pressed (SDL's names; for 0.15 s, or
+        // as long as given after the slash), at those seconds after the start - through SDL, so the in-game
+        // menu gets them too
+        static const std::vector<std::array<double, 3>> pad_presses = [] {
+            std::vector<std::array<double, 3>> v;
+            for (const char* e = std::getenv("NWII_TESTPADPRESS"); e && *e;) {
+                double at = 0, len = 0.15;
+                char name[32] = {};
+                if (std::sscanf(e, "%lf:%31[^/,]/%lf", &at, name, &len) >= 2)
+                    if (const auto b = SDL_GameControllerGetButtonFromString(name); b != SDL_CONTROLLER_BUTTON_INVALID)
+                        v.push_back({at, at + len, (double)b});
+                e = std::strchr(e, ',');
+                if (e) ++e;
+            }
+            return v;
+        }();
+#if SDL_VERSION_ATLEAST(2, 24, 0)
+        if (!pad_presses.empty())
+            if (SDL_Joystick* j = SDL_JoystickFromInstanceID(SDL_JoystickGetDeviceInstanceID(0)); j && SDL_JoystickIsVirtual(0)) {
+                const double t = SDL_GetTicks() / 1000.0;
+                for (int b = 0; b < SDL_CONTROLLER_BUTTON_MAX; ++b) {
+                    bool down = false;
+                    for (const auto& p : pad_presses) down |= (int)p[2] == b && t >= p[0] && t < p[1];
+                    SDL_JoystickSetVirtualButton(j, b, down ? 1 : 0);
+                }
             }
 #endif
-            return e != nullptr;
-        }();
-        (void)test_pad;
         const Uint8* k = SDL_GetKeyboardState(nullptr);
         int mx = 0, my = 0;
         uint32_t mouse = SDL_GetMouseState(&mx, &my);
@@ -415,11 +452,29 @@ public:
     }
 
 private:
+    // Kept by SDL's id for the connection, not by place in its list: a controller that went away and came
+    // back (asleep, out of reach, Steam changing its own) is a new one in the same place, and the old one
+    // never reports a press again - nor do the keyboard and mouse get a turn while a controller is there.
     SDL_GameController* open_pad(int i) {
-        if (!pads[i]) pads[i] = SDL_GameControllerOpen(i);
-        return pads[i];
+        const SDL_JoystickID id = SDL_JoystickGetDeviceInstanceID(i);
+        for (size_t n = 0; n < pads.size();) {
+            if (SDL_GameControllerGetAttached(pads[n].second)) {
+                if (pads[n].first == id) return pads[n].second;
+                ++n;
+            } else {
+                SDL_GameControllerClose(pads[n].second);
+                pads.erase(pads.begin() + n);
+            }
+        }
+        SDL_GameController* c = id >= 0 ? SDL_GameControllerOpen(i) : nullptr;
+        if (c) {
+            pads.push_back({id, c});
+            const char* name = SDL_GameControllerName(c);
+            std::printf("[INPUT] controller connected: %s\n", name ? name : "(no name)");
+        }
+        return c;
     }
-    SDL_GameController* pads[16] = {};
+    std::vector<std::pair<SDL_JoystickID, SDL_GameController*>> pads;
     int last_mx = -1, last_my = -1;
     uint32_t last_move = 0;
 };
