@@ -26,7 +26,7 @@ NEW = QColor(80, 170, 90, 70)
 KIND_NAMES = {-1: "none (seats, tables, stoves, makers)", 7: "phone", 8: "calendar", 9: "bookshelf",
               14: "picture frame", 29: "kitchen utensil", 30: "dyeing pot", 31: "cabinet / dresser",
               32: "TV", 36: "bed", 43: "shelf / fridge / box"}
-PLACEMENTS = {-1: "-1", 0: "0 (storage)", 1: "1 (utensil)", 2: "2 (seat)", 3: "3 (TV / phone)", 4: "4 (on the wall)"}
+PLACEMENTS = {-1: "-1 (not listed)", 0: "0 (storage)", 1: "1 (kitchen)", 2: "2 (chairs)", 3: "3 (electronics)", 4: "4 (other)"}
 MODEL_NAME = re.compile(r"^[A-Za-z0-9_]{1,40}$")
 
 
@@ -292,8 +292,8 @@ class FurnitureEditor(QWidget):
         af = QFormLayout(adv)
         af.setContentsMargins(0, 0, 0, 0)
         self.d_adv = {}
-        for f, lo, hi, tip in [("placement", -1, 255, "How it is used or placed: 0 storage, 1 a utensil, 2 a seat, "
-                                                     "3 a TV or phone, 4 on the wall (unconfirmed)"),
+        for f, lo, hi, tip in [("placement", -1, 255, "The tab it is on when rearranging the house: 0 storage, 1 kitchen, "
+                                                     "2 chairs, 3 electronics, 4 other; -1 on none"),
                                ("flags", 0, 0xFFFF, "Bit field: 0x40 on most, 0x50 wall pieces, 0x60 utensils, "
                                                     "0x4F beds (not decoded)"),
                                ("unk5", -1, 255, "-1, 0 or 3 (not decoded)"), ("unk8", -1, 255, "0 (not decoded)")]:

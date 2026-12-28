@@ -11,8 +11,8 @@ has shorter text and no model table, and isn't read.
       subkind          which of its kind (the utensil, the TV's grade, the picture)
       capacity         how much it holds (shelves and fridges 5/10/15, the toolbox 30)
       unk5             -1, 0 or 3
-      placement        how it is used or placed: 2 a seat, 3 a phone, 4 on the wall, 1 a utensil...
-                       (unconfirmed)
+      placement        its tab in the rearranging menu: 0 storage, 1 kitchen, 2 chairs, 3 electronics, 4 other;
+                       -1 none
       flags            bit field (0x40 on most, 0x50 wall pieces, 0x60 utensils, 0x4F beds...)
       unk8             0
   count x u32: the order furniture lists show them in (a permutation of 0..count-1)
