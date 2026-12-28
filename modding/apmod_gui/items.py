@@ -42,7 +42,7 @@ def shown(i, it, free, changed, cat, only, text):
     t = text.strip().lower()
     if free:
         found = t == str(i) or (len(t) > 2 and t in "(free slot)")
-        return (cat == "free" and (not t or found)) or (cat is None and not only and found)
+        return (cat == "free" or (cat is None and not only)) and (not t or found)
     if cat not in (None, it["category"]) or (only and not changed):
         return False
     return not t or t == str(i) or t in it["name"].lower() or t in it["description"].lower()
@@ -408,7 +408,8 @@ class ItemEditor(QWidget):
         elif cat == "free":
             hint = "Pick a slot, then \"Make a copy of another item\" to start your new item."
         else:
-            hint = "To make a new item, pick \"Free slots (for new items)\" in the category list above."
+            hint = ("To make a new item, pick a free slot (grey). \"Free slots (for new items)\" in the category list "
+                    "shows only those.")
         self.hint.setText(hint)
 
     # ---- editing
