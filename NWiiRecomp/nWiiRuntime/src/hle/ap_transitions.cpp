@@ -129,3 +129,31 @@ const bool s_opening_hooked = [] {
   return true;
 }();
 }  // namespace
+
+// The shadow behind an item's picture (bag, item card, recipe pages...). The picture (made by 0x80168C58,
+// moved each frame by 0x80169334) draws the item's model twice: the item, and behind it the same model
+// dark and half see-through. Items that share a model differ by its texture (the model table's "level",
+// 0x8015717C), and the game loads the shadow's model (0x80100164, r6 = the texture) with a fixed 0 where
+// the item gets its own. So the shadow is the first item's: the twelve cocktails are one model whose
+// textures leave the umbrella or the flower see-through, and those without an umbrella showed one behind
+// them. The shadow gets the item's own texture here. NWII_ICONSHADOW=0: as the game does it.
+namespace {
+constexpr uint32_t kShadowMade = 0x80168D70, kShadowLate = 0x80169474;  // (return addresses of the two calls)
+constexpr uint32_t kItemTables = 0x8058CC50;  // +4 item -> model row, +8 the rows (8 bytes, +4 the texture), +36 / +40 their counts
+bool ShadowModel(nwii::runtime::CPUContext &ctx) {
+  if (ctx.lr != kShadowMade && ctx.lr != kShadowLate) return false;
+  const uint32_t picture = ctx.gpr[ctx.lr == kShadowMade ? 29 : 28];
+  const uint32_t item = ctx.mmu.read32(picture + 4);
+  const uint32_t models = ctx.mmu.read32(kItemTables + 4), rows = ctx.mmu.read32(kItemTables + 8);
+  if (!models || !rows || item >= ctx.mmu.read32(kItemTables + 36)) return false;
+  const uint32_t row = ctx.mmu.read32(models + item * 4);
+  if (row >= ctx.mmu.read32(kItemTables + 40)) return false;
+  ctx.gpr[6] = static_cast<uint32_t>(static_cast<int32_t>(static_cast<int8_t>(ctx.mmu.read8(rows + row * 8 + 4))));
+  return false;  // (the game's own function runs)
+}
+const bool s_shadow_hooked = [] {
+  const char *e = std::getenv("NWII_ICONSHADOW");
+  if (!e || std::atoi(e) != 0) nwii_native_hook(0x80100164, ShadowModel);
+  return true;
+}();
+}  // namespace

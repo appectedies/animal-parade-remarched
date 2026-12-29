@@ -134,6 +134,7 @@ one feature off to find a fault. Those marked **(README)** are described for pla
 - `NWII_HIRESLOG` - textures looked up / replaced _(hires_textures.cpp:698, hires_textures.cpp:894, hires_textures.cpp:982)_
 - `NWII_HIRESMAXLEVEL` - <n>: replacements use mipmap levels 0..n only (0: the full size alone; tests) _(hires_textures.cpp:584)_
 - `NWII_HUDADDR` - (no description) _(ap_widescreen.cpp:437)_
+- `NWII_ICONSHADOW` - 0: as the game does it. _(ap_transitions.cpp:155)_
 - `NWII_IDLELOG` - 1: how long the sleeps really take _(ios.cpp:921)_
 - `NWII_IDLENOMARGIN` - 1 and _(ios.cpp:899)_
 - `NWII_IDLESLEEP` - 1) sleeps ~0.15 ms per poll instead, saving a core - but a sleep can overrun by milliseconds on some machines (a core waking from a power-saving state), and a scheduled event serviced more than a period late fires once for all the missed periods: the audio DMA (every ~3 ms) then lost blocks and movie sound played slow and crackly on a desktop PC and on a Steam Deck. _(ios.cpp:896)_
