@@ -7,7 +7,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from apmod import item_dat, shop_dat, cook_dat, patch, mod_settings, prp_dat, costume_dat, book_dat  # noqa: E402
-from . import unlocks  # noqa: E402
+from . import pricing, unlocks  # noqa: E402
 
 LANG_ROOT = "param_la/eng/female"   # the copy shown in the editors (mods apply to every copy)
 
@@ -50,6 +50,9 @@ class GameData:
         self.mod_text = {}  # {kind: {number: (name, description or None)}} from the mods
         self._sold = None
         self._unlock_rules = None
+        self.mod_ship, self.mod_dish = {}, {}   # shipping prices and recipe pages' dishes from the mods
+        self._dishes = None
+        self._tab_rules = {}
 
     def set_mods(self, mods, current=None):
         """Show items under the names mods give them (lower priority first, so later ones win)."""
@@ -68,9 +71,16 @@ class GameData:
     def read_mod_text(self, mods, current=None):
         """The names and descriptions the saved mods give to what shops sell."""
         self.mod_text = {k: {} for k in SOLD}
+        self.mod_ship, self.mod_dish = {}, {}
         for m in mods:
             if (m.enabled or m is current) and not m.error:
                 doc = mod_settings.apply(m.doc, m.folder)
+                for k, v in (doc.get("items") or {}).items():
+                    if isinstance(v, dict) and isinstance(v.get("ship_price", v.get("copy_from")), int):
+                        self.mod_ship[int(k)] = v["ship_price"] if "ship_price" in v else self.ship_price(v["copy_from"])
+                for p in doc.get("recipe_pages") or []:
+                    if isinstance(p, dict) and isinstance(p.get("dish"), int) and "number" in p:
+                        self.mod_dish[p["number"]] = p["dish"]
                 for kind, section in MOD_SECTIONS.items():
                     for k, v in (doc.get(section) or {}).items():
                         if isinstance(v, dict) and v.get("name"):
@@ -213,6 +223,50 @@ class GameData:
             path = self.root / f"shop/shop_item/SHOP_ITEM_{no:03d}.dat"
             self._shops[no] = shop_dat.parse(path.read_bytes())
         return copy.deepcopy(self._shops[no])
+
+    # ---- what the game would ask (pricing.py)
+    def ship_price(self, item):
+        if item in self.mod_ship:
+            return self.mod_ship[item]
+        return self.items[item]["ship_price"] if 0 <= item < len(self.items) else 0
+
+    def sold_ship_price(self, kind, i):
+        """The shipping price a shop's price goes by: the item's, or a recipe's dish's (0: none)."""
+        if kind == ITEM:
+            return self.ship_price(i)
+        if kind != RECIPE:
+            return 0
+        if self._dishes is None:
+            book = book_dat.parse((self.root / "menu/book.dat").read_bytes())
+            self._dishes = {p["number"]: p["dish"] for b in book["books"] for p in b.get("pages", []) if "dish" in p}
+        dish = self.mod_dish.get(i, self._dishes.get(i))
+        if dish is None:
+            return 0
+        # a dish of several qualities: its page shows the Good one, its price goes by the Decent one
+        name = self.items[dish]["name"] if 0 < dish < len(self.items) else ""
+        if name.startswith("Good ") and self.items[dish - 1]["name"] == "Decent " + name[5:]:
+            dish -= 1
+        return self.ship_price(dish)
+
+    def tab_rule(self, shop_no, tab, kind):
+        key = (shop_no, tab, kind)
+        if key not in self._tab_rules:
+            mods, self.mod_ship, self.mod_dish = (self.mod_ship, self.mod_dish), {}, {}
+            try:
+                self._tab_rules[key] = pricing.tab_rule(
+                    [(self.sold_ship_price(kind, e["id"]), e["price"]) for e in self.shop(shop_no)["stock"]
+                     if e["tab"] == tab and sold_kind(e) == kind])
+            finally:
+                self.mod_ship, self.mod_dish = mods
+        return self._tab_rules[key]
+
+    def suggested_price(self, shop_no, tab, kind, i):
+        """(price, why) as the game prices that tab, or None."""
+        ship = self.sold_ship_price(kind, i) if i is not None else 0
+        rule = self.tab_rule(shop_no, tab, kind) if ship > 0 else None
+        if rule is None:
+            return None
+        return pricing.price(ship, rule[0], rule[2]), pricing.explain(ship, rule, kind == RECIPE)
 
     def unlock_rules(self):
         """What sets the shops' level flags (unlocks.py)."""

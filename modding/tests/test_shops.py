@@ -5,7 +5,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from apmod_gui.gamedata import BOOK, CLOTHES, FURNITURE, ITEM, sold_kind  # noqa: E402
-from apmod_gui import unlocks  # noqa: E402
+from apmod_gui import pricing, unlocks  # noqa: E402
 from apmod_gui.shops import Row, kinds_by_tab, rows_from_mod, rules_for_mirror, rules_from_rows, view_order  # noqa: E402
 
 
@@ -71,6 +71,20 @@ class Shops(unittest.TestCase):
         self.assertEqual(rules["edit"][0]["set"], {"price": 60})
         self.assertEqual(rules["add"][0]["price"], 880)
         self.assertEqual((dearer.entry["price"], added.entry["price"]), (30, 440))
+
+    def test_suggested_prices(self):
+        self.assertEqual([pricing.price(540, f) for f in (2.0, 1.2, 0.8)], [1080, 650, 440])
+        self.assertEqual(pricing.price(515, 0.8), 420)          # 412, rounded up
+        self.assertEqual(pricing.price(50, 1.2), 60)            # (exact: not 70)
+        self.assertEqual(pricing.price(733, 2.0, 2), 2940)      # by phone: the rounded price twice
+        ships = (300, 733, 240, 95, 510)
+        for f, _ in pricing.RULES:
+            for phone in (1, 2):
+                rule = pricing.tab_rule([(s, pricing.price(s, f, phone)) for s in ships])
+                self.assertEqual((rule[0], rule[2]), (f, phone))
+        self.assertIsNone(pricing.tab_rule([(450, 200), (675, 300), (1000, 400)]))
+        self.assertIsNone(pricing.tab_rule([(300, 600)]))       # too few to tell
+        self.assertIsNone(pricing.tab_rule([(0, 111)] * 5))
 
 
 if __name__ == "__main__":

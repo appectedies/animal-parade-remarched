@@ -49,7 +49,8 @@ config.toml (and the folder chosen in the game's Mods tab); **Settings** changes
 - **Shops:** pick a shop and change prices, seasons, names and descriptions, remove entries, or add
   items (starting from the selected entry's unlock). "Unlocks at" says when each thing starts to be
   sold - from the start, or at a level of the shop - and the menu in the details says what that level
-  needs and changes it. Click a column's title to sort (Unlocks at puts yours next to the game's of the
+  needs and changes it. A new entry
+  starts with the price the game would ask (from its shipping price, or its dish's for a recipe). Click a column's title to sort (Unlocks at puts yours next to the game's of the
   same level; Tab is the shop's own order), or pick one level beside the filter. Changed entries are highlighted. "Same changes
   for the phone order" writes them to the phone-order copies of the shop too, at twice the price (the
   game's phone files hold doubled prices). Saving writes the

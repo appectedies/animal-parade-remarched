@@ -184,12 +184,19 @@ class UnlockBox(QComboBox):
     def flags(self):
         return self.values[self.currentIndex()] if 0 <= self.currentIndex() < len(self.values) else ()
 
+def price_hint(suggestion, price):
+    value, why = suggestion
+    if value == price:
+        return f"As the game would price it: {why}."
+    return f"The game would ask {value:,} G ({why}). <a href=\"use\">Use it</a>"
+
+
 def materials_text(data, materials):
     return ", ".join(f"{n} {data.item_name(i)}" for i, n in materials)
 
 
 class AddDialog(QDialog):
-    def __init__(self, data, rows, template_row, tab_label, unlock_choices=((),), parent=None):
+    def __init__(self, data, rows, template_row, tab_label, unlock_choices=((),), parent=None, shop_no=None):
         super().__init__(parent)
         self.setWindowTitle("Add to the shop")
         form = QFormLayout(self)
@@ -207,6 +214,12 @@ class AddDialog(QDialog):
         self.price.setRange(0, 9_999_999)
         self.price.setSuffix(" G")
         form.addRow("Price", self.price)
+        self.data, self.shop_no = data, shop_no
+        self.typed = False              # a price typed in stays
+        self.hint = QLabel()
+        self.hint.setWordWrap(True)
+        self.hint.linkActivated.connect(lambda _: self._use_suggestion())
+        form.addRow("", self.hint)
         self.unlock = UnlockBox(data)
         self.unlock.set_choices(unlock_choices, unlocks.flags_of(template_row.entry) if template_row else ())
         self.unlock.setMinimumWidth(480)
@@ -231,6 +244,40 @@ class AddDialog(QDialog):
         self._tab_picked()
         if template_row is not None:
             self.kind.setCurrentIndex(max(0, self.kind.findData(sold_kind(template_row.entry))))
+        self.price.valueChanged.connect(self._price_typed)
+        self.item.picked.connect(lambda _: self._suggest())
+        self.tab.currentIndexChanged.connect(lambda _: self._suggest())
+        self.kind.currentIndexChanged.connect(lambda _: self._suggest())
+        self._suggest()
+
+    def _suggestion(self):
+        if self.shop_no is None or self.item.item_id() is None:
+            return None
+        return self.data.suggested_price(self.shop_no, self.tab.currentData(), self.kind.currentData(), self.item.item_id())
+
+    def _suggest(self):
+        """Fill in what the game would ask, unless a price was typed."""
+        s = self._suggestion()
+        if s and not self.typed:
+            self._set_price(s[0])
+        self._show_hint(s)
+
+    def _set_price(self, value):
+        self.price.blockSignals(True)
+        self.price.setValue(value)
+        self.price.blockSignals(False)
+
+    def _price_typed(self):
+        self.typed = True
+        self._show_hint(self._suggestion())
+
+    def _use_suggestion(self):
+        self.typed = False
+        self._suggest()
+
+    def _show_hint(self, s):
+        self.hint.setText(price_hint(s, self.price.value()) if s else
+                          "Nothing to suggest a price from: set your own." if self.item.item_id() is not None else "")
 
     def _tab_picked(self):
         """A tab offers the kinds of thing it already sells."""
@@ -311,13 +358,18 @@ class ShopEditor(QWidget):
         self.d_info = QLabel()
         self.d_info.setWordWrap(True)
         form.addRow("Name", self.d_name)
+        self.d_hint = QLabel()
+        self.d_hint.setWordWrap(True)
+        self.d_hint.linkActivated.connect(lambda _: self._use_suggestion())
         form.addRow("Price", self.d_price)
+        form.addRow("", self.d_hint)
         form.addRow("Seasons", self.d_seasons)
         form.addRow("Unlocks at", self.d_unlock)
         form.addRow("Description", self.d_desc)
         form.addRow(self.d_info)
         self.d_name.textEdited.connect(lambda t: self._edit("name", t))
         self.d_price.valueChanged.connect(lambda v: self._edit("price", v))
+        self.d_price.valueChanged.connect(lambda _: self._show_hint())
         self.d_seasons.changed.connect(lambda: self._edit("seasons", self.d_seasons.value()))
         self.d_unlock.currentIndexChanged.connect(lambda _: self._unlock_picked())
         self.d_desc.textChanged.connect(lambda: self._edit("description", self.d_desc.toPlainText()))
@@ -493,6 +545,7 @@ class ShopEditor(QWidget):
 
     def _row_picked(self):
         i, r = self.current()
+        self.d_hint.setText("")
         self._loading = True
         on = r is not None and not r.removed
         self.details.setEnabled(on)
@@ -512,6 +565,25 @@ class ShopEditor(QWidget):
                                 f"{e['id']}: {self.data.sold_name(k, e['id'])}; {kind}."
                                 + (f" Needs {materials_text(self.data, m)}." if (m := unlocks.materials_of(e)) else ""))
         self._loading = False
+        self._show_hint()
+
+    def _suggestion(self):
+        _, r = self.current()
+        if r is None or r.removed:
+            return None
+        e = r.entry
+        return self.data.suggested_price(self.shop_no, e["tab"], sold_kind(e), e["id"])
+
+    def _show_hint(self):
+        """What the game would ask, for this mod's entries and prices."""
+        _, r = self.current()
+        s = self._suggestion() if r is not None and (r.base is None or r.entry["price"] != r.base["price"]) else None
+        self.d_hint.setText(price_hint(s, r.entry["price"]) if s else "")
+
+    def _use_suggestion(self):
+        s = self._suggestion()
+        if s:
+            self.d_price.setValue(s[0])
 
     def _unlock_picked(self):
         i, r = self.current()
@@ -533,7 +605,7 @@ class ShopEditor(QWidget):
         i, r = self.current()
         self.data.read_mod_text(self.all_mods, self.mod)    # things made in other tabs since
         dlg = AddDialog(self.data, self.rows, r if r is not None and not r.removed else None,
-                        lambda t: self.data.tab_label(self.shop_no, t), self.choices, self)
+                        lambda t: self.data.tab_label(self.shop_no, t), self.choices, self, self.shop_no)
         if dlg.exec() != QDialog.Accepted or dlg.item.item_id() is None:
             return
         iid, tab, unk = dlg.item.item_id(), dlg.tab.currentData(), dlg.unk()
