@@ -1056,9 +1056,9 @@ struct Screen {
          "pictures are smoothing's in-between ones), and the longest a picture stayed on screen in the last half "
          "second, in milliseconds (yellow from 50: a stutter you can see).");
     if (ImGui::Checkbox("The port's own mouse cursor", &u.own_cursor)) changed = true;
-    Hint("A small arrow drawn by the port in place of the desktop's cursor, in the game and this menu. Desktops that "
-         "enlarge the cursor when the mouse is shaken leave it alone. With a controller connected it goes away when "
-         "the mouse has been still for a while.");
+    Hint("A small arrow drawn by the port in place of the desktop's cursor, in the game and this menu. With a "
+         "controller connected it goes away when the mouse has been still for a while. (KDE's Shake Cursor effect "
+         "can still enlarge the cursor: turn it off in KDE's System Settings.)");
     if (changed) settings::Save();
     TransitionsSection();
     PhotosSection();

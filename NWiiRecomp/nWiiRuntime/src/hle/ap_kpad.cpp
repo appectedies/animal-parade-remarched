@@ -403,8 +403,7 @@ public:
         }
         {
             // While the mouse is the heart, the heart is its cursor: the desktop's is hidden (it covered the
-            // heart, and desktops that enlarge a cursor shaken quickly did so with every rub), and back as
-            // soon as the heart goes (NWII_HEARTCURSOR=1: both shown). With the port's own cursor (the
+            // heart; KDE's Shake Cursor effect enlarges it even so), and back as soon as the heart goes (NWII_HEARTCURSOR=1: both shown). With the port's own cursor (the
             // settings) the desktop's is hidden over the whole window and an arrow drawn in it instead
             // (ui/menus.cpp) - not while the camera has the mouse, nor, with a controller, when it's still.
             static const bool both = std::getenv("NWII_HEARTCURSOR") != nullptr;

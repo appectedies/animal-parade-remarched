@@ -96,23 +96,23 @@ one feature off to find a fault. Those marked **(README)** are described for pla
 - `NWII_CULLLOG` - 1: each second while the camera is out, how the views went (for a player's log) _(ap_menumouse.cpp:2306)_
 - `NWII_CULLMARGIN` - , default 1.3; 1 = off) and puts the angle straight back (the zoom, made from the angle elsewhere, never sees it); the renderer narrows the projection made from the widened angle back (nwii_lens_widened: it knows it by its value), so the picture keeps its framing. _(ap_menumouse.cpp:2304)_
 - `NWII_CURSORLOG` - each cursor when first read _(ap_menumouse.cpp:231)_
-- `NWII_DCLOG` - <s>: from s seconds after start, log the first 3000 flushes (all three hooked flush functions) with the caller, to see which buffers the game flushes. _(ap_kpad.cpp:716)_
+- `NWII_DCLOG` - <s>: from s seconds after start, log the first 3000 flushes (all three hooked flush functions) with the caller, to see which buffers the game flushes. _(ap_kpad.cpp:715)_
 - `NWII_DECODETHREADS` - N sets the thread count including the caller (default: up to 6 on this machine's cores; 1 = no _(gx.cpp:272)_
 - `NWII_DEC_FORCE` - 1. _(ios.cpp:1304)_
 - `NWII_DIRECTDBG` - each set's figures _(ap_menumouse.cpp:699)_
 - `NWII_EFBNOCHECK` - (no description) _(texture_cache_gl.cpp:145)_
 - `NWII_EFFPRERUN` - 0: the game's own counts. _(ap_transitions.cpp:77)_
 - `NWII_FILELOG` - 1: name each file when a read starts at its beginning (which files the game loads) _(virtual_disc.cpp:239)_
-- `NWII_FIXEDSEED` - <n> fixes it (each call n, n+1...). Not on by default for replays: loading still takes a different number of frames each run (file reads finish in real time), so it doesn't make a replay repeat on its own, and the test suite's pictures were taken with the clock's seeds. _(ap_kpad.cpp:769)_
+- `NWII_FIXEDSEED` - <n> fixes it (each call n, n+1...). Not on by default for replays: loading still takes a different number of frames each run (file reads finish in real time), so it doesn't make a replay repeat on its own, and the test suite's pictures were taken with the clock's seeds. _(ap_kpad.cpp:768)_
 - `NWII_FRAMEBATCH` - 1 restores the old hold-until-XFB-copy batching that drops all but the newest frame. _(gx.cpp:485, gx.cpp:740, renderer_gl.cpp:4601)_
-- `NWII_FRAMECLOCK` - 1 (replays): the game's own calls (from below the SDK, 0x80250000) see a clock that moves exactly 1/30 s a game tick, so a busy machine's slow ticks don't change what the game does with the time (a replay walked further, missed the shipping bin); the SDK's (alarms, sound, discs) keep the real one. Within a tick the clock runs as real time up to the next tick's start; while ticks stop (loading) it runs free after 0.2 s. _(ap_kpad.cpp:784)_
+- `NWII_FRAMECLOCK` - 1 (replays): the game's own calls (from below the SDK, 0x80250000) see a clock that moves exactly 1/30 s a game tick, so a busy machine's slow ticks don't change what the game does with the time (a replay walked further, missed the shipping bin); the SDK's (alarms, sound, discs) keep the real one. Within a tick the clock runs as real time up to the next tick's start; while ticks stop (loading) it runs free after 0.2 s. _(ap_kpad.cpp:783)_
 - `NWII_FRAMESIG` - per-frame signature (draw count + TEV colour/konst regs + alpha test). If the WARNING "press" blink exists in our command stream, some field here must alternate between frames. _(gx.cpp:523, fifo_parser.cpp:1769)_
 - `NWII_FREECAM` - on: from the start - tests) _(ap_menumouse.cpp:827, ap_menumouse.cpp:939)_
 - `NWII_FREECAMDBG` - (no description) _(ap_menumouse.cpp:880, ap_menumouse.cpp:905, ap_menumouse.cpp:1832)_
 - `NWII_GAMEINTERP` - 1).  The game runs its logic 30 times a second and counts time in frames, so it cannot simply run at 60. Instead each logic tick is drawn twice: once halfway back to the previous tick, then as it is. The game's frame (main.dol 0x8024C5E0) is  _(ap_gameinterp.cpp:110)_
 - `NWII_GAMEINTERP_CUT` - (no description) _(ap_gameinterp.cpp:344, ap_gameinterp.cpp:371)_
 - `NWII_GAMEINTERP_LOG` - how often and how long, every 30 ticks) _(ap_gameinterp.cpp:282)_
-- `NWII_GAMERATE` - 60 (experiment): the engine's frame rate setting (r13-0x6F64, set to 30 by FUN_800550CC via FUN_80300524); the frame swap FUN_8030052C waits two retraces only at 30 _(ap_kpad.cpp:578)_
+- `NWII_GAMERATE` - 60 (experiment): the engine's frame rate setting (r13-0x6F64, set to 30 by FUN_800550CC via FUN_80300524); the frame swap FUN_8030052C waits two retraces only at 30 _(ap_kpad.cpp:577)_
 - `NWII_GI_HIDESCENES` - a,b,...: those scenes are not drawn at all (a diagnosis aid: what a scene draws) _(ap_gameinterp.cpp:532)_
 - `NWII_GI_NOCORR` - experiments _(ap_gameinterp.cpp:2275)_
 - `NWII_GI_NOCORRSCENES` - a,b,... leaves other scenes out too (experiments). _(ap_gameinterp.cpp:723)_
@@ -130,8 +130,8 @@ one feature off to find a fault. Those marked **(README)** are described for pla
 - `NWII_GUIDE_FXALL` - 1: those drawn twice too. 0x8021A244, the first call after the frame function's Draw: the real picture's commands are all there _(ap_gameinterp.cpp:2202)_
 - `NWII_GUIDE_FXONCE` - 1: drawn once, as before. _(ap_gameinterp.cpp:2156, ap_gameinterp.cpp:2209)_
 - `NWII_GXDUMP` - / NWII_WGSEG / NWII_WGTRACE) _(gx.cpp:859, gx.cpp:972)_
-- `NWII_HEARTCURSOR` - 1: both shown). With the port's own cursor (the settings) the desktop's is hidden over the whole window and an arrow drawn in it instead (ui/menus.cpp) - not while the camera has the mouse, nor, with a controller, when it's still. _(ap_kpad.cpp:410)_
-- `NWII_HEARTFIX` - 0: as before. _(ap_kpad.cpp:638, ap_widescreen.cpp:233)_
+- `NWII_HEARTCURSOR` - 1: both shown). With the port's own cursor (the settings) the desktop's is hidden over the whole window and an arrow drawn in it instead (ui/menus.cpp) - not while the camera has the mouse, nor, with a controller, when it's still. _(ap_kpad.cpp:409)_
+- `NWII_HEARTFIX` - 0: as before. _(ap_kpad.cpp:637, ap_widescreen.cpp:233)_
 - `NWII_HELDLOG` - tests: the movers' callers, each once _(ap_menumouse.cpp:1358)_
 - `NWII_HELDSNAP` - 1: the held stack always over its slot, as the game draws it _(ap_menumouse.cpp:1366)_
 - `NWII_HIRESLOG` - textures looked up / replaced _(hires_textures.cpp:698, hires_textures.cpp:894, hires_textures.cpp:982)_
@@ -177,7 +177,7 @@ one feature off to find a fault. Those marked **(README)** are described for pla
 - `NWII_PLOTMARGIN` - units (default 10; 0 = the game's own) larger, where the game makes ready (0x8007FF6C, 0x80080A30) and draws (0x800800A0) its plots; the crops' own tests still leave out what can't be seen. _(ap_menumouse.cpp:2352)_
 - `NWII_POKE` - <s>:<addr>=<value>[,<addr>=<value>...][;<s>:...]: write 32-bit words at that second (tests: setting up game state a save doesn't have). Hex; an address *<ptr>+<off> is the word at ptr plus off (the save block: *806B3B80+...). _(ap_gameinterp.cpp:1602, ap_gameinterp.cpp:1606)_
 - `NWII_PROMPTDUMP` - <folder>: each sheet as drawn (tests _(ap_prompts.cpp:530)_
-- `NWII_RACEREMOTE` - the Remote as it is _(ap_kpad.cpp:529)_
+- `NWII_RACEREMOTE` - the Remote as it is _(ap_kpad.cpp:528)_
 - `NWII_RAMDUMP` - <s>[,<s>...]: main RAM (24 MB from 0x80000000) to ram_<s>.bin and MEM2 (64 MB from 0x90000000) to mem2_<s>.bin at those seconds; r<n> for <s>: once the controller has been read n times (a replayed route's moment; files ram_r<n>.bin) (finding the game's variables by comparing dumps) _(ap_gameinterp.cpp:1567, ap_gameinterp.cpp:1570)_
 - `NWII_RELCAP` - (no description) _(interpreter.cpp:697)_
 - `NWII_RENDERDELAY_MS` - <n> (testing): stall the renderer before each drain so it runs further behind the game, to provoke CPU/GPU memory races _(gx.cpp:402)_
