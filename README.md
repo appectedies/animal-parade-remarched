@@ -11,7 +11,7 @@ native runtime in place of the Wii hardware. On top of that, this port adds:
 - **[Full mouse support](#mouse-support)** in a game that never used the Wii Remote's pointer in its menus.
 - **[Character customization](#character-customization):** your own hair, eye and skin colours, kept with each save.
 - **[A Mod Manager](#mods)** for items, shops, recipes, crops, dialogue, events, models and more.
-- **[Smoother, sharper pictures](#graphics-and-camera):** 60, 120, 144 or 165 pictures a second to suit your display, widescreen, HD textures and a free camera.
+- **[Smoother, sharper pictures](#graphics-and-camera):** 60, 120, 144 or 165 pictures a second to suit your display, widescreen, HD textures and a better photo camera.
 
 This is a fan project. It is not affiliated with or endorsed by Marvelous, Natsume, Nintendo or any
 other rights holder, and all trademarks belong to their owners.
@@ -103,7 +103,10 @@ in the game to keep them.
 - **Skip the opening screens** (Game tab): no wrist strap warning or company logos before the title.
 - **Widescreen (16:9)**, up to 8x internal resolution, anti-aliasing, and a HUD that can be made smaller.
 - **HD texture packs** in Dolphin's format (none is included).
-- **Camera:** a free camera, a viewfinder you can hide, and photos saved as PNG files.
+- **Photo mode** (the game's own camera tool): a viewfinder you can hide, photos saved as PNG files, and
+  a free camera. For now the free camera only works while the camera tool is out, not during normal
+  play: take the camera out from the tool ring, then press **F** (**Y** on a controller) and move it with
+  the movement keys or the right stick.
 
 ## What's here
 
