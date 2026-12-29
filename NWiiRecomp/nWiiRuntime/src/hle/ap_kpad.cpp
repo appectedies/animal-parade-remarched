@@ -52,6 +52,7 @@ uint64_t nwii_game_frames();  // ap_gameinterp.cpp
 static std::atomic<uint64_t> s_reads_seen{0};
 uint64_t nwii_input_reads() { return s_reads_seen.load(std::memory_order_relaxed); }
 bool nwii_widescreen();       // hle/gx/renderer_gl.cpp
+unsigned nwii_picture_lines();  // the same: the picture's lines (448: stretched to the window)
 void MenuMouse(nwii::runtime::CPUContext &ctx, int field_mode, bool valid, float px, float py, uint32_t &hold, float &stick_x,
                float &stick_y);  // ap_menumouse.cpp
 void CameraEveryRead(CPUContext &ctx);  // ap_menumouse.cpp
@@ -612,8 +613,18 @@ extern "C" void AP_KPADRead(CPUContext& ctx) {
     prev[chan] = c.hold;
     wf(ctx, buf + 0x10, -1.0f);                          // acc: Remote held level, pointing at the screen
     wf(ctx, buf + 0x18, 1.0f);                           // acc_value
-    wf(ctx, buf + 0x20, c.pos_x);
-    wf(ctx, buf + 0x24, c.pos_y);
+    float pos_x = c.pos_x, pos_y = c.pos_y;
+    // The hearts (chan 1-3): the game makes a Remote's pointer into a place on its 640 x 480 screen with
+    // 0x8004C760 - 320 + x * 261.55, 240 + y * 288, a Remote's reach and its sensor bar's shape. The mouse
+    // is a place in the window, which shows the picture's 448 lines: turned round here, so the heart is
+    // right under it (it moved 0.82 of the mouse's way sideways, 1.2 down). NWII_HEARTFIX=0: as before.
+    static const bool heart_fix = [] { const char* e = std::getenv("NWII_HEARTFIX"); return !e || std::atoi(e) != 0; }();
+    if (chan > 0 && heart_fix) {
+        pos_x = pos_x * 320.f / 261.55f;
+        pos_y = ((pos_y + 1.f) * 0.5f * (float)nwii_picture_lines() - 240.f) / 288.f;
+    }
+    wf(ctx, buf + 0x20, pos_x);
+    wf(ctx, buf + 0x24, pos_y);
     wf(ctx, buf + 0x34, 1.0f);                           // horizon (1, 0): not rolled
     wf(ctx, buf + 0x48, 1.0f);                           // dist
     ctx.mmu.write8(buf + 0x5C, c.dev_type);

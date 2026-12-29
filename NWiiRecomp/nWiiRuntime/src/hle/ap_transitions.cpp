@@ -157,3 +157,23 @@ const bool s_shadow_hooked = [] {
   return true;
 }();
 }  // namespace
+
+// NWII_RUBLOG=1: the line through player 2's pointer that picks what is rubbed (0x801DB04C: r3 the player,
+// r4 its start, r5 its end), and each rub's sound (0x8021E984 from there)
+namespace {
+bool RubRay(nwii::runtime::CPUContext &ctx) {
+  float v[6];
+  for (int i = 0; i < 6; ++i) v[i] = ctx.mmu.read_f32(ctx.gpr[i < 3 ? 4 : 5] + (i % 3) * 4);
+  std::printf("[RUB] player %u pointer %.1f %.1f from %.3f %.3f %.3f to %.3f %.3f %.3f\n", ctx.gpr[3] + 1, ctx.mmu.read_f32(0x805D5F6C),
+              ctx.mmu.read_f32(0x805D5F70), v[0], v[1], v[2], v[3], v[4], v[5]);
+  return false;
+}
+bool RubSound(nwii::runtime::CPUContext &ctx) {
+  if (ctx.lr >= 0x801DB04C && ctx.lr < 0x801DB1E4) std::printf("[RUB] %s\n", ctx.gpr[3] == 217 ? "rubbed" : "something under the heart");
+  return false;
+}
+const bool s_rub_log = [] {
+  if (std::getenv("NWII_RUBLOG")) nwii_native_hook(0x801DB04C, RubRay), nwii_native_hook(0x8021E984, RubSound);
+  return true;
+}();
+}  // namespace

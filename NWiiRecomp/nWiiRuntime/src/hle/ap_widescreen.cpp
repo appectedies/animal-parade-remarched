@@ -30,6 +30,8 @@
 #include <cmath>
 
 using namespace nwii::runtime;
+uint64_t nwii_game_frames();  // ap_gameinterp.cpp
+void nwii_native_hook(uint32_t addr, bool (*fn)(CPUContext &));  // core/script.cpp
 
 namespace {
 // nw4r::lyt::Pane (this NW4R build)
@@ -69,9 +71,9 @@ template <class F> void ForChildren(CPUContext &ctx, uint32_t pane, F f) {
 bool s_tag_pending = false;  // a tag written since the last GXSetProjection
 // still: the screen's own 2D, drawn with no in-between frame (with or without widescreen)
 bool HudPiece(uint32_t layer);  // (below)
-void WideTag(CPUContext &ctx, uint32_t kind, float anchor, uint32_t layer, bool still = false) {
+void WideTag(CPUContext &ctx, uint32_t kind, float anchor, uint32_t layer, bool still = false, bool hud = true) {
   s_tag_pending = true;
-  if (HudPiece(layer)) kind |= 0x40;
+  if (hud && HudPiece(layer)) kind |= 0x40;
   const uint32_t l = layer >= 0x8024CA00 && layer < 0x8024CDFC ? (layer - 0x8024CA00) / 4 : 0;
   ctx.mmu.write8(0xCC008000, 0x08);
   ctx.mmu.write8(0xCC008000, 0xF0);
@@ -199,6 +201,49 @@ bool HudShowing(uint32_t layer) { return layer > kHudLayouts ? s_hud_now : s_hud
 bool HudPiece(uint32_t layer) {
   return ((layer == kHudLayouts && s_lyt_hud) || layer == kHudSprites || layer == kHudText || layer == kButtonIcons) && HudShowing(layer);
 }
+
+// The hearts of players 2-4 (the pointers that rub villagers and animals) and their "2P" labels: sprites
+// in the HUD's sprite layer, but they belong where the pointer is, not to a side of the screen (taken for
+// the HUD's, a heart jumped sideways a third of the way across, and was off its pointer elsewhere).
+// 0x801DA954 queues them, two sprites each: the matrix (0x80064C44, r4), then the texture (0x80064D00),
+// into the layer's list (r3 + 0). The matrix's copy there, which the frame's draws load - and the
+// in-between ones move (ap_gameinterp.cpp) - tells the sprite. NWII_HEARTFIX=0: as before.
+struct HeartMtx { uint32_t addr = 0; uint64_t frame = 0; };
+HeartMtx s_heart_mtx[16];
+size_t s_heart_next = 0;
+bool HeartQueued(CPUContext &ctx) {  // (0x80064C44)
+  if (ctx.lr != 0x801DAA3C) return false;
+  // What the heart rubs is found with its y as one of the picture's 448 lines (0x801DAE4C), but the
+  // sprites' 480 are drawn over the same picture: drawn there, it was above what it rubs, 27 lines at
+  // the bottom. (r29: its player's place, x, y)
+  const uint32_t y = ctx.gpr[4] + 28;
+  ctx.mmu.write_f32(y, ctx.mmu.read_f32(y) + ctx.mmu.read_f32(ctx.gpr[29] + 4) * (480.f / 448.f - 1.f));
+  return false;
+}
+bool HeartTexture(CPUContext &ctx) {  // (0x80064D00: the matrix is the list's last node now)
+  if (ctx.lr != 0x801DAA4C) return false;
+  const uint32_t root = ctx.mmu.read32(ctx.mmu.read32(ctx.gpr[3]) + 4);
+  const uint32_t last = root ? ctx.mmu.read32(root + 12) : 0;
+  if (last) s_heart_mtx[s_heart_next++ % std::size(s_heart_mtx)] = {ctx.mmu.read32(last + 28), nwii_game_frames()};
+  return false;
+}
+const bool s_heart_fix = [] {
+  const char *e = std::getenv("NWII_HEARTFIX");
+  if (e && std::atoi(e) == 0) return false;
+  nwii_native_hook(0x80064C44, HeartQueued), nwii_native_hook(0x80064D00, HeartTexture);
+  return true;
+}();
+// x: where this draw has it
+bool HeartSprite(CPUContext &ctx, float *x) {
+  if (!s_heart_fix || ctx.pc != 0x80302688 || ctx.gpr[4] != 0) return false;
+  const uint64_t now = nwii_game_frames();
+  for (const HeartMtx &h : s_heart_mtx)  // (a list lives two ticks at most; its memory is used again after)
+    if (h.addr && h.addr == ctx.gpr[5] && now - h.frame <= 2) {
+      *x = ctx.mmu.read_f32(ctx.gpr[5] + 12);
+      return true;
+    }
+  return false;
+}
 } // namespace
 
 bool nwii_widescreen();
@@ -227,6 +272,11 @@ extern "C" void AP_Wide2D(CPUContext &ctx) {
   const uint32_t layer = Layer(ctx);
   NoteLayer(layer);
   SelectTag(ctx, 0);
+  // (narrowed about its own place, and not the HUD's: its size setting leaves it alone)
+  if (float x; layer == kHudSprites && HeartSprite(ctx, &x)) {
+    WideTag(ctx, 1, x / 320.f - 1.f, layer, true, false);
+    return;
+  }
   const bool screen = layer >= kScreenLayers || (layer == kPlateText && s_world_menu_now);
   const bool text = ctx.pc == 0x80051F04;
   // Hide button prompts (the settings): the field's corner prompt icons share their layer with
