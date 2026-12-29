@@ -35,6 +35,8 @@
 #include <SDL.h>
 #include "runtime/controls.h"
 #include "runtime/prompts.h"
+#include "runtime/ui.h"
+#include "runtime/user_settings.h"
 #include <array>
 #include <atomic>
 #include <cmath>
@@ -52,6 +54,7 @@ uint64_t nwii_game_frames();  // ap_gameinterp.cpp
 static std::atomic<uint64_t> s_reads_seen{0};
 uint64_t nwii_input_reads() { return s_reads_seen.load(std::memory_order_relaxed); }
 bool nwii_widescreen();       // hle/gx/renderer_gl.cpp
+bool nwii_heart_shown();      // ap_widescreen.cpp
 unsigned nwii_picture_lines();  // the same: the picture's lines (448: stretched to the window)
 void MenuMouse(nwii::runtime::CPUContext &ctx, int field_mode, bool valid, float px, float py, uint32_t &hold, float &stick_x,
                float &stick_y);  // ap_menumouse.cpp
@@ -397,6 +400,20 @@ public:
             p.pos_valid = in_window;
             p.pos_x = px;
             p.pos_y = py;
+        }
+        {
+            // While the mouse is the heart, the heart is its cursor: the desktop's is hidden (it covered the
+            // heart, and desktops that enlarge a cursor shaken quickly did so with every rub), and back as
+            // soon as the heart goes (NWII_HEARTCURSOR=1: both shown). With the port's own cursor (the
+            // settings) the desktop's is hidden over the whole window and an arrow drawn in it instead
+            // (ui/menus.cpp) - not while the camera has the mouse, nor, with a controller, when it's still.
+            static const bool both = std::getenv("NWII_HEARTCURSOR") != nullptr;
+            const bool heart = !both && in_window && ch[1].pos_valid && nwii_heart_shown();
+            const bool own = settings::OwnCursor();
+            const bool idle = pad && !ui::OverlayOpen() && SDL_GetTicks() - last_move >= 3000;
+            ui::ShowOwnCursor(own && win && !heart && !idle && !g_cam_captured.load());
+            const int want = heart || (own && win) ? SDL_DISABLE : SDL_ENABLE;
+            if (SDL_ShowCursor(SDL_QUERY) != want) SDL_ShowCursor(want);
         }
         static const std::vector<ScriptPress> script = load_script();
         // With a script, the Remote points at the screen centre the whole run

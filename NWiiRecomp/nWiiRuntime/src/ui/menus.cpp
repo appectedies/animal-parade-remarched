@@ -1055,6 +1055,10 @@ struct Screen {
     Hint("At the top of the screen: the pictures shown a second, the game's own speed (30 at full speed; the other "
          "pictures are smoothing's in-between ones), and the longest a picture stayed on screen in the last half "
          "second, in milliseconds (yellow from 50: a stutter you can see).");
+    if (ImGui::Checkbox("The port's own mouse cursor", &u.own_cursor)) changed = true;
+    Hint("A small arrow drawn by the port in place of the desktop's cursor, in the game and this menu. Desktops that "
+         "enlarge the cursor when the mouse is shaken leave it alone. With a controller connected it goes away when "
+         "the mouse has been still for a while.");
     if (changed) settings::Save();
     TransitionsSection();
     PhotosSection();
@@ -1945,8 +1949,30 @@ bool OverlayOpen() { return g_open; }
 bool OverlayPaused() { return g_paused; }
 
 namespace {
-// the frame rate counter (Interface tab), drawn over the game at the top of the screen (core/prof.cpp counts)
-void DrawFps(SDL_Window *window) {
+std::atomic<bool> g_own_cursor{false};
+// the port's own cursor: a plain arrow, its tip at the mouse, sized for the window's height
+void DrawCursor() {
+  int mx = 0, my = 0;
+  SDL_GetMouseState(&mx, &my);
+  const float k = std::max(1.f, ImGui::GetIO().DisplaySize.y / 900.f) * 1.15f;
+  const ImVec2 o((float)mx, (float)my);
+  auto at = [&](float x, float y) { return ImVec2(o.x + (x + 0.4f) * k, o.y + (y + 2.8f) * k); };  // (the outline's point reaches out past the corner)
+  const ImVec2 p[7] = {at(1, 1), at(1, 18), at(5.1f, 14.4f), at(8, 21), at(11.2f, 19.6f), at(8.4f, 13.2f), at(13.6f, 12.8f)};
+  ImDrawList *d = ImGui::GetForegroundDrawList();
+  const ImU32 line = IM_COL32(84, 52, 30, 255), fill = IM_COL32(255, 248, 226, 255);
+  d->AddPolyline(p, 7, line, ImDrawFlags_Closed, 3.2f * k);
+  // (an arrow is concave: its head and its tail)
+  const ImDrawListFlags aa = d->Flags;
+  d->Flags &= ~ImDrawListFlags_AntiAliasedFill;  // (no seams between the parts; the edges lie under the line's middle)
+  d->AddTriangleFilled(p[0], p[1], p[2], fill), d->AddTriangleFilled(p[0], p[2], p[5], fill), d->AddTriangleFilled(p[0], p[5], p[6], fill);
+  d->AddTriangleFilled(p[2], p[3], p[4], fill), d->AddTriangleFilled(p[2], p[4], p[5], fill);
+  d->Flags = aa;
+  d->AddPolyline(p, 7, line, ImDrawFlags_Closed, 1.4f * k);
+}
+
+// over the game, with the menu closed: the frame rate counter (Interface tab) at the top of the screen
+// (core/prof.cpp counts) and the port's own cursor
+void DrawOver(SDL_Window *window, bool fps, bool cursor) {
   double shown = 0, game = 0, worst = 0;
   const bool any = nwii_perf_rates(&shown, &game, &worst);
   int dw = 0, dh = 0;
@@ -1956,6 +1982,7 @@ void DrawFps(SDL_Window *window) {
   ImGui_ImplOpenGL3_NewFrame();
   ImGui_ImplSDL2_NewFrame();
   ImGui::NewFrame();
+  if (cursor) DrawCursor();
   char buf[96];
   if (any) std::snprintf(buf, sizeof buf, "%.0f fps   game %.0f   longest %.0f ms", shown, game, worst);
   else std::snprintf(buf, sizeof buf, "-- fps");
@@ -1963,9 +1990,9 @@ void DrawFps(SDL_Window *window) {
   const float pad = ImGui::GetFontSize() * 0.3f;
   const ImVec2 size = ImGui::CalcTextSize(buf);
   const ImVec2 p((io.DisplaySize.x - size.x) * 0.5f - pad, pad);
-  d->AddRectFilled(p, ImVec2(p.x + size.x + 2 * pad, p.y + size.y + 2 * pad), IM_COL32(0, 0, 0, 160), pad);
+  if (fps) d->AddRectFilled(p, ImVec2(p.x + size.x + 2 * pad, p.y + size.y + 2 * pad), IM_COL32(0, 0, 0, 160), pad);
   // (yellow: a picture held for 50 ms or more - a stutter you can see)
-  d->AddText(ImVec2(p.x + pad, p.y + pad), worst >= 50 ? IM_COL32(255, 210, 80, 255) : IM_COL32(255, 255, 255, 255), buf);
+  if (fps) d->AddText(ImVec2(p.x + pad, p.y + pad), worst >= 50 ? IM_COL32(255, 210, 80, 255) : IM_COL32(255, 255, 255, 255), buf);
   ImGui::Render();
   io.ConfigFlags &= ~ImGuiConfigFlags_NoMouseCursorChange;
   glBindFramebuffer(GL_FRAMEBUFFER, 0);
@@ -1983,14 +2010,16 @@ void DrawFps(SDL_Window *window) {
 }
 }  // namespace
 
+void ShowOwnCursor(bool on) { g_own_cursor = on; }
+
 void OverlayDraw(SDL_Window *window) {
   // NWII_MENUOPENAT=<seconds>: the menu opens that long after the game started (tests, with NWII_MENUSHOT)
   if (static const char *at = std::getenv("NWII_MENUOPENAT"); at && !g_menu) {
     static const auto t0 = std::chrono::steady_clock::now();
     if (std::chrono::steady_clock::now() - t0 > std::chrono::duration<double>(std::atof(at))) g_open = true;
   }
-  const bool fps = settings::ShowFps();
-  if (!g_open && !g_menu && !fps) return;
+  const bool fps = settings::ShowFps(), cursor = g_own_cursor;
+  if (!g_open && !g_menu && !fps && !cursor) return;
   if (!g_menu) {
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();
@@ -2014,7 +2043,7 @@ void OverlayDraw(SDL_Window *window) {
   static bool was_open = false;
   if (!g_open) {
     was_open = false;
-    if (fps) DrawFps(window);
+    if (fps || cursor) DrawOver(window, fps, cursor);
     return;
   }
   if (!was_open) g_menu->mods = ListMods(), was_open = true;
@@ -2027,10 +2056,14 @@ void OverlayDraw(SDL_Window *window) {
     ImGui_ImplOpenGL3_CreateFontsTexture();
     g_built_w = dw, g_built_h = dh;
   }
+  // (the port's own cursor: the menu's library leaves the desktop's hidden)
+  if (cursor) ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_NoMouseCursorChange;
+  else ImGui::GetIO().ConfigFlags &= ~ImGuiConfigFlags_NoMouseCursorChange;
   ImGui_ImplOpenGL3_NewFrame();
   ImGui_ImplSDL2_NewFrame();
   ImGui::NewFrame();
   g_menu->Frame();
+  if (cursor) DrawCursor();
   if (g_menu->close) {
     g_menu->close = false;
     g_open = false;

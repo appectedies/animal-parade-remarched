@@ -44,6 +44,9 @@ void MarkStarted();
 // right stick's click) and goes no further
 bool OverlayEvent(const SDL_Event &e);
 bool OverlayOpen();
+// The port's own cursor (settings::OwnCursor) is to be drawn in the window: told by the main thread's
+// input (hle/ap_kpad.cpp), which hides the desktop's
+void ShowOwnCursor(bool on);
 bool OverlayPaused();  // the game is held while the menu is open
 // Presenting thread (its GL context current): draws the menu over the picture, when open
 void OverlayDraw(SDL_Window *window);

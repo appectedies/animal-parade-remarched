@@ -45,6 +45,7 @@ struct User {
   std::string mods_dir;     // the mods folder chosen ("" = config.toml's, ModsDefault())
   bool grass_fix = true;    // faint fuzzy grass doesn't hide what's drawn behind it after it (GrassFix)
   bool show_fps = false;      // the frame rate counter at the top of the screen (ShowFps; NWII_SHOWFPS=0/1)
+  bool own_cursor = false;    // the mouse's cursor drawn by the port, the desktop's hidden (OwnCursor; NWII_OWNCURSOR=0/1)
   bool hide_prompts = false;  // the field's button prompts in the top-right corner not drawn (HidePrompts)
   int hud_size = 100;         // the field HUD's size in percent, 50-100 (HudScale)
   int camera_boost = -1;    // the camera's view at twice the resolution: 1 on, 0 off, -1 the default (CameraBoost)
@@ -81,6 +82,7 @@ bool CameraBoost();
 bool GrassFix();
 bool HidePrompts();
 bool ShowFps();
+bool OwnCursor();
 bool QuickFade();  // (bools/ints the menu sets; read by the game thread's hooks)
 int AreaCard();
 int ButtonPictures();  // (NWII_PROMPTS=0-5)

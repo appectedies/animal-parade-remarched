@@ -208,6 +208,7 @@ bool HudPiece(uint32_t layer) {
 // 0x801DA954 queues them, two sprites each: the matrix (0x80064C44, r4), then the texture (0x80064D00),
 // into the layer's list (r3 + 0). The matrix's copy there, which the frame's draws load - and the
 // in-between ones move (ap_gameinterp.cpp) - tells the sprite. NWII_HEARTFIX=0: as before.
+std::atomic<uint32_t> s_heart_shown{0};
 struct HeartMtx { uint32_t addr = 0; uint64_t frame = 0; };
 HeartMtx s_heart_mtx[16];
 size_t s_heart_next = 0;
@@ -216,6 +217,7 @@ bool HeartQueued(CPUContext &ctx) {  // (0x80064C44)
   // What the heart rubs is found with its y as one of the picture's 448 lines (0x801DAE4C), but the
   // sprites' 480 are drawn over the same picture: drawn there, it was above what it rubs, 27 lines at
   // the bottom. (r29: its player's place, x, y)
+  if (ctx.gpr[29] == 0x805D5F6C) s_heart_shown = SDL_GetTicks() | 1u;  // (player 2's)
   const uint32_t y = ctx.gpr[4] + 28;
   ctx.mmu.write_f32(y, ctx.mmu.read_f32(y) + ctx.mmu.read_f32(ctx.gpr[29] + 4) * (480.f / 448.f - 1.f));
   return false;
@@ -245,6 +247,11 @@ bool HeartSprite(CPUContext &ctx, float *x) {
   return false;
 }
 } // namespace
+// Whether player 2's heart is on the screen (drawn in the last moments), for the mouse's cursor (ap_kpad.cpp)
+bool nwii_heart_shown() {
+  const uint32_t t = s_heart_shown.load(std::memory_order_relaxed);
+  return t && SDL_GetTicks() - t < 150;
+}
 
 bool nwii_widescreen();
 extern std::atomic<int> g_wide_dump;  // renderer_gl.cpp (F10)
