@@ -6,7 +6,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from apmod_gui.gamedata import BOOK, CLOTHES, FURNITURE, ITEM, sold_kind  # noqa: E402
 from apmod_gui import unlocks  # noqa: E402
-from apmod_gui.shops import Row, kinds_by_tab, rows_from_mod, rules_from_rows, view_order  # noqa: E402
+from apmod_gui.shops import Row, kinds_by_tab, rows_from_mod, rules_for_mirror, rules_from_rows, view_order  # noqa: E402
 
 
 def entry(i, tab, unk):
@@ -61,6 +61,16 @@ class Shops(unittest.TestCase):
         rules = rules_from_rows([moved, Row(dict(base[1]), base[1]), added], base)
         rows = rows_from_mod({"stock": base, "messages": []}, rules)
         self.assertEqual([unlocks.flags_of(r.entry) for r in rows], [(79,), (78,), (79,)])
+
+    def test_phone_prices_are_double(self):
+        base = [entry(1, 0, 0), entry(2, 0, 0)]
+        phone = [dict(e, price=2 * e["price"]) for e in base]
+        dearer, added = Row(dict(base[0], price=30), base[0]), Row(dict(entry(9, 0, 0), price=440), None, (2, 0))
+        rows = [dearer, Row(dict(base[1]), base[1]), added]
+        rules = rules_for_mirror(rows, phone)
+        self.assertEqual(rules["edit"][0]["set"], {"price": 60})
+        self.assertEqual(rules["add"][0]["price"], 880)
+        self.assertEqual((dearer.entry["price"], added.entry["price"]), (30, 440))
 
 
 if __name__ == "__main__":

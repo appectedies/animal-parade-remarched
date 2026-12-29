@@ -51,7 +51,8 @@ config.toml (and the folder chosen in the game's Mods tab); **Settings** changes
   sold - from the start, or at a level of the shop - and the menu in the details says what that level
   needs and changes it. Click a column's title to sort (Unlocks at puts yours next to the game's of the
   same level; Tab is the shop's own order), or pick one level beside the filter. Changed entries are highlighted. "Same changes
-  for the phone order" writes them to the phone-order copies of the shop too. Saving writes the
+  for the phone order" writes them to the phone-order copies of the shop too, at twice the price (the
+  game's phone files hold doubled prices). Saving writes the
   `"shops"` rules (edit / remove / add by id and tab), only what differs from the game. The numbers
   are items in some shops and furniture, clothes, recipes, land, buildings, animals or books in others;
   each entry says which, and "Add" offers what the chosen tab sells.
@@ -828,7 +829,8 @@ with several quality tiers, register the other tier items too:
 Limits and gotchas:
 - Item names fit 31 characters and descriptions 79. Shop names fit 31 characters and descriptions 127.
   Use `\n` for a line break. `build` stops with an error if text is too long.
-- Every shop you reach by phone has a second file. Patch both, e.g. 004 (seed shop) and 047 (its phone order).
+- Every shop you reach by phone has a second file. Patch both, e.g. 004 (seed shop) and 047 (its phone order),
+  with twice the price in the phone's: the game doubles nothing itself.
 - Match shop entries by `id` and `tab`, not `name`: names differ between languages, and patches apply to every language folder.
 - Patches apply to every language folder. English text you add appears in the French and Spanish games too.
 - Item edits are written to every localized `item.dat` and to the Japanese master copy

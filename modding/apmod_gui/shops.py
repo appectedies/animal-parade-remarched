@@ -105,8 +105,11 @@ def rules_from_rows(rows, base_stock):
     return out
 
 
-def rules_for_mirror(rows, mirror_stock):
-    """The same changes for a phone-order copy of the shop, limited to what it sells."""
+PHONE_PRICE = 2     # the phone shops' files hold twice the shop's prices (the game doubles nothing itself)
+
+
+def rules_for_mirror(rows, mirror_stock, times=PHONE_PRICE):
+    """The same changes for a phone-order copy of the shop, limited to what it sells, at phone prices."""
     keys = {(e["id"], e["tab"]): e for e in mirror_stock}
     mirrored = []
     for r in rows:
@@ -115,11 +118,12 @@ def rules_for_mirror(rows, mirror_stock):
                 continue
             m = Row(copy.deepcopy(keys[r.key]), keys[r.key])
             for f in r.changed_fields():
-                m.entry[f] = copy.deepcopy(r.entry[f])
+                m.entry[f] = r.entry[f] * times if f == "price" else copy.deepcopy(r.entry[f])
             m.removed = r.removed
             mirrored.append(m)
         elif not r.removed:
             e = copy.deepcopy(r.entry)
+            e["price"] *= times
             # a phone shop has fewer tabs: only add to tabs it has
             if r.entry["tab"] not in {k[1] for k in keys}:
                 continue
@@ -335,6 +339,7 @@ class ShopEditor(QWidget):
 
         self.others = QLabel()
         self.others.setWordWrap(True)
+        self.others.linkActivated.connect(self._double_phone_prices)
         self.others.setStyleSheet("color: palette(mid);")
 
         split = QSplitter(Qt.Vertical)
@@ -380,16 +385,22 @@ class ShopEditor(QWidget):
             self.error = ""
         except patch.PatchError as e:
             self.rows, self.error = [], str(e)
+        old_prices = False
         mirrors = self.data.phone_mirrors().get(self.shop_no, [])
         self.mirror.setVisible(bool(mirrors))
         if mirrors:
-            self.mirror.setText("Same changes for the phone order (" + ", ".join(f"{m:03d}" for m in mirrors) + ")")
+            self.mirror.setText("Same changes for the phone order, at twice the price (" + ", ".join(f"{m:03d}" for m in mirrors) + ")")
             shops = self.mod.doc.get("shops") or {}
-            same = all(shops.get(str(m), {}) == rules_for_mirror(self.rows, self.data.shop(m)["stock"]) for m in mirrors)
-            self.mirror.setChecked(same or not any(str(m) in shops for m in mirrors))
+            same, single = (all(shops.get(str(m), {}) == rules_for_mirror(self.rows, self.data.shop(m)["stock"], t)
+                                for m in mirrors) for t in (PHONE_PRICE, 1))
+            old_prices = single and not same      # written before the Mod Manager doubled them
+            self.mirror.setChecked(same or single or not any(str(m) in shops for m in mirrors))
         others = [m.name for m in self.all_mods if m is not self.mod and m.enabled
                   and str(self.shop_no) in (m.doc.get("shops") or {})]
         self.others.setText(("Also changed by: " + ", ".join(others) + " (the higher priority wins).") if others else "")
+        if old_prices:
+            self.others.setText("By phone, this mod's things cost the same as in the shop; the game's cost twice as "
+                                "much. <a href=\"double\">Double the phone prices</a>, then save.")
         if self.error:
             self.others.setText(f"This mod's rules for this shop don't apply: {self.error}")
         self.choices = unlocks.choices(self.base["stock"])
@@ -413,6 +424,11 @@ class ShopEditor(QWidget):
         self._loading = False
         self._apply_filter()
         self._row_picked()
+
+    def _double_phone_prices(self, _link=""):
+        self.others.setText("The phone prices will be doubled when you save.")
+        self.mirror.setChecked(True)
+        self._set_dirty(True)
 
     def _sort_by(self, column):
         i, _ = self.current()
