@@ -1606,6 +1606,7 @@ struct Screen {
       settings::Save();
     }
     ImGui::BeginChild("##binds", ImVec2(0, 0), ImGuiChildFlags_Borders);
+    if (static const char *scroll = std::getenv("NWII_UISCROLL"); scroll) ImGui::SetScrollY(ImGui::GetScrollMaxY() * std::atof(scroll));  // (tests)
     if (ImGui::BeginTable("binds", 2, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp)) {
       ImGui::TableSetupColumn("Control", ImGuiTableColumnFlags_WidthStretch, 1.f);
       ImGui::TableSetupColumn("Inputs", ImGuiTableColumnFlags_WidthStretch, 2.f);
@@ -1615,7 +1616,7 @@ struct Screen {
         ImGui::TableNextRow();
         ImGui::TableNextColumn();
         ImGui::AlignTextToFramePadding();
-        ImGui::TextUnformatted(c.label);
+        ImGui::TextWrapped("%s", c.label);  // (the photo camera's are longer than the column)
         ImGui::TableNextColumn();
         const std::vector<std::string> list = controls::Get(dev, c.id);
         const ImVec2 square(ImGui::GetFrameHeight(), ImGui::GetFrameHeight());  // (the x and + buttons)

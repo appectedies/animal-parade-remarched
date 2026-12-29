@@ -23,16 +23,16 @@ const std::vector<Control> kKeyboard = {
     {"home", "Home"},                      {"up", "D-pad up"},
     {"down", "D-pad down"},                {"left", "D-pad left"},
     {"right", "D-pad right"},              {"rub", "Rub with the mouse (2P heart), held"},
-    {"viewfinder", "Camera: hide / show the viewfinder"},
-    {"freecam", "Camera: free camera on / off (then move: stick keys; up / down: D-pad up / down)"},
+    {"viewfinder", "Photo camera: hide / show the viewfinder"},
+    {"freecam", "Photo camera: free camera on / off, only while the camera tool is out (then move: stick keys; up / down: D-pad up / down)"},
 };
 const std::vector<Control> kController = {
     {"a", "A"},           {"b", "B"},           {"x", "X"},           {"y", "Y"},
     {"l", "L"},           {"r", "R"},           {"zl", "ZL"},         {"zr", "ZR"},
     {"plus", "+"},        {"minus", "-"},       {"home", "Home"},     {"up", "D-pad up"},
     {"down", "D-pad down"}, {"left", "D-pad left"}, {"right", "D-pad right"},
-    {"menu", "Open this menu"},            {"viewfinder", "Camera: hide / show the viewfinder"},
-    {"freecam", "Camera: free camera on / off (then move: right stick; up / down: D-pad up / down)"},
+    {"menu", "Open this menu"},            {"viewfinder", "Photo camera: hide / show the viewfinder"},
+    {"freecam", "Photo camera: free camera on / off, only while the camera tool is out (then move: right stick; up / down: D-pad up / down)"},
 };
 // as the game read them before the buttons could be changed
 const std::map<std::string, std::vector<std::string>> kKeyboardDefaults = {
