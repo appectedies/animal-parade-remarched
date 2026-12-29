@@ -928,8 +928,16 @@ void CameraEveryRead(nwii::runtime::CPUContext &ctx) {
   // highlight a few frames after the screen changes: the camera once 3 has held for 8 reads with no
   // menu highlight drawn lately. Taken for the camera, the list's mouse was captured - hidden - and
   // its moves pushed the stick, stepping the list)
+  // (3 is open while the player does anything at all - a tool taken out or swung, a pet held: the
+  // player's own action tells the camera, [player + 1504] 1 and [player + 13368] 33, its timer and
+  // photos too. Each use of a tool passed for the camera, and the renderer went to the camera's double
+  // size and back: 50 ms each way with 8x anti-aliasing. NWII_CAMTEST3=1: as before)
+  static const bool old = std::getenv("NWII_CAMTEST3") != nullptr;
   static int reads3 = 0;
-  reads3 = (int32_t)ctx.mmu.read32(0x8050C2D0) == 3 && !MenuLately() ? reads3 + 1 : 0;
+  const uint32_t player = ctx.mmu.read32(0x80501DA8);
+  const bool aiming = old || (player >= 0x80000000u && player < 0x94000000u && ctx.mmu.read32(player + 1504) == 1 &&
+                              ctx.mmu.read32(player + 13368) == 33);
+  reads3 = (int32_t)ctx.mmu.read32(0x8050C2D0) == 3 && aiming && !MenuLately() ? reads3 + 1 : 0;
   const bool out = reads3 >= 8;
   s_camera_out = out;
   if (out) nwii_camera_out(), s_free_frame = nwii_game_frames();
