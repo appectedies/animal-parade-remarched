@@ -69,8 +69,8 @@ struct ModEntry {
   bool enabled = true, texture_pack = false, script = false;
   int priority = 0;
   // settings (runtime/mod_settings.h): the declarations, the player's stored choices (settings.json)
-  std::vector<nlohmann::json> settings;
-  nlohmann::json stored = nlohmann::json::object();
+  std::vector<mod_settings::json> settings;
+  mod_settings::json stored = mod_settings::json::object();
   bool show_settings = false, settings_dirty = false, show_description = false;
 };
 
@@ -84,7 +84,7 @@ std::vector<ModEntry> ListMods() {
     if (!fs::is_regular_file(f, ec)) continue;
     ModEntry m{f, d.path().filename().string(), d.path().filename().string()};
     try {
-      const auto j = nlohmann::json::parse(ReadFile(f));
+      const auto j = mod_settings::json::parse(ReadFile(f));
       m.name = j.value("name", m.folder);
       m.enabled = j.value("enabled", true);
       m.priority = j.value("priority", 0);
@@ -1071,7 +1071,7 @@ struct Screen {
 
   // a mod's settings under its name: a Settings button, then one control each (mod_settings.h)
   void ModSettings(ModEntry &m) {
-    using nlohmann::json;
+    using mod_settings::json;
     ImGui::SameLine();
     if (ImGui::SmallButton(m.show_settings ? "Hide settings" : "Settings")) m.show_settings = !m.show_settings;
     if (m.show_settings) {

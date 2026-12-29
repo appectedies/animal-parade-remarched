@@ -15,19 +15,21 @@
 
 namespace nwii::runtime::mod_settings {
 
-using json = nlohmann::json;
+// keys in the file's order: new models get their spare disc files in that order, as the mod builder
+// hands them out (sorted keys gave a mod's second and third looks to the wrong items)
+using json = nlohmann::ordered_json;
 
 // the usable declarations (objects with an id and a known type), in the mod's order
-std::vector<json> Declared(const nlohmann::json &doc);
+std::vector<json> Declared(const json &doc);
 json DefaultOf(const json &s);
 // v as a value of setting s (clamped), or null when it can't be one
 json Valid(const json &s, const json &v);
 json OptionValues(const json &s);
 // every declared setting's value: the stored one when valid, else the default
-nlohmann::json Values(const nlohmann::json &doc, const nlohmann::json &stored);
-nlohmann::json LoadStored(const std::filesystem::path &mod_dir);
-bool SaveStored(const std::filesystem::path &mod_dir, const nlohmann::json &stored);
+json Values(const json &doc, const json &stored);
+json LoadStored(const std::filesystem::path &mod_dir);
+bool SaveStored(const std::filesystem::path &mod_dir, const json &stored);
 // the mod.json with its settings applied ("resolved_settings": the values); errors appended
-nlohmann::json Apply(const nlohmann::json &doc, const std::filesystem::path &mod_dir, std::vector<std::string> *errors);
+json Apply(const json &doc, const std::filesystem::path &mod_dir, std::vector<std::string> *errors);
 
 }  // namespace nwii::runtime::mod_settings

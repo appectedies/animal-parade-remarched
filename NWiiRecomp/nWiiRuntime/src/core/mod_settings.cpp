@@ -8,7 +8,7 @@
 namespace nwii::runtime::mod_settings {
 
 namespace fs = std::filesystem;
-using J = nlohmann::json;
+using J = json;
 
 namespace {
 
