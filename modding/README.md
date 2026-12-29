@@ -47,7 +47,10 @@ config.toml (and the folder chosen in the game's Mods tab); **Settings** changes
   "Show advanced fields" shows the crop link, model reference and the undecoded fields. Saving
   writes `"items"`, only what differs from the game (or from the copied item), and `"item_models"`.
 - **Shops:** pick a shop and change prices, seasons, names and descriptions, remove entries, or add
-  items (copying another entry's unlock conditions). Changed entries are highlighted. "Same changes
+  items (starting from the selected entry's unlock). "Unlocks at" says when each thing starts to be
+  sold - from the start, or at a level of the shop - and the menu in the details says what that level
+  needs and changes it. Click a column's title to sort (Unlocks at puts yours next to the game's of the
+  same level; Tab is the shop's own order), or pick one level beside the filter. Changed entries are highlighted. "Same changes
   for the phone order" writes them to the phone-order copies of the shop too. Saving writes the
   `"shops"` rules (edit / remove / add by id and tab), only what differs from the game. The numbers
   are items in some shops and furniture, clothes, recipes, land, buildings, animals or books in others;
@@ -1162,7 +1165,10 @@ recipe rows replace them, so the file keeps its size. Identical in every languag
 
 ### `param_la/<lang>/<gender>/shop/shop_item/SHOP_ITEM_###.dat`
 A 24-byte header, 10 shopkeeper lines, then 384-byte stock entries. Each entry has name, description,
-`price`, `tab`, `seasons` (bitmask 1/2/4/8), `id` and 12 `conditions` (unlock requirements, not decoded).
+`price`, `tab`, `seasons` (bitmask 1/2/4/8), `id` and 12 `conditions`: four (item, count) pairs,
+the materials you hand over (-1, 0: none), then four story flags (-1: none); with flags, the entry is sold once any
+of them is set (0x801B4BDC). The shops' levels are flags 66-126, set at the end of the day by the conditions in
+`event/evtFlgDayEnd.epc` (`apmod_gui/unlocks.py` names them; e.g. the bar's levels 2-4 are 78-80).
 What `id` refers to is the low byte of `unk`: 0 an item, 1 land, 2 a building, 3 furniture, 4 an animal,
 5 animal feed (an item), 6 a book, 7 clothes (the `clothes` record), 8 a recipe (its recipe-page number).
 `unk` has 0x100 added for things you can own only once (furniture 259, clothes 263, recipes 264).

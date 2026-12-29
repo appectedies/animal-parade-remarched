@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog,
                                QTableWidgetItem, QVBoxLayout, QWidget)
 
 from apmod import patch
+from . import unlocks
 from .gamedata import ITEM, SOLD, sold_kind
 from .widgets import SeasonBoxes, SEASONS, SoldPicker
 
@@ -141,10 +142,50 @@ def kinds_by_tab(rows):
     return out
 
 
+def view_order(rows, column=0, down=False):
+    """The rows' numbers in the order the table shows them; column 0 is the shop's own order."""
+    keys = {1: lambda e: e["id"], 2: lambda e: e["name"].lower(), 3: lambda e: e["price"],
+            4: lambda e: str(e["seasons"]), 5: lambda e: unlocks.rank(unlocks.flags_of(e))}
+    if column == 6:      # this mod's changes first
+        return sorted(range(len(rows)), key=lambda i: (not (rows[i].removed or rows[i].base is None
+                                                            or rows[i].changed_fields())) != down)
+    if column not in keys:
+        return list(range(len(rows)))
+    return sorted(range(len(rows)), key=lambda i: keys[column](rows[i].entry), reverse=down)
+
+
 # ---- the editor
 
+class UnlockBox(QComboBox):
+    """When something starts to be sold: from the start, or at one of the shop's levels."""
+
+    def __init__(self, data, parent=None):
+        super().__init__(parent)
+        self.data = data
+        self.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.setMinimumContentsLength(28)
+        self.setToolTip("The game checks what a level needs at the end of each day, so a new one starts the "
+                        "next morning")
+        self.values = []
+
+    def set_choices(self, values, flags=()):
+        flags = tuple(flags)
+        self.values = list(values) + ([flags] if flags not in values else [])
+        self.blockSignals(True)
+        self.clear()
+        self.addItems([unlocks.full(v, self.data.unlock_rules()) for v in self.values])
+        self.setCurrentIndex(self.values.index(flags))
+        self.blockSignals(False)
+
+    def flags(self):
+        return self.values[self.currentIndex()] if 0 <= self.currentIndex() < len(self.values) else ()
+
+def materials_text(data, materials):
+    return ", ".join(f"{n} {data.item_name(i)}" for i, n in materials)
+
+
 class AddDialog(QDialog):
-    def __init__(self, data, rows, template_row, tab_label, parent=None):
+    def __init__(self, data, rows, template_row, tab_label, unlock_choices=((),), parent=None):
         super().__init__(parent)
         self.setWindowTitle("Add to the shop")
         form = QFormLayout(self)
@@ -162,15 +203,20 @@ class AddDialog(QDialog):
         self.price.setRange(0, 9_999_999)
         self.price.setSuffix(" G")
         form.addRow("Price", self.price)
+        self.unlock = UnlockBox(data)
+        self.unlock.set_choices(unlock_choices, unlocks.flags_of(template_row.entry) if template_row else ())
+        self.unlock.setMinimumWidth(480)
+        form.addRow("Unlocks at", self.unlock)
         self.copy = QCheckBox()
+        materials = unlocks.materials_of(template_row.entry) if template_row is not None else []
         if template_row is not None:
-            self.copy.setText(f"Copy unlock conditions from \"{template_row.entry['name']}\"")
-            self.copy.setChecked(True)
             self.tab.setCurrentIndex(max(0, self.tab.findData(template_row.entry["tab"])))
             self.price.setValue(template_row.entry["price"])
-        else:
-            self.copy.setText("(select a row first to copy its unlock conditions)")
-            self.copy.setEnabled(False)
+        if materials:
+            self.copy.setText(f"Needs the same materials as \"{template_row.entry['name']}\": "
+                              + materials_text(data, materials))
+        self.copy.setChecked(True)
+        self.copy.setVisible(bool(materials))
         form.addRow("", self.copy)
         bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
         bb.accepted.connect(self.accept)
@@ -206,7 +252,7 @@ class AddDialog(QDialog):
 class ShopEditor(QWidget):
     dirty = Signal(bool)
 
-    COLS = ["Tab", "No.", "Name", "Price", "Seasons", "Status"]
+    COLS = ["Tab", "No.", "Name", "Price", "Seasons", "Unlocks at", "Status"]
 
     def __init__(self, data, parent=None):
         super().__init__(parent)
@@ -225,6 +271,10 @@ class ShopEditor(QWidget):
         self.filter.setPlaceholderText("Filter")
         self.filter.textChanged.connect(self._apply_filter)
         top.addWidget(self.filter)
+        self.level = QComboBox()
+        self.level.setToolTip("Show only what unlocks then, the game's and this mod's")
+        self.level.currentIndexChanged.connect(lambda _: self._apply_filter())
+        top.addWidget(self.level)
 
         self.table = QTableWidget(0, len(self.COLS))
         self.table.setHorizontalHeaderLabels(self.COLS)
@@ -234,8 +284,13 @@ class ShopEditor(QWidget):
         self.table.verticalHeader().setVisible(False)
         h = self.table.horizontalHeader()
         h.setSectionResizeMode(2, QHeaderView.Stretch)
-        for c in (0, 1, 3, 4, 5):
+        for c in (0, 1, 3, 4, 5, 6):
             h.setSectionResizeMode(c, QHeaderView.ResizeToContents)
+        h.setSectionsClickable(True)
+        h.setSortIndicatorShown(True)
+        h.setSortIndicator(0, Qt.AscendingOrder)
+        h.sectionClicked.connect(self._sort_by)
+        self.sort, self.view = (0, False), []     # view: the rows' numbers as shown
         self.table.itemSelectionChanged.connect(self._row_picked)
 
         # details of the selected entry
@@ -246,6 +301,7 @@ class ShopEditor(QWidget):
         self.d_price.setRange(0, 9_999_999)
         self.d_price.setSuffix(" G")
         self.d_seasons = SeasonBoxes()
+        self.d_unlock = UnlockBox(data)
         self.d_desc = QPlainTextEdit()
         self.d_desc.setFixedHeight(70)
         self.d_info = QLabel()
@@ -253,11 +309,13 @@ class ShopEditor(QWidget):
         form.addRow("Name", self.d_name)
         form.addRow("Price", self.d_price)
         form.addRow("Seasons", self.d_seasons)
+        form.addRow("Unlocks at", self.d_unlock)
         form.addRow("Description", self.d_desc)
         form.addRow(self.d_info)
         self.d_name.textEdited.connect(lambda t: self._edit("name", t))
         self.d_price.valueChanged.connect(lambda v: self._edit("price", v))
         self.d_seasons.changed.connect(lambda: self._edit("seasons", self.d_seasons.value()))
+        self.d_unlock.currentIndexChanged.connect(lambda _: self._unlock_picked())
         self.d_desc.textChanged.connect(lambda: self._edit("description", self.d_desc.toPlainText()))
         self.details = det
 
@@ -334,12 +392,21 @@ class ShopEditor(QWidget):
         self.others.setText(("Also changed by: " + ", ".join(others) + " (the higher priority wins).") if others else "")
         if self.error:
             self.others.setText(f"This mod's rules for this shop don't apply: {self.error}")
+        self.choices = unlocks.choices(self.base["stock"])
+        self.level.blockSignals(True)
+        self.level.clear()
+        self.level.addItem("Any unlock", None)
+        for v in self.choices:
+            self.level.addItem(unlocks.short(v, self.data.unlock_rules()), v)
+        self.level.setEnabled(len(self.choices) > 1)
+        self.level.blockSignals(False)
         self._loading = False
         self._fill()
         self._set_dirty(False)
 
     def _fill(self):
         self._loading = True
+        self.view = view_order(self.rows, *self.sort)
         self.table.setRowCount(len(self.rows))
         for i, r in enumerate(self.rows):
             self._fill_row(i, r)
@@ -347,7 +414,19 @@ class ShopEditor(QWidget):
         self._apply_filter()
         self._row_picked()
 
+    def _sort_by(self, column):
+        i, _ = self.current()
+        self.sort = (column, column != 0 and self.sort == (column, False))
+        self.table.horizontalHeader().setSortIndicator(column, Qt.DescendingOrder if self.sort[1] else Qt.AscendingOrder)
+        self._fill()
+        self._select(i)
+
+    def _select(self, i):
+        if i is not None:
+            self.table.selectRow(self.view.index(i))
+
     def _fill_row(self, i, r):
+        at = self.view.index(i)
         e = r.entry
         seasons = e["seasons"]
         seasons_text = ", ".join(s[:2].capitalize() for s in seasons) if isinstance(seasons, list) else str(seasons)
@@ -358,9 +437,10 @@ class ShopEditor(QWidget):
         else:
             status = "changed" if r.changed_fields() else ""
         cells = [self.data.tab_label(self.shop_no, e["tab"]), str(e["id"]), e["name"].replace("\n", " "),
-                 f"{e['price']:,} G", seasons_text, status]
+                 f"{e['price']:,} G", seasons_text,
+                 unlocks.short(unlocks.flags_of(e), self.data.unlock_rules()), status]
         changed = r.changed_fields()
-        colmap = {2: "name", 3: "price", 4: "seasons"}
+        colmap = {2: "name", 3: "price", 4: "seasons", 5: "conditions"}
         for c, text in enumerate(cells):
             it = QTableWidgetItem(text)
             if c in (1, 3):
@@ -372,20 +452,28 @@ class ShopEditor(QWidget):
                 it.setForeground(QBrush(QColor(140, 140, 140)))
             elif r.base is None:
                 it.setBackground(ADDED)
-            elif colmap.get(c) in changed or (c == 5 and changed):
+            elif colmap.get(c) in changed or (c == 6 and changed):
                 it.setBackground(EDITED)
-            self.table.setItem(i, c, it)
+            if c == 5:
+                it.setToolTip(unlocks.full(unlocks.flags_of(e), self.data.unlock_rules()))
+            self.table.setItem(at, c, it)
 
     def _apply_filter(self):
-        t = self.filter.text().lower()
-        for i, r in enumerate(self.rows):
+        t, level = self.filter.text().lower(), self.level.currentData()
+        for at, i in enumerate(self.view):
+            r = self.rows[i]
             hit = not t or t in r.entry["name"].lower() or t == str(r.entry["id"])
-            self.table.setRowHidden(i, not hit)
+            if level is not None and unlocks.flags_of(r.entry) != tuple(level):
+                hit = False
+            self.table.setRowHidden(at, not hit)
 
     # ---- editing
     def current(self):
         rows = self.table.selectionModel().selectedRows() if self.table.selectionModel() else []
-        return (rows[0].row(), self.rows[rows[0].row()]) if rows else (None, None)
+        if not rows:
+            return None, None
+        i = self.view[rows[0].row()]
+        return i, self.rows[i]
 
     def _row_picked(self):
         i, r = self.current()
@@ -400,12 +488,19 @@ class ShopEditor(QWidget):
             self.d_name.setText(e["name"])
             self.d_price.setValue(e["price"])
             self.d_seasons.set_value(e["seasons"])
+            self.d_unlock.set_choices(self.choices, unlocks.flags_of(e))
             self.d_desc.setPlainText(e["description"])
             kind = "added by this mod" if r.base is None else ("removed by this mod" if r.removed else "from the game")
             k = sold_kind(e)
             self.d_info.setText(f"{self.data.tab_label(self.shop_no, e['tab'])}, {SOLD.get(k, f'kind {k}')} number "
-                                f"{e['id']}: {self.data.sold_name(k, e['id'])}; {kind}.")
+                                f"{e['id']}: {self.data.sold_name(k, e['id'])}; {kind}."
+                                + (f" Needs {materials_text(self.data, m)}." if (m := unlocks.materials_of(e)) else ""))
         self._loading = False
+
+    def _unlock_picked(self):
+        i, r = self.current()
+        if r is not None:
+            self._edit("conditions", unlocks.with_flags(r.entry["conditions"], self.d_unlock.flags()))
 
     def _edit(self, field, value):
         if self._loading:
@@ -422,7 +517,7 @@ class ShopEditor(QWidget):
         i, r = self.current()
         self.data.read_mod_text(self.all_mods, self.mod)    # things made in other tabs since
         dlg = AddDialog(self.data, self.rows, r if r is not None and not r.removed else None,
-                        lambda t: self.data.tab_label(self.shop_no, t), self)
+                        lambda t: self.data.tab_label(self.shop_no, t), self.choices, self)
         if dlg.exec() != QDialog.Accepted or dlg.item.item_id() is None:
             return
         iid, tab, unk = dlg.item.item_id(), dlg.tab.currentData(), dlg.unk()
@@ -435,7 +530,7 @@ class ShopEditor(QWidget):
         for k in [k for k in e if k.startswith("_")]:
             del e[k]
         e.update(id=iid, tab=tab, name=name, description=desc, price=dlg.price.value(), unk=unk,
-                 seasons=list(SEASONS))
+                 seasons=list(SEASONS), conditions=unlocks.with_flags(e["conditions"], dlg.unlock.flags()))
         if e.get("lead") == patch.FIRST_ENTRY_LEAD:
             e["lead"] = 0
         new = Row(e, None, r.key if use_tpl and r.base is not None else (r.template if use_tpl else None))
@@ -443,7 +538,7 @@ class ShopEditor(QWidget):
         pos = max((k + 1 for k, x in enumerate(self.rows) if x.entry["tab"] <= tab), default=0)
         self.rows.insert(pos, new)
         self._fill()
-        self.table.selectRow(pos)
+        self._select(pos)
         self._set_dirty(True)
 
     def _remove(self):

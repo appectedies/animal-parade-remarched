@@ -7,6 +7,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from apmod import item_dat, shop_dat, cook_dat, patch, mod_settings, prp_dat, costume_dat, book_dat  # noqa: E402
+from . import unlocks  # noqa: E402
 
 LANG_ROOT = "param_la/eng/female"   # the copy shown in the editors (mods apply to every copy)
 
@@ -48,6 +49,7 @@ class GameData:
         self.furniture_renamed = {}
         self.mod_text = {}  # {kind: {number: (name, description or None)}} from the mods
         self._sold = None
+        self._unlock_rules = None
 
     def set_mods(self, mods, current=None):
         """Show items under the names mods give them (lower priority first, so later ones win)."""
@@ -211,6 +213,12 @@ class GameData:
             path = self.root / f"shop/shop_item/SHOP_ITEM_{no:03d}.dat"
             self._shops[no] = shop_dat.parse(path.read_bytes())
         return copy.deepcopy(self._shops[no])
+
+    def unlock_rules(self):
+        """What sets the shops' level flags (unlocks.py)."""
+        if self._unlock_rules is None:
+            self._unlock_rules = unlocks.read_rules(self.files / "event/evtFlgDayEnd.epc")
+        return self._unlock_rules
 
     def phone_mirrors(self):
         """{shop: [phone-order shops]}: the shops 42-60 whose entries (nearly) all come from it."""
