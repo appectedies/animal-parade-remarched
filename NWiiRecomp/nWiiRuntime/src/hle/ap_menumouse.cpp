@@ -50,6 +50,8 @@
 
 uint64_t nwii_game_frames();  // ap_gameinterp.cpp
 bool nwii_widescreen();       // hle/gx/renderer_gl.cpp
+extern std::atomic<bool> nwii_slot_waiting;  // hle/ap_holditem.cpp: a slot pressed waits for the button's let-go or a drag
+extern std::atomic<bool> nwii_item_menu;     // hle/ap_holditem.cpp: the rucksack's menu for an item is up
 bool nwii_select_box(int kind, float *box);  // hle/gx/renderer_gl.cpp: the highlight on the screen
 int nwii_choice_windows(float (*boxes)[4]);  // hle/gx/renderer_gl.cpp: the choice windows drawn
 int nwii_scroll_arrows(float (*boxes)[4]);   // ...the lists' scroll arrows drawn
@@ -60,6 +62,7 @@ void nwii_native_hook(uint32_t addr, bool (*fn)(nwii::runtime::CPUContext &));  
 unsigned nwii_picture_lines();               // the picture's lines (448: stretched to the window)
 void nwii_select_scale(int kind, float *sx, float *sy);  // screen units per layout unit
 
+bool nwii_playcam_moved();  // hle/ap_orbit.cpp
 namespace {
 constexpr uint32_t kGridLayer = 0x8024CAF0, kListLayer = 0x8024CB40;
 constexpr uint32_t kShopLayer = 0x8024CAE0;  // (the shops' - the phone's too - and home menus': as a grid)
@@ -375,7 +378,7 @@ extern "C" void AP_TabBarSet(nwii::runtime::CPUContext &ctx) { s_tabbar = ctx.gp
 // Calls a game function (r3, r4 its arguments) from the input's pre-hook and back: the registers
 // kept, its stack frames below the game's, no callbacks taken meanwhile (the generated code's polls
 // could switch to one mid-call). True when it came back.
-static bool CallGame(nwii::runtime::CPUContext &ctx, uint32_t fn, uint32_t r3, uint32_t r4, int steps = 10000) {
+static bool CallGame(nwii::runtime::CPUContext &ctx, uint32_t fn, uint32_t r3, uint32_t r4, int steps = 10000, uint32_t *result = nullptr) {
   const auto gpr = ctx.gpr;
   const auto fpr = ctx.fpr, ps1 = ctx.ps1;
   const auto cr = ctx.cr;
@@ -404,6 +407,7 @@ static bool CallGame(nwii::runtime::CPUContext &ctx, uint32_t fn, uint32_t r3, u
     if (hle[ix]) ctx.pc = ctx.lr;
   }
   const bool back = ctx.pc == kBack;
+  if (result) *result = ctx.gpr[3];
   if (Log() && !back) std::printf("[MENUMOUSE] call %08x: stopped at %08x\n", fn, ctx.pc);
   ctx.gpr = gpr, ctx.fpr = fpr, ctx.ps1 = ps1, ctx.cr = cr;
   ctx.pc = pc, ctx.lr = lr, ctx.ctr = ctr, ctx.xer = xer, ctx.poll_countdown = poll;
@@ -411,6 +415,16 @@ static bool CallGame(nwii::runtime::CPUContext &ctx, uint32_t fn, uint32_t r3, u
 }
 // (for ap_gameinterp.cpp: the effects drawn twice in guided mode - many more steps than a menu call)
 bool nwii_call_game(nwii::runtime::CPUContext &ctx, uint32_t fn, uint32_t r3, uint32_t r4) { return CallGame(ctx, fn, r3, r4, 1 << 24); }
+bool nwii_call_game_r3(nwii::runtime::CPUContext &ctx, uint32_t fn, uint32_t r3, uint32_t *result) { return CallGame(ctx, fn, r3, 0, 1 << 20, result); }
+// (for ap_orbit.cpp: whether something solid is between two points of the map - 0x80040DF4)
+bool nwii_line_test(nwii::runtime::CPUContext &ctx, uint32_t from, uint32_t to, uint32_t mask) {
+  const uint32_t r5 = ctx.gpr[5];
+  uint32_t hit = 0;
+  ctx.gpr[5] = mask;
+  const bool back = CallGame(ctx, 0x80040DF4, from, to, 1 << 20, &hit);
+  ctx.gpr[5] = r5;
+  return back && hit;
+}
 float s_tabs_x[8], s_tabs_y = 0;
 int s_tabs_n = 0, s_tabs_cur = -1;
 uint64_t s_tabs_frame = ~0ull;
@@ -855,6 +869,10 @@ void ConeMargin(nwii::runtime::CPUContext &ctx, bool on) {
     have = std::fabs(orig[0][4] - 1.5f) < 1e-4f && std::fabs(orig[1][4] - 0.4f) < 1e-4f;  // (the tables as known)
     if (!have) return;
   }
+  // (the free camera in play, ap_orbit.cpp, looks across a whole map: the nearer table's depth, 190,
+  // enough for the game's own view, to three times that)
+  static bool deep = false;
+  if (const bool far = nwii_playcam_moved(); far != deep) SetF(ctx, tables[1] + 8, far ? orig[1][2] * 3 : orig[1][2]), deep = far;
   const bool want = on && k != 1.f;
   if (want == scaled) return;
   for (int t = 0; t < 2; ++t)
@@ -1330,6 +1348,10 @@ uint64_t s_held_frame = ~0ull;     // the last frame the held stack's icon was m
 // a drag: the left button pressed on a stack and the pointer moved off it with the button down -
 // the stack is taken at once (not at the let-go, as a click's), and the let-go drops it
 bool s_phys_a = false;             // the button (A) as given, before this adds any A
+bool s_grid_press = false;         // the last A over a menu's grid was the mouse's (nwii_rucksack_press)
+bool s_grid_drag = false;          // and moved off, or given with Shift
+float s_grid_x = 0, s_grid_y = 0;
+uint64_t s_grid_frame = ~0ull;     // (the last read seen here)
 bool s_drag_armed = false;         // taken while the button was down: its let-go is a drop
 float s_press_x = 9, s_press_y = 9;  // where the button went down on a slot
 // Shift + a click on a stack: half of it (rounded up) instead of all - the number selector set to
@@ -1361,6 +1383,10 @@ bool HalfSelector(nwii::runtime::CPUContext &ctx, int n) {
   return false;
 }
 }  // namespace
+int nwii_rucksack_press() {
+  if (!s_grid_press || s_grid_frame == ~0ull || nwii_game_frames() - s_grid_frame > 2) return 0;
+  return s_grid_drag ? 2 : s_phys_a ? 1 : 3;
+}
 bool nwii_stack_held() { return s_held_frame != ~0ull && nwii_game_frames() - s_held_frame <= 2; }
 extern "C" void AP_HeldIcon(nwii::runtime::CPUContext &ctx) {
   static const bool lrlog = std::getenv("NWII_HELDLOG") != nullptr;  // (tests: the movers' callers, each once)
@@ -1497,6 +1523,31 @@ void MenuMouse(nwii::runtime::CPUContext &ctx, int field_mode, bool valid, float
     static const bool replay = std::getenv("NWII_INPUT_REPLAY") != nullptr;
     static const uint64_t keys_before = std::getenv("NWII_KEYSBEFORE") ? std::strtoull(std::getenv("NWII_KEYSBEFORE"), nullptr, 0) : 0;
     const bool mouse = (replay && nwii_game_frames() >= keys_before) || (SDL_GetMouseState(nullptr, nullptr) & SDL_BUTTON(SDL_BUTTON_LEFT));
+    s_grid_frame = nwii_game_frames();
+    if (a_press)
+      s_grid_press = mouse && grid && valid, s_grid_x = px, s_grid_y = py,
+      s_grid_drag = s_grid_press && (SDL_GetModState() & KMOD_SHIFT || std::getenv("NWII_SHIFTCLICK"));
+    if (a && s_grid_press && std::hypot(px - s_grid_x, py - s_grid_y) > 0.06f) {
+      s_grid_drag = true;
+      // (the stack is lifted now: the button hidden from before that, or it went down in the first free slot passed)
+      if (nwii_slot_waiting.exchange(false)) s_drag_armed = true, hold &= ~kA;
+    }
+    // (the rucksack's item menu: a click beside its lines closes it)
+    if (mouse && a && nwii_item_menu.load() && valid && kind == 2) {
+      static bool beside = false;
+      float lb[4];
+      if (a_press && nwii_select_box(2, lb)) {
+        constexpr uint32_t kChoices = 0x805B8E4C;
+        const int count = (int)ctx.mmu.read32(kChoices + 0x10CB4), sel = (int)ctx.mmu.read32(kChoices + 0x10CB8);
+        const float row = 24.f / 240.f, top = lb[1] - row * (float)sel, low = lb[3] + row * (float)(count - 1 - sel);
+        beside = px < lb[0] - 0.05f || px > lb[2] + 0.05f || -py < top - 0.05f || -py > low + 0.05f;
+        if (Log()) std::printf("[MENUMOUSE] item menu: a click %s (%.3f,%.3f; lines %.3f..%.3f, %.3f..%.3f)\n", beside ? "beside it" : "in it", px, -py, lb[0], lb[2], top, low);
+      }
+      if (beside) {
+        hold = (hold & ~kA) | 0x0400u;
+        return;
+      }
+    }
     float hb[4];
     const bool over = valid && grid && s_grid.layer == kGridLayer && nwii_select_box(1, hb) && px >= hb[0] && px <= hb[2] &&
                       -py >= hb[1] && -py <= hb[3];
@@ -2362,6 +2413,46 @@ bool PlotBall(nwii::runtime::CPUContext &ctx) {
   return false;  // (the game's test itself runs)
 }
 const bool s_plots_hooked = (nwii_native_hook(0x800648D0, PlotBall), true);
+}  // namespace
+
+// A map piece's whole extent, while the camera isn't where the game put it (the free camera in play, the
+// camera tool's). The cone culling above (0x8023AB14: r3 the piece, +0 shown, +4 .. +24 its box; r4 the
+// table; r5 the model's matrix, r6 the view) goes by the middle of the box: a piece is left out once that
+// is 15 units behind the camera (70 for the wide ones) however far it reaches, and from Toucan Island's
+// shore, looking out, the sea around it - a sheet some 95 units in radius about the island's middle - went.
+// The ball around the box is tested instead, against the picture's own sides; what the game itself would
+// show stays shown. NWII_PIECEBALL=0: the middle only.
+namespace {
+bool PieceBall(nwii::runtime::CPUContext &ctx) {
+  static const bool off = [] { const char *e = std::getenv("NWII_PIECEBALL"); return e && std::atoi(e) == 0; }();
+  if (off || !(nwii_playcam_moved() || s_camera_out)) return false;
+  const uint32_t piece = ctx.gpr[3], table = ctx.gpr[4], model = ctx.gpr[5], view = ctx.gpr[6];
+  const uint32_t cam = ctx.mmu.read32(0x80501E40 + 56);
+  if (cam < 0x90000000u || cam >= 0x94000000u) return false;
+  float lo[3], hi[3], m[12], v[12];
+  for (int i = 0; i < 3; ++i) lo[i] = F(ctx, piece + 4 + 4 * i), hi[i] = F(ctx, piece + 16 + 4 * i);
+  for (int i = 0; i < 12; ++i) m[i] = F(ctx, model + 4 * i), v[i] = F(ctx, view + 4 * i);
+  float mid[3], half2 = 0;  // (in the world: the middle; the box's half sides, turned and scaled)
+  for (int r = 0; r < 3; ++r) {
+    mid[r] = m[4 * r + 3];
+    float reach = 0;
+    for (int c = 0; c < 3; ++c) {
+      mid[r] += m[4 * r + c] * (lo[c] + hi[c]) * 0.5f;
+      reach += std::fabs(m[4 * r + c] * (hi[c] - lo[c]) * 0.5f);
+    }
+    half2 += reach * reach;
+  }
+  const float ball = std::sqrt(half2);
+  const float x = v[0] * mid[0] + v[1] * mid[1] + v[2] * mid[2] + v[3];
+  const float z = v[8] * mid[0] + v[9] * mid[1] + v[10] * mid[2] + v[11];  // (ahead of the camera: below 0)
+  if (z - ball > 0 || z + ball < F(ctx, table + 8)) return false;
+  // half the picture's width at depth 1, a little over
+  const float side = std::tan(std::clamp(F(ctx, cam + 424), 0.01f, 2.8f) * 0.5f) * std::max(F(ctx, cam + 428), 1.78f) * 1.1f;
+  if (std::fabs(x) + side * z > ball * std::sqrt(1 + side * side)) return false;
+  ctx.mmu.write32(piece, 1);
+  return true;
+}
+const bool s_pieces_hooked = (nwii_native_hook(0x8023AB14, PieceBall), true);
 }  // namespace
 
 // The tool switch's ring, each tick: 0x8017F6A8 (r3 the ring, f1 the tick's seconds) moves it, then

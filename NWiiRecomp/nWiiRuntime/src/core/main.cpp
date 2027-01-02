@@ -1125,7 +1125,8 @@ int main(int argc, char **argv) {
           // the mouse wheel: the game's menus and its quick tool switch (hle/ap_menumouse.cpp)
           if (e.type == SDL_MOUSEWHEEL && !nwii::runtime::ui::OverlayOpen()) {
             extern void MenuMouseWheel(int);
-            MenuMouseWheel(e.wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -e.wheel.y : e.wheel.y);
+            extern bool nwii_playcam_wheel(int);
+            if (const int n = e.wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -e.wheel.y : e.wheel.y; !nwii_playcam_wheel(n)) MenuMouseWheel(n);
           }
           // (SDL sends SDL_QUIT only when the last window closes; the presenting thread's
           // renderer keeps a hidden window open)

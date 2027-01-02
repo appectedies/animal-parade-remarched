@@ -62,6 +62,13 @@ void Load() {
     if (auto d = t["game"]["dir"].value<std::string>()) g_user.game_dir = *d;
     if (auto q = t["game"]["quick_fade"].value<bool>()) g_user.quick_fade = *q;
     if (auto a = t["game"]["area_name_card"].value<std::string>()) g_user.area_card = *a == "off" ? 2 : *a == "short" ? 1 : 0;
+    if (auto p = t["game"]["play_camera"].value<bool>()) g_user.play_camera = *p;
+    if (auto p = t["game"]["play_camera_speed"].value<int64_t>()) g_user.play_camera_speed = std::clamp((int)*p, 25, 200);
+    if (auto p = t["game"]["play_camera_flip_x"].value<bool>()) g_user.play_camera_flip_x = *p;
+    if (auto p = t["game"]["play_camera_flip_y"].value<bool>()) g_user.play_camera_flip_y = *p;
+    if (auto p = t["game"]["play_camera_follow"].value<bool>()) g_user.play_camera_follow = *p;
+    if (auto h = t["game"]["hold_from_rucksack"].value<bool>()) g_user.hold_from_rucksack = *h;
+    if (auto q = t["game"]["quick_items"].value<bool>()) g_user.quick_items = *q;
     if (auto s = t["game"]["skip_opening"].value<bool>()) g_user.skip_opening = *s;
     if (auto e = t["textures"]["enabled"].value<bool>()) g_user.textures_on = *e;
     if (auto s = t["launcher"]["skip_start_screen"].value<bool>()) g_user.skip_start_screen = *s;
@@ -144,6 +151,18 @@ int ButtonPictures() {
   static const char *e = std::getenv("NWII_PROMPTS");
   return e ? std::clamp(std::atoi(e), 0, 5) : g_user.button_pictures;  // (an int the menu sets)
 }
+bool PlayCamera() {
+  static const char *e = std::getenv("NWII_PLAYCAM");
+  return e ? std::atoi(e) != 0 : g_user.play_camera;  // (a bool the menu flips; read per tick)
+}
+bool HoldFromRucksack() {
+  static const char *e = std::getenv("NWII_HOLDITEM");
+  return e ? std::atoi(e) != 0 : g_user.hold_from_rucksack;  // (a bool the menu flips; read per tick)
+}
+bool QuickItems() {
+  static const char *e = std::getenv("NWII_QUICKITEMS");
+  return e ? std::atoi(e) != 0 : g_user.quick_items;  // (a bool the menu flips; read per tick)
+}
 bool SkipOpening() {
   static const char *e = std::getenv("NWII_SKIPOPENING");
   return e ? std::atoi(e) != 0 : g_user.skip_opening;
@@ -177,6 +196,13 @@ bool Save() {
   if (!g_user.game_dir.empty()) game.insert("dir", g_user.game_dir);
   if (g_user.quick_fade) game.insert("quick_fade", true);
   if (g_user.area_card) game.insert("area_name_card", g_user.area_card == 2 ? "off" : "short");
+  if (g_user.play_camera) game.insert("play_camera", true);
+  if (g_user.play_camera_speed != 100) game.insert("play_camera_speed", g_user.play_camera_speed);
+  if (g_user.play_camera_flip_x) game.insert("play_camera_flip_x", true);
+  if (g_user.play_camera_flip_y) game.insert("play_camera_flip_y", true);
+  if (g_user.play_camera_follow) game.insert("play_camera_follow", true);
+  if (g_user.hold_from_rucksack) game.insert("hold_from_rucksack", true);
+  if (g_user.quick_items) game.insert("quick_items", true);
   if (g_user.skip_opening) game.insert("skip_opening", true);
   if (all || c.internal_resolution != g_base.internal_resolution) gfx.insert("internal_resolution", c.internal_resolution);
   if (all || c.fullscreen != g_base.fullscreen) gfx.insert("fullscreen", c.fullscreen);

@@ -25,6 +25,16 @@ const std::vector<Control> kKeyboard = {
     {"right", "D-pad right"},              {"rub", "Rub with the mouse (2P heart), held"},
     {"viewfinder", "Photo camera: hide / show the viewfinder"},
     {"freecam", "Photo camera: free camera on / off, only while the camera tool is out (then move: stick keys; up / down: D-pad up / down)"},
+    {"playcam", "Free camera in play: tap to turn it with the mouse (the wheel zooms), tap again to stop; or hold. Switch it on under Interface"},
+    {"playcam_left", "Free camera in play: turn left"},
+    {"playcam_right", "Free camera in play: turn right"},
+    {"playcam_reset", "Free camera in play: the game's camera again"},
+    {"quick1", "Quick item 1 (in the rucksack: gives this key to the highlighted item). Switch them on under Interface"},
+    {"quick2", "Quick item 2"},
+    {"quick3", "Quick item 3"},
+    {"quick4", "Quick item 4"},
+    {"quick5", "Quick item 5"},
+    {"quick6", "Quick item 6"},
 };
 const std::vector<Control> kController = {
     {"a", "A"},           {"b", "B"},           {"x", "X"},           {"y", "Y"},
@@ -33,6 +43,14 @@ const std::vector<Control> kController = {
     {"down", "D-pad down"}, {"left", "D-pad left"}, {"right", "D-pad right"},
     {"menu", "Open this menu"},            {"viewfinder", "Photo camera: hide / show the viewfinder"},
     {"freecam", "Photo camera: free camera on / off, only while the camera tool is out (then move: right stick; up / down: D-pad up / down)"},
+    {"playcam", "Free camera in play (turned with the right stick), held: right stick up / down nearer / farther (tapped: the game's camera again; switch it on under Interface)"},
+    {"quick", "Quick items 1-4, held: with D-pad up, right, down, left (in the rucksack: gives it to the highlighted item). Switch them on under Interface"},
+    {"quick1", "Quick item 1, on a button of its own"},
+    {"quick2", "Quick item 2, on a button of its own"},
+    {"quick3", "Quick item 3, on a button of its own"},
+    {"quick4", "Quick item 4, on a button of its own"},
+    {"quick5", "Quick item 5, on a button of its own"},
+    {"quick6", "Quick item 6, on a button of its own"},
 };
 // as the game read them before the buttons could be changed
 const std::map<std::string, std::vector<std::string>> kKeyboardDefaults = {
@@ -42,6 +60,10 @@ const std::map<std::string, std::vector<std::string>> kKeyboardDefaults = {
     {"home", {"H"}},         {"up", {"Up"}},         {"down", {"Down"}},          {"left", {"Left", "Mouse Back"}},
     {"right", {"Right", "Mouse Forward"}},    {"rub", {"Left Ctrl", "Right Ctrl"}},
     {"viewfinder", {"V", "Mouse Middle"}},  {"freecam", {"F"}},
+    {"playcam", {"Mouse Middle"}},          {"playcam_left", {"Z"}},
+    {"playcam_right", {"X"}},               {"playcam_reset", {"R"}},
+    {"quick1", {"3"}},       {"quick2", {"4"}},       {"quick3", {"5"}},
+    {"quick4", {"6"}},       {"quick5", {"7"}},       {"quick6", {"8"}},
 };
 const std::map<std::string, std::vector<std::string>> kControllerDefaults = {
     {"a", {"a"}},           {"b", {"b"}},           {"x", {"x"}},           {"y", {"y"}},
@@ -49,6 +71,7 @@ const std::map<std::string, std::vector<std::string>> kControllerDefaults = {
     {"plus", {"start"}},    {"minus", {"back"}},    {"home", {"guide"}},    {"up", {"dpup"}},
     {"down", {"dpdown"}},   {"left", {"dpleft"}},   {"right", {"dpright"}}, {"menu", {"rightstick"}},
     {"viewfinder", {"leftstick"}},       {"freecam", {"y"}},
+    {"playcam", {"leftstick"}},          {"quick", {"righttrigger"}},
 };
 
 // an input, resolved for reading: a key (scancode), a mouse button, a controller button or trigger

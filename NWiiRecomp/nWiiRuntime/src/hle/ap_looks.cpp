@@ -59,6 +59,7 @@ struct Mask {
   std::vector<uint8_t> px;  // RGB, loaded when first needed (g_mu)
   bool tried = false;
   bool child = false;  // one of the children's (apmod/looks_children.py)
+  bool model = false;  // on the player's model, which the game's light brightens (ModelSkin)
 };
 struct Tex {
   std::vector<std::string> readable;  // every name the texture has (identical copies)
@@ -180,7 +181,8 @@ bool ReadIndex(const fs::path &dir) {
       m->eye_s = std::max(0.02f, e.value("eye_s", 0.5f));
       if (e.contains("skin") && e["skin"].is_array() && e["skin"].size() == 3)
         for (int k = 0; k < 3; ++k) m->skin[k] = std::clamp(e["skin"][k].get<float>(), 0.02f, 1.f);
-      if (name.rfind("cg/3d/chr/model/PCC/", 0) == 0)
+      m->model = name.rfind("cg/3d/chr/model/PCC/", 0) == 0;
+      if (m->model)
         for (int k = 0; k < 4; ++k)
           if (look == kLookKeys[k]) std::copy(m->skin, m->skin + 3, g_player_skin[k]);
       g_mask_files[name + "|" + look] = std::move(m);
@@ -512,10 +514,32 @@ struct SkinShift {
   }
 };
 
+// The chosen skin as the player's model is painted with it. The model's textures are darker than the
+// icons' (skin around 0.86 red against 0.97) because the game's light brightens them: painted the icons'
+// colour, the light tones all came out white, outdoors and in. So the light end of the scale is
+// squeezed: the lightest is the lightest that still shows as skin, and from kSame on nothing changes.
+// Cooler light tones take away less yellow for the same reason.
+void ModelSkin(const float *chosen, float *out) {
+  constexpr float kLightest = 0.35f, kSame = 0.6f;
+  float tone = 0, warmth = 0;
+  ToneOf(chosen, &tone, &warmth);
+  std::copy(chosen, chosen + 3, out);
+  if (tone >= kSame) return;
+  const float f = tone / kSame;
+  float from[3], to[3], lab[3];
+  SkinTone(tone, warmth, from), SkinTone(kLightest + (kSame - kLightest) * f, warmth < 0 ? warmth * (0.35f + 0.65f * f) : warmth, to);
+  ToLab(from, from), ToLab(to, to), ToLab(chosen, lab);
+  for (int k = 0; k < 3; ++k) lab[k] += to[k] - from[k];  // (keeps what the scale can't say exactly)
+  FromLab(lab, out);
+}
+
 // g_mu held. The skin on the player's cheek as it's drawn now
 void PlayerTone(const Colors &c, int look, float *out) {
   std::copy(g_player_cheek[look], g_player_cheek[look] + 3, out);
-  if (c.skin_on) SkinShift(g_player_skin[look], c.skin).Apply(out, 1.f);
+  if (!c.skin_on) return;
+  float skin[3];
+  ModelSkin(c.skin, skin);
+  SkinShift(g_player_skin[look], skin).Apply(out, 1.f);
 }
 
 // g_mu held. The children's skin; false if they keep the game's
@@ -760,6 +784,10 @@ bool Paint(const std::string &texture_name, int w, int h, uint8_t *rgba) {
     m = mm;  // (its pixels don't change once read)
     hair_v = m->hair_v, eye_s = m->eye_s;
     std::copy(m->skin, m->skin + 3, skin_ref);
+    if (m->model && col.skin_on) {
+      const float chosen[3] = {col.skin[0], col.skin[1], col.skin[2]};
+      ModelSkin(chosen, col.skin);
+    }
     if (w == m->w && h == m->h) {
       hair.resize((size_t)w * h), eyes.resize((size_t)w * h), skin.resize((size_t)w * h);
       for (size_t i = 0; i < hair.size(); ++i)

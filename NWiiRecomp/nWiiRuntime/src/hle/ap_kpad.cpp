@@ -35,6 +35,7 @@
 #include <SDL.h>
 #include "runtime/controls.h"
 #include "runtime/prompts.h"
+#include "runtime/quick_items.h"
 #include "runtime/ui.h"
 #include "runtime/user_settings.h"
 #include <array>
@@ -62,6 +63,14 @@ void CameraEveryRead(CPUContext &ctx);  // ap_menumouse.cpp
 void CameraClassic(CPUContext &ctx, uint32_t &cl_hold, float &rx, float &ry);  // ap_menumouse.cpp
 
 void nwii_viewfinder_toggle();  // hle/gx/renderer_gl.cpp: the camera's viewfinder hidden / shown
+// hle/ap_orbit.cpp: the free camera in play
+extern std::atomic<int> nwii_press_back;  // (hle/ap_holditem.cpp)
+extern std::atomic<bool> nwii_dpad_down;  // (hle/ap_holditem.cpp)
+bool nwii_playcam_ready();
+void nwii_playcam_stick(float turn, float tilt, float zoom);
+void nwii_playcam_mouse(float dx, float dy, float wheel);
+void nwii_playcam_reset();
+bool nwii_race_active();         // hle/ap_menumouse.cpp
 void nwii_freecam_toggle();     // hle/ap_menumouse.cpp: the free camera on / off
 bool nwii_storage_grid();       // hle/ap_menumouse.cpp: a storage's grid on the screen (the middle button merges)
 
@@ -186,7 +195,9 @@ Channel recorded(int chan, Channel live) {
             std::printf("[INPUT] replay finished at read %llu, frame %llu (t=%.1f s)\n", (unsigned long long)g_reads,
                         (unsigned long long)nwii_game_frames(), SDL_GetTicks() / 1000.0);
         }
-        if (have[chan]) c = state[chan];                 // (the last state stays after the end)
+        // (the last state stays after the end; NWII_REPLAYTHENLIVE=1: the controls are live again then - tests)
+        static const bool then_live = std::getenv("NWII_REPLAYTHENLIVE") != nullptr;
+        if (have[chan] && !(ended && then_live)) c = state[chan];
     }
     return c;
 }
@@ -230,6 +241,10 @@ float axis(SDL_GameController* c, SDL_GameControllerAxis a, bool invert = false)
 std::atomic<uint32_t> g_cam_want{0};
 std::atomic<bool> g_cam_captured{false};
 std::atomic<float> g_cam_dx{0}, g_cam_dy{0};
+// The free camera in play: its button held, with the mouse turning it (captured the same way)
+std::atomic<bool> g_playcam_held{false}, g_playcam_mouse{false}, g_playcam_used{false};
+std::atomic<uint32_t> g_playcam_pressed{0};  // when its mouse button or key was last pressed or let go (SDL ticks)
+std::atomic<float> g_playcam_keys{0};  // the keys that turn it: -1 left, 1 right
 
 class ApKpadSource : public input::IInputSource {
 public:
@@ -272,6 +287,13 @@ public:
                 if (std::sscanf(e, "%lf:%31[^/,]/%lf", &at, name, &len) >= 2)
                     if (const auto b = SDL_GameControllerGetButtonFromString(name); b != SDL_CONTROLLER_BUTTON_INVALID)
                         v.push_back({at, at + len, (double)b});
+                    // (a stick: "rightx+" / "rightx-", pushed most of the way)
+                    else if (const size_t l = std::strlen(name); l > 1 && (name[l - 1] == '+' || name[l - 1] == '-')) {
+                        const bool neg = name[l - 1] == '-';
+                        name[l - 1] = 0;
+                        if (const auto ax = SDL_GameControllerGetAxisFromString(name); ax != SDL_CONTROLLER_AXIS_INVALID)
+                            v.push_back({at, at + len, (double)(neg ? 200 + ax : 100 + ax)});
+                    }
                 e = std::strchr(e, ',');
                 if (e) ++e;
             }
@@ -285,6 +307,12 @@ public:
                     bool down = false;
                     for (const auto& p : pad_presses) down |= (int)p[2] == b && t >= p[0] && t < p[1];
                     SDL_JoystickSetVirtualButton(j, b, down ? 1 : 0);
+                }
+                for (int a = 0; a < 6; ++a) {  // (4, 5: the triggers)
+                    int at = 0;
+                    for (const auto& p : pad_presses)
+                        if (t >= p[0] && t < p[1]) at += (int)p[2] == 100 + a ? 27000 : (int)p[2] == 200 + a ? -27000 : 0;
+                    SDL_JoystickSetVirtualAxis(j, a, (Sint16)at);
                 }
             }
 #endif
@@ -307,8 +335,37 @@ public:
         bool in_window = win && w > 0 && h > 0 && px >= -1.f && px <= 1.f && py >= -1.f && py <= 1.f;
         if (mx != last_mx || my != last_my) { last_move = SDL_GetTicks(); last_mx = mx; last_my = my; }
         {
+            // (The free camera in play. A controller's button: held, the stick zooms; tapped - let go soon,
+            // nothing moved - it gives the game's camera back. The mouse's or a key: tapped, the mouse turns
+            // the camera until it's tapped again (in menus, talks and rooms the pointer is back for the while);
+            // held, it does so that long, and the wheel zooms. Keys of their own turn it and give the game's back)
+            static uint32_t since = 0;
+            static bool by_key = false, locked = false, was_reset = false;
+            const bool ready = nwii_playcam_ready() && !ui::OverlayOpen();
+            bool held_k = ready && controls::KeyboardHeld("playcam", k, mouse), held = held_k;
+            for (int i = 0; i < SDL_NumJoysticks() && ready && !held; ++i)
+                if (SDL_IsGameController(i))
+                    if (SDL_GameController* c = open_pad(i)) held = controls::ControllerValue(c, "playcam") > 0.5f;
+            if (held && !since) since = SDL_GetTicks() | 1u, g_playcam_used = false, by_key = held_k;
+            if (!held && since) {
+                if (ready && SDL_GetTicks() - since < 300) {
+                    // (the mouse may well move a little in a tap)
+                    if (by_key) locked = !locked;
+                    else if (!g_playcam_used.load()) nwii_playcam_reset();
+                }
+                since = 0;
+            }
+            if (static bool was_k = false; was_k != held_k) was_k = held_k, g_playcam_pressed = SDL_GetTicks() | 1u;
+            if (!settings::PlayCamera()) locked = false;
+            const bool turns = held_k || (locked && ready);
+            g_playcam_held = held, g_playcam_mouse = turns;
+            const bool reset = ready && controls::KeyboardHeld("playcam_reset", k, mouse);
+            if (reset && !was_reset) nwii_playcam_reset();
+            was_reset = reset;
+            g_playcam_keys = !ready ? 0.f : (controls::KeyboardHeld("playcam_right", k, mouse) ? 1.f : 0.f) -
+                                                (controls::KeyboardHeld("playcam_left", k, mouse) ? 1.f : 0.f);
             const uint32_t want = g_cam_want.load();
-            const bool cap = want && (int32_t)(SDL_GetTicks() - want) < 250 && win && (SDL_GetWindowFlags(win) & SDL_WINDOW_INPUT_FOCUS);
+            const bool cap = (turns || (want && (int32_t)(SDL_GetTicks() - want) < 250)) && win && (SDL_GetWindowFlags(win) & SDL_WINDOW_INPUT_FOCUS);
             if (cap != g_cam_captured.load()) {
                 SDL_SetRelativeMouseMode(cap ? SDL_TRUE : SDL_FALSE);
                 int rx, ry;
@@ -317,7 +374,10 @@ public:
             } else if (cap && h > 0) {
                 int rx = 0, ry = 0;
                 SDL_GetRelativeMouseState(&rx, &ry);
-                if (rx || ry) {
+                if ((rx || ry) && turns) {
+                    nwii_playcam_mouse((float)rx / h, (float)ry / h, 0);
+                    g_playcam_used = true;
+                } else if (rx || ry) {
                     float v = g_cam_dx.load();
                     while (!g_cam_dx.compare_exchange_weak(v, v + (float)rx / h)) {}
                     v = g_cam_dy.load();
@@ -354,6 +414,34 @@ public:
         for (int i = 0; i < SDL_NumJoysticks() && !pad; ++i)
             if (SDL_IsGameController(i)) pad = open_pad(i);
         prompts::Update(pad);  // (the button pictures)
+        // the quick items (quick_items.h): a button's press, or the D-pad's with theirs held
+        uint32_t quick_dpad = 0;  // (the D-pad then isn't the game's)
+        {
+            static uint32_t was = 0;
+            uint32_t now = 0;
+            static const std::pair<const char *, uint32_t> dpad[4] = {{"up", CL_UP}, {"right", CL_RIGHT}, {"down", CL_DOWN}, {"left", CL_LEFT}};
+            if (settings::QuickItems() && !ui::OverlayOpen()) {
+                static const char *const ids[quick::kCount] = {"quick1", "quick2", "quick3", "quick4", "quick5", "quick6"};
+                const bool held = pad && quick::Ready() && !nwii_race_active() && controls::ControllerValue(pad, "quick") > 0.5f;
+                for (int i = 0; i < quick::kCount; ++i)
+                    if (KeyboardHeld(ids[i], k, mouse) || (pad && controls::ControllerValue(pad, ids[i]) > 0.5f)) now |= 1u << i;
+                for (int i = 0; i < 4 && held; ++i) {
+                    quick_dpad |= dpad[i].second;
+                    if (controls::ControllerValue(pad, dpad[i].first) > 0.5f) now |= 1u << i;
+                }
+            }
+            for (int i = 0; i < quick::kCount; ++i)
+                if (now & ~was & (1u << i)) quick::Pressed(i);
+            was = now;
+            quick::SetController(pad != nullptr);
+            // (the button let go before the D-pad: that press stays theirs)
+            static uint32_t kept = 0;
+            uint32_t down = 0;
+            for (const auto &[id, bit] : dpad)
+                if (pad && controls::ControllerValue(pad, id) > 0.5f) down |= bit;
+            kept = (kept | quick_dpad) & down;
+            quick_dpad |= kept;
+        }
 
         if (pad) {
             Channel& c = ch[0];
@@ -366,6 +454,7 @@ public:
                 {"down", CL_DOWN}, {"left", CL_LEFT}, {"right", CL_RIGHT}};
             for (const auto &[id, bit] : buttons)
                 if (btn(id)) c.cl_hold |= bit;
+            c.cl_hold &= ~quick_dpad;
             c.lt = controls::ControllerValue(pad, "l");  // (a trigger's travel; a button: all or nothing)
             c.rt = controls::ControllerValue(pad, "r");
             if (c.lt > 0.5f) c.cl_hold |= CL_L;
@@ -397,9 +486,12 @@ public:
             Channel& p = ctrl ? ch[1] : c;                // Ctrl: the mouse is the 2P heart
             ch[1].connected = true;
             ch[1].dev_type = 0;
+            // (the camera turned with the mouse: the pointer stays where it was)
+            static float at_x = 0, at_y = 0;
+            if (!g_playcam_mouse.load()) at_x = px, at_y = py;
             p.pos_valid = in_window;
-            p.pos_x = px;
-            p.pos_y = py;
+            p.pos_x = at_x;
+            p.pos_y = at_y;
         }
         {
             // While the mouse is the heart, the heart is its cursor: the desktop's is hidden (it covered the
@@ -582,6 +674,7 @@ extern "C" void AP_KPADRead(CPUContext& ctx) {
         c = g_chan[chan];
     }
     if (chan == 0) s_reads_seen.store(++g_reads, std::memory_order_relaxed);
+    const Channel live = c;
     c = recorded(chan, c);
     if (chan == 0) CameraEveryRead(ctx);
     if (!g_replay_final) {  // (a final recording has these in it)
@@ -590,7 +683,41 @@ extern "C" void AP_KPADRead(CPUContext& ctx) {
       if (chan == 0 && c.connected && c.dev_type == 1)  // (0x8050C2D0: the field's open screen, ap_menumouse.cpp)
         MenuMouse(ctx, (int32_t)ctx.mmu.read32(0x8050C2D0), c.pos_valid, c.pos_x, c.pos_y, c.hold, c.stick_x, c.stick_y);
     }
+    if (chan == 0 && nwii_press_back > 0) {  // (the rucksack closed for the player: B)
+        --nwii_press_back;
+        if (c.dev_type == 2) c.cl_hold |= CL_B;
+        else c.hold |= B_B;
+    }
+    if (chan == 0) {  // (NWII_QUICKTEST=<read>:<1-6>,...: that quick item's button, at that read - tests)
+        static const std::vector<std::pair<uint64_t, int>> presses = [] {
+            std::vector<std::pair<uint64_t, int>> v;
+            for (const char *e = std::getenv("NWII_QUICKTEST"); e && *e;) {
+                unsigned long long r = 0;
+                int n = 0;
+                if (std::sscanf(e, "%llu:%d", &r, &n) == 2) v.push_back({r, n - 1});
+                e = std::strchr(e, ',');
+                if (e) ++e;
+            }
+            return v;
+        }();
+        for (const auto &[r, n] : presses)
+            if (r == g_reads) quick::Pressed(n);
+    }
     record_write(chan, c);
+    if (chan == 0) nwii_dpad_down = (c.hold & 0x0004u) || (c.dev_type == 2 && (c.cl_hold & CL_DOWN));
+    if (chan == 0) {  // the free camera in play: the controller's right stick
+        // (NWII_PLAYCAMLIVE=1: the controller there - NWII_TESTPAD - over a replayed route)
+        static const bool over = std::getenv("NWII_PLAYCAMLIVE") != nullptr;
+        const Channel &from = over ? live : c;
+        if (from.connected && from.dev_type == 2 && nwii_playcam_ready()) {
+            const bool zoom = g_playcam_held.load();
+            if (zoom && from.ry) g_playcam_used = true;
+            nwii_playcam_stick(zoom ? 0.f : std::clamp(from.rx + g_playcam_keys.load(), -1.f, 1.f), zoom ? 0.f : from.ry, zoom ? from.ry : 0.f);
+            c.rx = c.ry = 0;
+        } else {
+            nwii_playcam_stick(g_playcam_keys.load(), 0, 0);
+        }
+    }
     if (std::getenv("AP_KPAD_DEBUG")) {                  // first call per channel, then each new press
         static bool seen[4];
         static uint32_t last[4];
@@ -756,6 +883,17 @@ bool nwii_cam_mouse(float *dx, float *dy) {
     g_cam_want = SDL_GetTicks() | 1u;
     *dx = g_cam_dx.exchange(0.f), *dy = g_cam_dy.exchange(0.f);
     return g_cam_captured.load();
+}
+
+// The mouse wheel (main thread): true when the free camera in play takes it
+bool nwii_playcam_wheel(int notches) {
+    // (while the mouse has the camera the wheel only zooms; else it only picks tools. Nothing for a moment after
+    // its button - the wheel itself, mostly - went down or up: it turns a little as it's pressed)
+    if (const uint32_t at = g_playcam_pressed.load(); at && SDL_GetTicks() - at < 300) return true;
+    if (!g_playcam_mouse.load()) return false;
+    nwii_playcam_mouse(0, 0, (float)notches);
+    g_playcam_used = true;
+    return true;
 }
 
 // 0x80286620 (srand: r3 the seed), pre-hook. The game seeds rand() from the clock (OSGetTime's low

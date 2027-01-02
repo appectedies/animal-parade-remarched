@@ -13,6 +13,7 @@
 // these clothes).
 #include "runtime/cpu_context.h"
 #include "runtime/looks.h"
+#include "runtime/quick_items.h"
 #include <cstdint>
 #include <cstdio>
 #include <algorithm>
@@ -94,6 +95,7 @@ extern "C" void AP_ClothesSetOwned(CPUContext& ctx) {
 extern "C" void AP_ClothesForget(CPUContext&) {
   g_extra.clear();
   looks::NewGame();
+  quick::NewGame();
 }
 
 // 0x801E7368 (slot r3 written), pre-hook
@@ -101,6 +103,7 @@ extern "C" void AP_ClothesSave(CPUContext& ctx) {
   const int slot = (int)ctx.gpr[3];
   if (slot < 0 || slot > 2) return;
   looks::SaveSlot(slot);  // (the player's colours: s000N.sv.look)
+  quick::SaveSlot(slot);  // (the quick items: s000N.sv.quick)
   namespace fs = std::filesystem;
   const fs::path file = Companion(slot);
   std::error_code ec;
@@ -129,6 +132,7 @@ extern "C" void AP_ClothesLoad(CPUContext& ctx) {
   const int slot = (int)ctx.gpr[3];
   g_extra.clear();
   looks::LoadSlot(slot);  // (the player's colours: s000N.sv.look)
+  quick::LoadSlot(slot);  // (the quick items: s000N.sv.quick)
   if (slot < 0 || slot > 2) return;
   std::ifstream in(Companion(slot));
   std::string line;

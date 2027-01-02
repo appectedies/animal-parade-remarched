@@ -7,6 +7,11 @@
 //   [game]      dir = "<the extracted disc: sys/, files/>",
 //               quick_fade = true (map changes: the music fades out quicker, so less waiting in black),
 //               area_name_card = "short" / "off" (map changes: the place's name card shown briefly, or not),
+//               play_camera = true (outdoors the player turns the camera: ap_orbit.cpp), play_camera_speed = 25-200 (percent),
+//               play_camera_flip_x, play_camera_flip_y = true (its directions turned round),
+//               play_camera_follow = true (it swings round behind the character),
+//               hold_from_rucksack = true (an item's menu in the rucksack: hold, eat, move, throw away),
+//               quick_items = true (items on buttons of their own: quick_items.h),
 //               skip_opening = true (no wrist strap warning or company logos before the title screen)
 //   [graphics]  internal_resolution, fullscreen, frame_interpolation ("auto", "always", "off"), widescreen,
 //               msaa = 0/2/4/8 (anti-aliasing: smooth edges, the alpha-tested ones too),
@@ -54,6 +59,12 @@ struct User {
   // the game's button pictures ([controls] button_pictures): 0 its own, 1 the player's keys or controller
   // buttons ("auto"), 2-5 the same with the controller taken for an "xbox", "playstation", "nintendo", "deck"
   int button_pictures = 0;
+  bool play_camera = false;    // the free camera in play, outdoors (PlayCamera; ap_orbit.cpp)
+  int play_camera_speed = 100;  // how fast it turns, percent
+  bool play_camera_flip_x = false, play_camera_flip_y = false;
+  bool play_camera_follow = false;  // it swings round behind the character as it walks
+  bool hold_from_rucksack = false;  // an item's menu in the rucksack: hold, eat... (ap_holditem.cpp)
+  bool quick_items = false;  // items on buttons of their own (quick_items.h)
   bool skip_opening = false;  // the wrist strap warning and the logos before the title left out (ap_transitions.cpp)
   std::vector<std::string> packs;  // config.toml's texture packs (Config's list is emptied when off)
 };
@@ -86,6 +97,9 @@ bool OwnCursor();
 bool QuickFade();  // (bools/ints the menu sets; read by the game thread's hooks)
 int AreaCard();
 int ButtonPictures();  // (NWII_PROMPTS=0-5)
+bool PlayCamera();   // (NWII_PLAYCAM=0/1)
+bool HoldFromRucksack();  // (NWII_HOLDITEM overrides)
+bool QuickItems();  // (NWII_QUICKITEMS=0/1)
 bool SkipOpening();  // (NWII_SKIPOPENING=0/1)
 float HudScale();
 // Anti-aliasing samples the game started with (0 = off; NWII_MSAA overrides the setting)

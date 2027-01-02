@@ -6,6 +6,7 @@
 #include "runtime/user_settings.h"
 #include "runtime/mod_settings.h"
 #include "runtime/looks.h"
+#include "runtime/quick_items.h"
 #include "runtime/host.h"
 #include <SDL.h>
 #include <cmath>
@@ -42,6 +43,7 @@ namespace fs = std::filesystem;
 void nwii_set_smooth_mode(int mode);  // hle/ap_gameinterp.cpp: 0 off, 1 auto, 2 always (live)
 
 int nwii_smooth_fps(int hz, bool full);  // hle/ap_gameinterp.cpp: timed smoothing's rate on this display
+bool nwii_widescreen();  // (hle/gx/renderer_gl.cpp)
 bool nwii_perf_rates(double *shown, double *game, double *worst_ms);  // (core/prof.cpp: the frame rate counter)
 
 namespace nwii::runtime::ui {
@@ -1055,11 +1057,21 @@ struct Screen {
     Hint("At the top of the screen: the pictures shown a second, the game's own speed (30 at full speed; the other "
          "pictures are smoothing's in-between ones), and the longest a picture stayed on screen in the last half "
          "second, in milliseconds (yellow from 50: a stutter you can see).");
+    if (ImGui::Checkbox("Item menu in the rucksack", &u.hold_from_rucksack)) changed = true;
+    Hint("Choosing an item in the rucksack opens a small menu: Hold (your character is holding it when you close the "
+         "rucksack), Eat or Drink, Move and Throw Away. Dragging with the mouse still moves an item directly. D-pad down "
+         "(the Down arrow key unless you changed it) is a shortcut for Hold.");
+    if (ImGui::Checkbox("Quick item buttons", &u.quick_items)) changed = true;
+    Hint("Up to six items on buttons of their own. Open the rucksack, highlight an item and press 3, 4, 5, 6, 7 or 8 to "
+         "give it that key (again to take it back): a small tag shows it. Then the key takes the item in hand while you "
+         "walk around, and puts it away again. With a controller: hold the right trigger and press the D-pad, for the "
+         "first four. An upgraded tool keeps its button. They can be changed under Controls, and are kept when you save.");
     if (ImGui::Checkbox("The port's own mouse cursor", &u.own_cursor)) changed = true;
     Hint("A small arrow drawn by the port in place of the desktop's cursor, in the game and this menu. With a "
          "controller connected it goes away when the mouse has been still for a while. (KDE's Shake Cursor effect "
          "can still enlarge the cursor: turn it off in KDE's System Settings.)");
     if (changed) settings::Save();
+    CameraSection();
     TransitionsSection();
     PhotosSection();
   }
@@ -1292,6 +1304,28 @@ struct Screen {
 
   // in the game: resume, sound, restart, quit
   std::string confirm;  // "restart" / "quit" while asking
+
+  // the free camera in play (hle/ap_orbit.cpp)
+  void CameraSection() {
+    settings::User &u = settings::Get();
+    Heading("Free camera (experimental)");
+    if (ImGui::Checkbox("Turn the camera yourself outdoors", &u.play_camera)) settings::Save();
+    Hint("Turn the camera around your character with a controller's right stick, or tap the middle mouse button and "
+         "move the mouse (the wheel zooms); tap it again to stop. Z and X turn it too, and R gives the game's camera back (the Controls "
+         "tab has them all). Indoors, in events and when you come to a new area the game's own camera is used. "
+         "The game was made to be seen from one side: some scenery has no back, and the next area isn't there until "
+         "you walk into it.");
+    if (!u.play_camera) return;
+    ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x * 0.45f);
+    ImGui::SliderInt("Turning speed", &u.play_camera_speed, 25, 200, "%d%%", ImGuiSliderFlags_AlwaysClamp);
+    if (ImGui::IsItemDeactivatedAfterEdit() || (ImGui::IsItemFocused() && ImGui::IsKeyReleased(ImGuiKey_GamepadDpadLeft)) ||
+        (ImGui::IsItemFocused() && ImGui::IsKeyReleased(ImGuiKey_GamepadDpadRight)))
+      settings::Save();
+    if (ImGui::Checkbox("Turn left and right the other way round", &u.play_camera_flip_x)) settings::Save();
+    if (ImGui::Checkbox("Tilt up and down the other way round", &u.play_camera_flip_y)) settings::Save();
+    if (ImGui::Checkbox("Follow behind while walking", &u.play_camera_follow)) settings::Save();
+    Hint("The camera slowly swings round behind your character as you walk, unless you're turning it.");
+  }
 
   // map changes: the waits the game puts around loading (ap_transitions.cpp)
   void TransitionsSection() {
@@ -1971,9 +2005,42 @@ void DrawCursor() {
   d->AddPolyline(p, 7, line, ImDrawFlags_Closed, 1.4f * k);
 }
 
+// the quick items' tags over the rucksack's slots: 10 x 3 in the game's 640 x 448 picture, which is the middle
+// of a wide one
+void DrawQuickTags(const int *buttons) {
+  const ImVec2 win = ImGui::GetIO().DisplaySize;
+  const bool wide = nwii_widescreen();
+  const float aspect = wide ? 16.f / 9.f : 4.f / 3.f;
+  float w = win.x, h = win.y, x = 0, y = 0;
+  if (w / h > aspect) w = h * aspect, x = (win.x - w) / 2;
+  else h = w / aspect, y = (win.y - h) / 2;
+  if (wide) x += w * 0.125f, w *= 0.75f;
+  const float cw = w * 0.075f, ch = h * 0.0993f, x0 = x + w * 0.125f, y0 = y + h * 0.3147f, size = ch * 0.36f;
+  ImDrawList *d = ImGui::GetForegroundDrawList();
+  const ImU32 line = IM_COL32(84, 52, 30, 255), fill = IM_COL32(255, 248, 226, 255);
+  for (int i = 0; i < 30; ++i) {
+    if (buttons[i] < 0) continue;
+    int arrow = 0;
+    const char *text = quick::Label(buttons[i], &arrow);
+    const ImVec2 t = arrow ? ImVec2(size * 0.6f, size) : ImGui::GetFont()->CalcTextSizeA(size, 1e9f, 0, text);
+    const ImVec2 a(x0 + cw * (i % 10) + ch * 0.04f, y0 + ch * (i / 10) + ch * 0.04f);
+    const ImVec2 b(a.x + std::max(size, t.x + size * 0.4f), a.y + size);
+    d->AddRectFilled(a, b, fill, size * 0.28f);
+    d->AddRect(a, b, line, size * 0.28f, 0, std::max(1.f, size * 0.09f));
+    const ImVec2 c((a.x + b.x) / 2, (a.y + b.y) / 2);
+    if (arrow) {
+      static const float dir[4][2] = {{0, -1}, {1, 0}, {0, 1}, {-1, 0}};
+      const float r = size * 0.27f, ux = dir[arrow - 1][0], uy = dir[arrow - 1][1], bx = c.x - ux * r * 0.7f, by = c.y - uy * r * 0.7f;
+      d->AddTriangleFilled(ImVec2(c.x + ux * r, c.y + uy * r), ImVec2(bx - uy * r, by + ux * r), ImVec2(bx + uy * r, by - ux * r), line);
+    } else {
+      d->AddText(ImGui::GetFont(), size, ImVec2(c.x - t.x / 2, c.y - t.y / 2), line, text);
+    }
+  }
+}
+
 // over the game, with the menu closed: the frame rate counter (Interface tab) at the top of the screen
 // (core/prof.cpp counts) and the port's own cursor
-void DrawOver(SDL_Window *window, bool fps, bool cursor) {
+void DrawOver(SDL_Window *window, bool fps, bool cursor, const int *tags) {
   double shown = 0, game = 0, worst = 0;
   const bool any = nwii_perf_rates(&shown, &game, &worst);
   int dw = 0, dh = 0;
@@ -1983,6 +2050,7 @@ void DrawOver(SDL_Window *window, bool fps, bool cursor) {
   ImGui_ImplOpenGL3_NewFrame();
   ImGui_ImplSDL2_NewFrame();
   ImGui::NewFrame();
+  if (tags) DrawQuickTags(tags);
   if (cursor) DrawCursor();
   char buf[96];
   if (any) std::snprintf(buf, sizeof buf, "%.0f fps   game %.0f   longest %.0f ms", shown, game, worst);
@@ -2020,7 +2088,9 @@ void OverlayDraw(SDL_Window *window) {
     if (std::chrono::steady_clock::now() - t0 > std::chrono::duration<double>(std::atof(at))) g_open = true;
   }
   const bool fps = settings::ShowFps(), cursor = g_own_cursor;
-  if (!g_open && !g_menu && !fps && !cursor) return;
+  int tags[30];
+  const bool quick_tags = settings::QuickItems() && quick::Tags(tags);
+  if (!g_open && !g_menu && !fps && !cursor && !quick_tags) return;
   if (!g_menu) {
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();
@@ -2044,7 +2114,7 @@ void OverlayDraw(SDL_Window *window) {
   static bool was_open = false;
   if (!g_open) {
     was_open = false;
-    if (fps || cursor) DrawOver(window, fps, cursor);
+    if (fps || cursor || quick_tags) DrawOver(window, fps, cursor, quick_tags ? tags : nullptr);
     return;
   }
   if (!was_open) g_menu->mods = ListMods(), was_open = true;

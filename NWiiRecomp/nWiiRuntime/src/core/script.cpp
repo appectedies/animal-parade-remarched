@@ -13,6 +13,7 @@
 #include <memory>
 #include <string>
 #include <strings.h>
+#include <utility>
 #include <vector>
 
 namespace nwii::runtime { extern MMU *g_mmu; }
@@ -505,6 +506,10 @@ static std::map<uint32_t, std::vector<NativeHook>> &NativeHooks() {
   static std::map<uint32_t, std::vector<NativeHook>> m;
   return m;
 }
+// Set by a hook that returns true: the game runs this function in the hooked one's place (its arguments as the
+// hook left the registers), and that returns to the hooked one's caller. For functions that may wait for a lock
+// or another thread - sounds, models -, which can't be called from inside a hook (CallGame: no thread switches)
+uint32_t nwii_hook_jump = 0;
 void nwii_native_hook(uint32_t addr, NativeHook fn) {
   if (addr < 0x80000000u || addr >= 0x80800000u || (addr & 3)) return;
   NativeHooks()[addr].push_back(fn);
@@ -520,7 +525,7 @@ extern "C" bool nwii_run_hook(CPUContext &ctx, uint32_t addr) {
   if (auto n = NativeHooks().find(addr); n != NativeHooks().end())
     for (NativeHook f : n->second)
       if (f(ctx)) {
-        ctx.pc = ctx.lr;
+        ctx.pc = nwii_hook_jump ? std::exchange(nwii_hook_jump, 0u) : ctx.lr;
         return true;
       }
   auto it = script::g_hooks.find(addr);
