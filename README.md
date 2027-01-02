@@ -11,7 +11,8 @@ native runtime in place of the Wii hardware. On top of that, this port adds:
 - **[Full mouse support](#mouse-support)** in a game that never used the Wii Remote's pointer in its menus.
 - **[Character customization](#character-customization):** your own hair, eye and skin colours, kept with each save.
 - **[A Mod Manager](#mods)** for items, shops, recipes, crops, dialogue, events, models and more.
-- **[Smoother, sharper pictures](#graphics-and-camera):** 60, 120, 144 or 165 pictures a second to suit your display, widescreen, HD textures and a better photo camera.
+- **[Quicker items](#rucksack-and-quick-items):** hold, eat or throw things away straight from the rucksack, and favourite items on buttons of their own.
+- **[Smoother, sharper pictures](#graphics-and-camera):** 60, 120, 144 or 165 pictures a second to suit your display, widescreen, HD textures, a free camera and a better photo camera.
 
 This is a fan project. It is not affiliated with or endorsed by Marvelous, Natsume, Nintendo or any
 other rights holder, and all trademarks belong to their owners.
@@ -72,6 +73,17 @@ The original game's menus ignore the Wii Remote's pointer. Here, when you play w
 
 Every key, mouse button and controller button can be changed on the menu's Controls page.
 
+## Rucksack and quick items
+
+Both are off by default: press **F1** (or click a controller's right stick) and look in the **Interface** tab.
+
+- **Item menu in the rucksack:** choosing an item opens a small menu: Hold, Eat or Drink, Move and Throw
+  Away. What you hold is in your character's hands when you close the rucksack, without the tool ring.
+- **Quick item buttons:** give up to six items a button each, on keys **3** to **8**, or the right trigger
+  with the D-pad for the first four. In the rucksack, highlight an item and press the button to give it
+  to that item. Then press it while walking around to take the item in hand, and again to put it away.
+  An upgraded tool keeps its button. Each save has its own set, kept when you save in the game.
+
 ## Character customization
 
 Press **F1** (or click a controller's right stick) while playing and open the **Character** tab:
@@ -103,10 +115,14 @@ in the game to keep them.
 - **Skip the opening screens** (Game tab): no wrist strap warning or company logos before the title.
 - **Widescreen (16:9)**, up to 8x internal resolution, anti-aliasing, and a HUD that can be made smaller.
 - **HD texture packs** in Dolphin's format (none is included).
+- **A free camera while you play** (Interface tab, experimental, off by default): turn the camera around
+  your character outdoors with the right stick, or tap the middle mouse button and move the mouse (the wheel
+  zooms; tap again to stop). **Z** and **X** turn it too, and **R** gives the game's camera back. It can also
+  follow behind you as you walk. Indoors and in events the game's own camera is used. The game was
+  made to be seen from one side, so some scenery has no back.
 - **Photo mode** (the game's own camera tool): a viewfinder you can hide, photos saved as PNG files, and
-  a free camera. For now the free camera only works while the camera tool is out, not during normal
-  play: take the camera out from the tool ring, then press **F** (**Y** on a controller) and move it with
-  the movement keys or the right stick.
+  a free camera of its own for framing pictures: take the camera out from the tool ring, then press
+  **F** (**Y** on a controller) and move it with the movement keys or the right stick.
 
 ## What's here
 
